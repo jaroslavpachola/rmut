@@ -1,10 +1,15 @@
 [workspace]
-resolver = "2"
+# 3: dependency resolution heeds rust-version below. A virtual
+# workspace does not take it from the edition, so it is said here.
+resolver = "3"
 members = ["crates/rmut-core", "crates/rmut-session", "crates/rmut-front", "crates/rmut", "crates/rmut-egui"]
 
 [workspace.package]
 version = "2.23.1"
 edition = "2024"
+# The oldest toolchain that builds the workspace: egui 0.36 asks for
+# 1.95 (checked with `cargo +1.95 check --workspace --all-targets`).
+rust-version = "1.95"
 license = "MIT"
 repository = "https://github.com/jaroslavpachola/rmut"
 readme = "README.md"
