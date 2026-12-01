@@ -5106,14 +5106,15 @@ imap_tls = false
         "XDG_CACHE_HOME": os.path.join(tmp, "cache"),
     })
     # The body is not cached yet, and the server takes its time over
-    # it: the message line says so while the screen keeps drawing. Slow
-    # from the start, so no early fetch of the body (a busy machine
-    # running scenarios side by side) can beat the delay to it.
+    # it: the message line says so while the screen keeps drawing.
     imap.body_delay = 4
     r = Rmut("imap:slow", env)
     r.expect("imap:slow/INBOX", "Msgs:1", "slow one")
     r.keys(b"\r")
-    r.expect("fetching the message", "Ctrl+G aborts")
+    # The session's "fetching the message" or, once the connection
+    # reports its own progress, "fetching message...": either, with
+    # the way out named.
+    r.expect("fetching", "Ctrl+G aborts")
     # mutt's Ctrl+G: give up. The key is read, which is the point.
     r.keys(b"\x07")
     r.expect("aborted: fetching the message")
@@ -5160,7 +5161,7 @@ imap_tls = false
     r = Rmut("imap:slow", env)
     r.expect("imap:slow/INBOX", "Msgs:1", "slow one")
     r.keys(b"\r")
-    r.expect("fetching the message", "Ctrl+G aborts")
+    r.expect("fetching", "Ctrl+G aborts")
     r.keys(b"c")
     r.expect("Open mailbox (Tab completes):")
     r.keys(f"{local}\r".encode())
