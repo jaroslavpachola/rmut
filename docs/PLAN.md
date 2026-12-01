@@ -2939,14 +2939,21 @@ Goal: files a reader can hold, with no change but moves. Each split is
 one commit, with `git diff --stat` showing only moves and `use`
 lines.
 
-- [ ] rmut-session lib.rs into `impl Session` blocks in child modules,
+- [x] rmut-session lib.rs into `impl Session` blocks in child modules,
       the way ask.rs, drafts.rs and function.rs already are:
       `network.rs` (polling, deferred, the job plumbing), `undo.rs`,
       `threads.rs` (sort, thread index, search), `sync.rs`,
       `folders.rs`, `copy.rs` (copy, pipe, bounce), `outbox.rs`,
       `postponed.rs`, `send.rs` (send, attachments), `util.rs` (the
       free helpers). lib.rs keeps the types and the open/switch
-      lifecycle
+      lifecycle. Done: 6444 -> 1886 lines, the rest in network, marks,
+      index, sync, folders, copy, reading, identity (not `compose`,
+      which lib.rs imports from rmut-core), outbox, postponed and send,
+      each `use super::*`; moved private methods became pub(crate),
+      since a method is private to the module it is defined in. Checked
+      as a pure move: the same lines, give or take headers and two
+      signatures rustfmt re-wrapped. The free helpers stayed (their
+      public paths are rmut_session::name)
 - [ ] rmut app.rs into `app/{pager,attach,compose,prompt,folders,
       external}.rs`, one `impl App` each
 - [ ] rmut-egui app.rs the same way (`editor`, `compose`, `pager`,

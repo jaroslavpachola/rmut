@@ -1,0 +1,510 @@
+//! New mail and the connection: rescans, the poll tick, the IMAP job
+//! plumbing (one job in flight, the rest deferred), other mailboxes'
+//! counts and the backfill of a huge folder.
+
+use super::*;
+
+impl Session {
+    /// Re-read the maildir, keeping unsynced flag changes and deletion
+    /// marks for messages that are still there.
+    pub fn rescan(&mut self) {
+        let Ok(files) = maildir::scan(&self.dir) else {
+            return;
+        };
+        let keep = self.selected_path();
+        let mut old: std::collections::HashMap<PathBuf, Msg> = self
+            .msgs
+            .drain(..)
+            .map(|m| (m.env.file.path.clone(), m))
+            .collect();
+        let mut arrived = 0usize;
+        let mut arrivals: Vec<PathBuf> = Vec::new();
+        for file in files {
+            match old.remove(&file.path) {
+                Some(prev) if prev.pending() => self.msgs.push(prev),
+                Some(mut prev) => {
+                    // Take fresh on-disk flags, keep the parsed envelope.
+                    prev.env.file = file;
+                    self.msgs.push(prev);
+                }
+                None => {
+                    if let Ok(env) = message::envelope(file) {
+                        if env.file.is_new {
+                            arrived += 1;
+                            arrivals.push(env.file.path.clone());
+                        }
+                        self.msgs.push(Msg {
+                            env,
+                            dirty: false,
+                            purge: false,
+                        });
+                    }
+                }
+            }
+        }
+        self.dir_mtimes = dir_mtimes(&self.dir);
+        self.resort(keep.clone());
+        // mutt's $uncollapse_new: a folded thread that just grew
+        // unfolds, so the arrival is on screen and not a count.
+        if self.sort == SortKey::Threads
+            && self.config.index.uncollapse_new.unwrap_or(true)
+            && !self.collapsed.is_empty()
+        {
+            let mut unfolded = false;
+            for path in &arrivals {
+                if let Some(mi) = self.msgs.iter().position(|m| &m.env.file.path == path) {
+                    let root = self.thread_root.get(mi).copied().unwrap_or(mi);
+                    unfolded |= self.collapsed.remove(&self.msgs[root].env.file.path);
+                }
+            }
+            if unfolded {
+                self.rebuild_visible(keep);
+            }
+        }
+        if arrived > 0 {
+            let title = self.title.clone();
+            self.notify(Notice::NewMail(format!("new mail in {title} (+{arrived})")));
+            self.run_new_mail_command(&title, arrived);
+        }
+    }
+
+    /// neomutt's new_mail_command: fire-and-forget shell hook on
+    /// arrivals; %f = the mailbox, %n = how many.
+    pub(crate) fn run_new_mail_command(&self, mailbox: &str, count: usize) {
+        let Some(cmd) = &self.config.mail.new_mail_command else {
+            return;
+        };
+        let cmd = cmd
+            .replace("%f", &format!("'{}'", mailbox.replace('\'', r"'\''")))
+            .replace("%n", &count.to_string());
+        let _ = Command::new("sh")
+            .arg("-c")
+            .arg(cmd)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+
+    /// Look for new mail: the server first, then the mbox file, the
+    /// other configured mailboxes, and this one's own maildir.
+    ///
+    /// The server's part goes off to the connection's thread and the
+    /// rest follows when it answers, so a poll tick never stops the
+    /// screen. Everything local happens straight away.
+    pub fn check_new_mail(&mut self) {
+        // The tick never waits for the connection: whatever is in
+        // flight is a user's, and the next tick is soon enough.
+        if self.pending.is_some() {
+            return;
+        }
+        let backfilling = self.backfill.as_ref().is_some_and(|b| !b.done());
+        // While the backfill streams headers in, skip the server
+        // check, since a full reconcile would refetch its tail
+        // synchronously; the rescan below integrates the files.
+        if !backfilling && self.start(Job::CheckNew, Pending::CheckNew) {
+            return;
+        }
+        self.check_local_mail();
+    }
+
+    /// The half that needs no server: the mbox mirror, the other
+    /// mailboxes' counts, and this mailbox's own rescan.
+    pub(crate) fn check_local_mail(&mut self) {
+        self.maybe_backfill();
+        if let Some(mbox) = &mut self.mbox {
+            // Re-mirror when the file changed; same rescan pickup.
+            if let Err(err) = mbox.refresh() {
+                self.error(format!("mbox: {err:#}"));
+            }
+        }
+        self.check_other_mailboxes();
+        // The counts moved: whatever shows them wants redrawing.
+        self.requests.push(Request::MailboxesChanged);
+        // mutt's $check_new: off, a local maildir is not rescanned
+        // while open; what the server says still lands (IMAP is
+        // unaffected, as in mutt).
+        let check_new = self.config.mail.check_new.unwrap_or(true) || self.imap.is_some();
+        if check_new && dir_mtimes(&self.dir) != self.dir_mtimes {
+            self.rescan();
+        }
+        // The server's own counts follow when it gets round to them,
+        // unless a user operation is waiting its turn: that goes first.
+        if self.deferred.is_empty() {
+            self.refresh_unseen();
+        }
+    }
+
+    /// Collect whatever the connection has finished, and carry on the
+    /// operation that was waiting for it. A front end calls this every
+    /// time round its loop; it costs nothing when nothing is running.
+    pub fn poll_network(&mut self) {
+        self.poll_opening();
+        if let Some(line) = self.imap.as_mut().and_then(Imap::take_progress) {
+            // After an abort the line is stale news, and picking it
+            // up would take the abort's own note off the screen.
+            if !self.aborted {
+                self.note_progress(format!("{line} (Ctrl+G aborts)"));
+            }
+        }
+        let Some(done) = self.imap.as_mut().and_then(Imap::collect) else {
+            return;
+        };
+        // The progress line has served its purpose; whatever the
+        // operation has to say goes in its place.
+        if mem::take(&mut self.progress_noted) {
+            self.clear_notice();
+        }
+        if let Some(pending) = self.pending.take() {
+            self.resume(pending, done);
+        }
+        // The connection is free: what stood aside for the tick gets
+        // it now, in the order it asked.
+        while self.pending.is_none()
+            && let Some(next) = self.deferred.pop_front()
+        {
+            match next {
+                Deferred::Again(again) => self.run_again(again),
+                Deferred::Job(job, pending) => {
+                    self.start(job, pending);
+                }
+            }
+        }
+    }
+
+    /// The background open, carried on: its progress on the message
+    /// line, and the new session in place once it is ready.
+    pub(crate) fn poll_opening(&mut self) {
+        let Some(opening) = &self.opening else {
+            return;
+        };
+        let line = opening
+            .progress
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take());
+        let answer = match opening.answer.try_recv() {
+            Ok(answer) => answer,
+            Err(TryRecvError::Empty) => {
+                if let Some(line) = line {
+                    self.note_progress(format!("{line} (Ctrl+G aborts)"));
+                }
+                return;
+            }
+            Err(TryRecvError::Disconnected) => Err(anyhow::anyhow!("the connection is gone")),
+        };
+        let Some(opening) = self.opening.take() else {
+            return;
+        };
+        if mem::take(&mut self.progress_noted) {
+            self.clear_notice();
+        }
+        match answer {
+            Ok((next, warnings)) => self.become_(next, warnings, opening.read_only),
+            Err(err) => self.error(format!("cannot open {}: {err:#}", opening.spec)),
+        }
+    }
+
+    /// What the connection is doing, for a front end that says so.
+    pub fn busy(&self) -> Option<&'static str> {
+        if self.opening.is_some() {
+            return Some("opening the folder");
+        }
+        self.imap.as_ref().and_then(Imap::busy)
+    }
+
+    /// mutt's Ctrl+G: give up on whatever the connection is doing.
+    /// The operation waiting for it says it was aborted; the next one
+    /// gets a fresh connection.
+    pub fn abort_network(&mut self) {
+        let Some(what) = self.busy() else {
+            return;
+        };
+        if self.opening.take().is_some() {
+            // The thread finishes on its own and finds nobody to
+            // hand the connection to; this session never moved.
+            self.note(format!("aborted: {what}"));
+            self.progress_noted = false;
+            return;
+        }
+        if let Some(imap) = &self.imap {
+            imap.abort();
+        }
+        self.note(format!("aborted: {what}"));
+        // Giving up covers what was queued behind it too, but for
+        // the copies kept in the background.
+        self.deferred.retain(Deferred::outlives_abort);
+        self.listing = false;
+        // This note replaces the progress line rather than following
+        // it, so it must not be swept away when the answer lands.
+        self.progress_noted = false;
+        self.aborted = true;
+    }
+
+    /// Send a job off with the operation waiting for it. False when
+    /// there is no connection to send it to, and the caller carries
+    /// on by itself.
+    ///
+    /// With a job already in flight this one waits its turn, since
+    /// the answers come back in order and each belongs to its own.
+    pub(crate) fn start(&mut self, job: Job, pending: Pending) -> bool {
+        if self.imap.is_none() {
+            return false;
+        }
+        if self.pending.is_some() {
+            self.deferred.push_back(Deferred::Job(job, pending));
+            return true;
+        }
+        let Some(imap) = &mut self.imap else {
+            return false;
+        };
+        let what = job.what();
+        match imap.start(job) {
+            Ok(()) => {
+                // Say what is happening before the connection has
+                // anything of its own to report, so a slow server
+                // never looks like a hung one.
+                self.note_progress(format!("{what}... (Ctrl+G aborts)"));
+                self.pending = Some(pending);
+                true
+            }
+            Err(err) => {
+                self.error(format!("imap: {err:#}"));
+                false
+            }
+        }
+    }
+
+    /// A progress line on the message line, unless something the
+    /// user has not read yet is there: a progress line only ever
+    /// replaces another, or nothing.
+    pub(crate) fn note_progress(&mut self, line: String) {
+        if self.progress_noted || !self.spoken {
+            self.note(line);
+            self.spoken = false;
+            self.progress_noted = true;
+        }
+    }
+
+    /// Send a job whose answer goes to `then`, which also hears it
+    /// when there is no connection to send it to. `hold`: the user is
+    /// waiting on it (see [`Session::holding`]).
+    pub(crate) fn send_then(&mut self, job: Job, hold: bool, then: Then) {
+        if self.imap.is_none() {
+            then(self, Err(anyhow::anyhow!("not connected")));
+            return;
+        }
+        // start() only refuses when the channel is gone, and has said
+        // so; the operation waiting is dropped with it.
+        self.start(job, Pending::Then { hold, then });
+    }
+
+    /// Wait for whatever is in flight and carry it on, so the next
+    /// job starts with the connection to itself.
+    pub(crate) fn settle(&mut self) {
+        while let Some(pending) = self.pending.take() {
+            let Some(imap) = &mut self.imap else { break };
+            let done = imap.wait();
+            if mem::take(&mut self.progress_noted) {
+                self.clear_notice();
+            }
+            self.resume(pending, done);
+        }
+    }
+
+    pub(crate) fn resume(&mut self, pending: Pending, done: Result<Done>) {
+        if mem::take(&mut self.aborted) && done.is_err() {
+            // The error is the abort the user asked for; the note
+            // about it is already on the message line.
+            return;
+        }
+        match pending {
+            Pending::CheckNew => {
+                if let Err(err) = done {
+                    self.error(format!("imap: {err:#}"));
+                }
+                self.check_local_mail();
+            }
+            Pending::Sync { purge, sent } => match done {
+                // Nothing applied locally: everything stays pending,
+                // and a switch queued behind it is off: leaving would
+                // drop the changes the server never took.
+                Err(err) => {
+                    self.error(format!("sync failed: {err:#}"));
+                    self.deferred.retain(|d| !d.holds());
+                }
+                Ok(_) => self.finish_sync(purge, Some(&sent)),
+            },
+            Pending::Counts(specs) => {
+                if let Ok(Done::Counts(counts)) = done {
+                    for (spec, count) in specs.into_iter().zip(counts) {
+                        self.unseen.insert(spec, count);
+                    }
+                    self.requests.push(Request::MailboxesChanged);
+                }
+            }
+            Pending::Again(again) => match done {
+                Err(err) => self.error(format!("cannot fetch message: {err:#}")),
+                Ok(_) => self.run_again(again),
+            },
+            Pending::Then { then, .. } => then(self, done),
+        }
+    }
+
+    /// The operation whose bodies have arrived, run again. Nothing is
+    /// partial now, so it goes straight through.
+    pub(crate) fn run_again(&mut self, again: Again) {
+        match again {
+            Again::View => self.open_message(),
+            Again::Copy {
+                input,
+                delete,
+                tagged,
+                form,
+            } => self.copy_message(&input, delete, tagged, form),
+            Again::Pipe { command, tagged } => self.pipe_message(&command, tagged),
+            Again::Print { tagged } => self.print_current(tagged),
+            Again::Bounce { to, tagged } => self.bounce_current(&to, tagged),
+            Again::ExtractKeys { tagged } => self.extract_keys(tagged),
+            Again::Triage => self.triage(),
+        }
+    }
+
+    /// The bodies these messages need, here before the operation runs.
+    ///
+    /// A cached IMAP message starts as headers only, so anything that
+    /// reads one has to ask the server first. True when everything is
+    /// on disk and the caller can carry on; false when the fetch went
+    /// off, and the operation will be run again when it lands.
+    pub(crate) fn have_bodies(&mut self, paths: &[PathBuf], again: Again) -> bool {
+        if self.imap.is_none() {
+            return true;
+        }
+        let missing: Vec<PathBuf> = paths
+            .iter()
+            .filter(|path| remote::is_partial(path))
+            .cloned()
+            .collect();
+        if missing.is_empty() {
+            return true;
+        }
+        // The poll tick has the connection: wait for it in
+        // poll_network rather than here, so the front end keeps
+        // drawing and reading keys meanwhile.
+        if self.pending.is_some() {
+            self.deferred.push_back(Deferred::Again(again));
+            return false;
+        }
+        !self.start(Job::FetchBodies(missing), Pending::Again(again))
+    }
+
+    /// The paths an operation is about, for the fetch that comes
+    /// before it.
+    pub(crate) fn target_paths(&self, tagged: bool) -> Vec<PathBuf> {
+        self.op_targets(tagged)
+            .into_iter()
+            .map(|i| self.msgs[i].env.file.path.clone())
+            .collect()
+    }
+
+    /// Whether the open IMAP folder's IDLE watcher has seen a change
+    /// since it was last asked.
+    pub fn idle_kick(&self) -> bool {
+        self.idle.as_ref().is_some_and(|w| w.take_changed())
+    }
+
+    /// Watch the other configured local mailboxes for growth in their
+    /// new/ (mutt's `mailboxes`); the first poll only sets a baseline.
+    pub(crate) fn check_other_mailboxes(&mut self) {
+        let mut grew: Vec<String> = Vec::new();
+        for spec in self.config.mail.mailboxes.clone() {
+            if spec.starts_with("imap:") || spec == self.title {
+                continue; // other accounts are not worth a connection
+            }
+            let dir = expand_tilde(&spec);
+            if dir == self.dir || !dir.join("new").is_dir() {
+                continue;
+            }
+            let count = maildir::new_count(&dir);
+            let prev = self.mailbox_new.insert(spec.clone(), count);
+            if let Some(p) = prev.filter(|&p| count > p) {
+                self.run_new_mail_command(&spec, count - p);
+                grew.push(spec);
+            } else if !self.config.mail.mail_check_recent.unwrap_or(true) {
+                // mutt's $mail_check_recent unset: a mailbox holding
+                // new mail is announced whether or not it grew, once,
+                // until it has been emptied.
+                if count == 0 {
+                    self.mailbox_announced.remove(&spec);
+                } else if self.mailbox_announced.insert(spec.clone()) {
+                    grew.push(spec);
+                }
+            }
+        }
+        // The open mailbox's own announcement (from the rescan) wins.
+        if !grew.is_empty() && self.notice().is_none() {
+            self.notify(Notice::NewMail(format!("new mail in {}", grew.join(", "))));
+        }
+    }
+
+    /// Spawn (or finish) the background mirror for a huge folder's
+    /// leftover headers; the poll rescan integrates them as they land.
+    pub fn maybe_backfill(&mut self) {
+        if self.backfill.as_ref().is_some_and(|b| !b.done()) {
+            return;
+        }
+        self.backfill = None;
+        let Some(imap) = &mut self.imap else {
+            return;
+        };
+        if imap.facts.pending_backfill.is_empty() {
+            return;
+        }
+        let uids = imap.take_backfill();
+        let facts = imap.facts.clone();
+        let Ok(password) = account_password(&facts.account) else {
+            return;
+        };
+        let count = uids.len();
+        self.backfill = Some(remote::backfill(
+            &facts.account,
+            &facts.mailbox,
+            &password,
+            facts.cache,
+            uids,
+        ));
+        self.note(format!(
+            "loading {count} older message(s) in the background"
+        ));
+    }
+
+    /// Apply `f` to every tagged message, marking them dirty.
+    /// mutt's error-history: what has gone wrong lately, oldest
+    /// first. Empty when $error_history is 0.
+    pub fn error_history(&self) -> Vec<String> {
+        self.error_history.iter().cloned().collect()
+    }
+
+    /// mutt's next-unread-mailbox: the next configured mailbox after
+    /// the open one that holds new mail (a local new/ with files, an
+    /// IMAP folder with an unseen count), wrapping round. None when
+    /// no mailbox has any, which mutt reports as an error.
+    pub fn next_unread_mailbox(&self) -> Option<String> {
+        let boxes = &self.config.mail.mailboxes;
+        let start = boxes
+            .iter()
+            .position(|spec| *spec == self.title || expand_tilde(spec) == self.dir)
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        (0..boxes.len())
+            .map(|k| &boxes[(start + k) % boxes.len()])
+            .filter(|spec| **spec != self.title && expand_tilde(spec) != self.dir)
+            .find(|spec| {
+                if spec.starts_with("imap:") {
+                    self.unseen.get(*spec).copied().unwrap_or(0) > 0
+                } else {
+                    maildir::new_count(&expand_tilde(spec)) > 0
+                }
+            })
+            .cloned()
+    }
+}

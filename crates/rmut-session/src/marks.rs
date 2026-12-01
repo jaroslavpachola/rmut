@@ -1,0 +1,261 @@
+//! Tagging, marking and undo: which messages an operation acts on,
+//! the marks themselves, and the steps undo walks back.
+
+use super::*;
+
+impl Session {
+    /// What a deletion has to respect: mutt's $flag_safe (a flagged
+    /// message stays) and $delete_untag (the mark takes the tag off).
+    pub fn delete_rules(&self) -> DeleteRules {
+        DeleteRules {
+            flag_safe: self.config.mail.flag_safe,
+            untag: self.config.mail.delete_untag.unwrap_or(true),
+        }
+    }
+
+    pub fn each_tagged(&mut self, what: &str, f: impl Fn(&mut Msg)) {
+        let tagged: Vec<usize> = (0..self.msgs.len())
+            .filter(|&i| self.msgs[i].env.tagged)
+            .collect();
+        self.push_undo(what, &tagged);
+        for &i in &tagged {
+            let m = &mut self.msgs[i];
+            f(m);
+            m.dirty = true;
+        }
+        self.note(format!("applied to {} tagged message(s)", tagged.len()));
+    }
+
+    /// The selected message's raw bytes, completing a header-only IMAP
+    /// cache file first. Failures land in the status line.
+    /// The messages an operation applies to: the tagged set when `;`
+    /// asked for it, otherwise the one under the cursor. Tagged means
+    /// tagged anywhere, limit or no limit, like the other tagged ops.
+    /// What an operation applies to: the tagged set when `;` asked
+    /// for it, otherwise the message under the cursor.
+    pub fn op_targets(&self, tagged: bool) -> Vec<usize> {
+        if tagged {
+            return (0..self.msgs.len())
+                .filter(|&i| self.msgs[i].env.tagged)
+                .collect();
+        }
+        self.visible.get(self.sel).copied().into_iter().collect()
+    }
+
+    /// Remember `indices` as they stand, so `z` can put them back.
+    /// Steps with nothing in them are not worth a slot.
+    pub fn push_undo(&mut self, what: &str, indices: &[usize]) {
+        if indices.is_empty() {
+            return;
+        }
+        let marks = indices.iter().map(|&i| self.mark(i)).collect();
+        self.push_undo_step(UndoStep {
+            what: what.to_string(),
+            marks,
+            sel: self.selected_path(),
+            created: Vec::new(),
+            note: None,
+            rewritten: Vec::new(),
+        });
+    }
+
+    pub fn push_undo_step(&mut self, step: UndoStep) {
+        self.undo.push(step);
+        // Oldest first out, on either bound.
+        while self.undo.len() > UNDO_MAX_STEPS
+            || (self.undo.len() > 1
+                && self.undo.iter().map(|s| s.marks.len()).sum::<usize>() > UNDO_MAX_MARKS)
+        {
+            self.undo.remove(0);
+        }
+    }
+
+    pub fn mark(&self, i: usize) -> MsgMark {
+        let m = &self.msgs[i];
+        MsgMark {
+            path: m.env.file.path.clone(),
+            flags: m.env.file.flags,
+            is_new: m.env.file.is_new,
+            tagged: m.env.tagged,
+            dirty: m.dirty,
+        }
+    }
+
+    /// Walk back the last step: the marks it saved go back onto the
+    /// messages that still carry those paths, and any file it created
+    /// is removed. Writing the mailbox drops the stack, so a step here
+    /// is always one that has not reached disk.
+    /// Walk back the last step on the stack.
+    pub fn undo_last(&mut self) {
+        let Some(step) = self.undo.pop() else {
+            self.note("nothing to undo");
+            return;
+        };
+        let mut restored = 0usize;
+        let mut rewrite_failed = Vec::new();
+        let mut resort = false;
+        for (path, bytes) in &step.rewritten {
+            let at = self.msgs.iter().position(|m| &m.env.file.path == path);
+            let put_back = maildir::replace_content(path, bytes).and_then(|()| match at {
+                Some(i) => self.reread(i, bytes.len() as u64),
+                None => Ok(()),
+            });
+            match put_back {
+                Ok(()) => resort = true,
+                Err(err) => rewrite_failed.push(format!("{}: {err}", path.display())),
+            }
+        }
+        if resort {
+            let keep = step.sel.clone();
+            self.resort(keep);
+        }
+        let by_path: HashMap<&Path, usize> = self
+            .msgs
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (m.env.file.path.as_path(), i))
+            .collect();
+        let mut wanted: Vec<(usize, MsgMark)> = Vec::new();
+        for mark in &step.marks {
+            if let Some(&i) = by_path.get(mark.path.as_path()) {
+                wanted.push((i, mark.clone()));
+            }
+        }
+        for (i, mark) in wanted {
+            let m = &mut self.msgs[i];
+            m.env.file.flags = mark.flags;
+            m.env.file.is_new = mark.is_new;
+            m.env.tagged = mark.tagged;
+            m.dirty = mark.dirty;
+            restored += 1;
+        }
+        let mut failed = rewrite_failed;
+        for path in &step.created {
+            if let Err(err) = std::fs::remove_file(path) {
+                failed.push(format!("{}: {err}", path.display()));
+            }
+        }
+        if let Some(vi) = step.sel.and_then(|p| {
+            self.visible
+                .iter()
+                .position(|&i| self.msgs[i].env.file.path == p)
+        }) {
+            self.sel = vi;
+        }
+        let mut note = format!("undone: {} ({restored} message(s))", step.what);
+        if let Some(extra) = &step.note {
+            note += &format!("; {extra}");
+        }
+        if !failed.is_empty() {
+            self.error(format!("{note}; could not remove {}", failed.join("; ")));
+        } else {
+            self.note(note);
+        }
+    }
+
+    /// The raw message on disk, fetched first when the IMAP cache
+    /// holds headers only.
+    pub fn message_bytes(&mut self, i: usize) -> Option<Vec<u8>> {
+        // One connection, one conversation: whatever the tick has in
+        // flight is collected first, so the answer waited for is this
+        // job's own.
+        self.settle();
+        let path = self.msgs.get(i)?.env.file.path.clone();
+        if remote::is_partial(&path)
+            && let Some(imap) = &mut self.imap
+            && let Err(err) = imap.blocking(Job::FetchBodies(vec![path.clone()]))
+        {
+            self.error(format!("cannot fetch message: {err:#}"));
+            return None;
+        }
+        match std::fs::read(&path) {
+            Ok(bytes) => Some(bytes),
+            Err(err) => {
+                self.error(format!("cannot read message: {err}"));
+                None
+            }
+        }
+    }
+
+    pub fn full_message_bytes(&mut self) -> Option<Vec<u8>> {
+        let &i = self.visible.get(self.sel)?;
+        self.message_bytes(i)
+    }
+
+    /// Every message the operation applies to, back to back.
+    pub fn op_bytes(&mut self, tagged: bool) -> Option<Vec<u8>> {
+        let mut out = Vec::new();
+        for i in self.op_targets(tagged) {
+            let bytes = self.message_bytes(i)?;
+            out.extend_from_slice(&bytes);
+            if !bytes.ends_with(b"\n") {
+                out.push(b'\n');
+            }
+        }
+        Some(out)
+    }
+
+    /// mutt's $mark_old (on by default): when leaving the mailbox,
+    /// unread new mail ages to old: moved out of new/ without the
+    /// seen flag, shown as O and no longer counted as new.
+    /// mark-all-read (Alt+a): every unread message in the mailbox
+    /// marked seen, one undo step. mutt spells this as tag-pattern
+    /// gymnastics; here it is a function of its own.
+    pub fn mark_all_read(&mut self) {
+        if self.deny_readonly() {
+            return;
+        }
+        let targets: Vec<usize> = (0..self.msgs.len())
+            .filter(|&i| {
+                let f = &self.msgs[i].env.file;
+                !f.flags.seen || f.is_new
+            })
+            .collect();
+        if targets.is_empty() {
+            self.note("no unread messages");
+            return;
+        }
+        self.push_undo("mark all read", &targets);
+        for &i in &targets {
+            let m = &mut self.msgs[i];
+            m.env.file.flags.seen = true;
+            m.env.file.is_new = false;
+            m.dirty = true;
+        }
+        self.note(format!("{} marked read", targets.len()));
+    }
+
+    /// Tag every visible message between the two positions
+    /// (inclusive, either order): the pointer's range gesture
+    /// (shift+click in the window). One undo step, like any sweep.
+    pub fn tag_span(&mut self, a: usize, b: usize) {
+        if self.visible.is_empty() {
+            return;
+        }
+        let last = self.visible.len() - 1;
+        let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+        let (lo, hi) = (lo.min(last), hi.min(last));
+        let targets: Vec<usize> = self.visible[lo..=hi].to_vec();
+        self.push_undo("tag", &targets);
+        for &i in &targets {
+            self.msgs[i].env.tagged = true;
+        }
+        self.note(format!("{} tagged", targets.len()));
+    }
+
+    pub fn mark_old_unread(&mut self) {
+        if self.read_only || !self.config.mail.mark_old.unwrap_or(true) {
+            return;
+        }
+        for m in &mut self.msgs {
+            if m.env.file.is_new
+                && !m.env.file.flags.seen
+                && !m.env.file.flags.deleted
+                && let Ok(path) = maildir::store_flags(&m.env.file)
+            {
+                m.env.file.path = path;
+                m.env.file.is_new = false;
+            }
+        }
+    }
+}
