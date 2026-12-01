@@ -10,6 +10,9 @@ description = "the part of an rmut front end that is not a toolkit: keys, keymap
 keywords = ["mail", "mutt"]
 categories = ["email"]
 
+[lints]
+workspace = true
+
 [dependencies]
 chrono = { workspace = true }
 libc = { workspace = true }

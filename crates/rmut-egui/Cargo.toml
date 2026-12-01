@@ -18,6 +18,9 @@ path = "src/lib.rs"
 name = "rmut-egui"
 path = "src/main.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = { workspace = true }
 eframe = { workspace = true }

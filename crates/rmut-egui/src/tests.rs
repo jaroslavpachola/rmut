@@ -354,6 +354,10 @@ fn attach_menu_views_through_mailcap_and_as_text() {
         "application/octet-stream; cat %s; copiousoutput\n",
     )
     .unwrap();
+    // SAFETY: only partly met. The tests that set MAILCAPS hold the
+    // lock above, so they never race each other, but tests that read
+    // other variables run meanwhile. R114 hands the session its
+    // mailcap list instead and this goes.
     unsafe { std::env::set_var("MAILCAPS", &mailcap) };
     let (session, _) = Session::open(dir.path(), Config::default()).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
@@ -696,6 +700,10 @@ fn closing_the_window_runs_the_way_out() {
         ),
     )
     .unwrap();
+    // SAFETY: only partly met. The tests that set MAILCAPS hold the
+    // lock above, so they never race each other, but tests that read
+    // other variables run meanwhile. R114 hands the session its
+    // mailcap list instead and this goes.
     unsafe { std::env::set_var("MAILCAPS", &mailcap) };
     let (session, _) = Session::open(dir.path(), Config::default()).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
@@ -748,6 +756,10 @@ fn attach_menu_runs_a_windowed_viewer_outside_the_terminal() {
         ),
     )
     .unwrap();
+    // SAFETY: only partly met. The tests that set MAILCAPS hold the
+    // lock above, so they never race each other, but tests that read
+    // other variables run meanwhile. R114 hands the session its
+    // mailcap list instead and this goes.
     unsafe { std::env::set_var("MAILCAPS", &mailcap) };
     let (session, _) = Session::open(dir.path(), Config::default()).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
@@ -819,6 +831,10 @@ fn compose_menu_views_an_attachment_as_text_and_through_mailcap() {
     fs::write(&attachment, "the attached words\n").unwrap();
     let mailcap = dir.path().join("mailcap");
     fs::write(&mailcap, "text/plain; cat %s; copiousoutput\n").unwrap();
+    // SAFETY: only partly met. The tests that set MAILCAPS hold the
+    // lock above, so they never race each other, but tests that read
+    // other variables run meanwhile. R114 hands the session its
+    // mailcap list instead and this goes.
     unsafe { std::env::set_var("MAILCAPS", &mailcap) };
     let config: Config = toml::from_str("[gui]\neditor = \"builtin\"\n").unwrap();
     let (session, _) = Session::open(dir.path(), config).unwrap();

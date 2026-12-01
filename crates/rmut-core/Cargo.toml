@@ -10,6 +10,9 @@ description = "Core mail handling for rmut: maildir scanning, message parsing"
 keywords = ["mail", "maildir", "mbox", "imap", "smtp"]
 categories = ["email"]
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = { workspace = true }
 chrono = { workspace = true }
@@ -18,7 +21,6 @@ mailparse = { workspace = true }
 pulldown-cmark = { workspace = true }
 # mailparse's own charset table, for rfc2047
 charset = "0.1"
-libc = { workspace = true }
 regex-lite = { workspace = true }
 serde = { workspace = true }
 toml = { workspace = true }

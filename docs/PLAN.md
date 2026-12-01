@@ -2887,19 +2887,24 @@ dependency cleanups.
       4 min one after another, 34 s at -j 8, 22 s at -j 16, all green
       on repeated runs. `just check` and CI get it as they are
 
-- [ ] `[workspace.lints]` holding the policy in one place, `[lints]
+- [x] `[workspace.lints]` holding the policy in one place, `[lints]
       workspace = true` in each crate; `resolver = "3"`;
-      `rust-version` set to the toolchain in use
+      `rust-version` set to the toolchain in use. Set to 1.95
+      instead, egui 0.36's own minimum, with the workspace checked on
+      it; the table's first lint is `undocumented_unsafe_blocks`
 - [ ] The terminal's `run_pager_action` gets
       `#[deny(clippy::wildcard_enum_match_arm)]` like the window's;
       its two `_ => {}` arms become explicit (scroll actions in one
       helper returning whether it handled the action)
 - [ ] The window's two `#[allow(wildcard_enum_match_arm)]`: split the
       Undelete | Flag | ToggleNew arm into three arms over one helper
-- [ ] unsafe: `libc::isatty` → `std::io::IsTerminal` (3 sites in
+- [x] unsafe: `libc::isatty` → `std::io::IsTerminal` (3 sites in
       main.rs); `libc::flock` → `File::lock` / `try_lock` (mbox.rs);
       `// SAFETY:` on what remains (signals.rs), and `sigaction`'s
-      result checked
+      result checked. pgp.rs's ETXTBSY `26` became
+      `ErrorKind::ExecutableFileBusy`, and rmut-core no longer depends
+      on libc. 11 unsafe blocks down to 6, every one with its SAFETY
+      comment (the 4 MAILCAPS ones say they are only partly sound)
 - [ ] `webpki-roots` 0.26 → 1.x (0.26 is a shim over 1.0)
 - [ ] Doc comments on the wrong item: `zoom_path`'s on `is_abort`
       (egui app.rs), a stray line heading `DeleteRules` (session

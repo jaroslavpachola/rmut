@@ -74,7 +74,9 @@ fn run() -> Result<()> {
     let cli = parse_args(std::env::args().skip(1))?;
     // The binary's to decide, not the library's: a host has its own.
     // Ctrl+C in the terminal it was started from is one of them.
-    rmut_front::signals::install_with_interrupt();
+    if let Err(err) = rmut_front::signals::install_with_interrupt() {
+        eprintln!("rmut-egui: SIGTERM, SIGHUP and SIGINT not caught: {err}");
+    }
     let (config, config_warning) = boot::load_config();
     let spec = match cli.spec.clone() {
         Some(s) => s,

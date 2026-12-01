@@ -63,7 +63,7 @@ fn run(cfg: &Pgp, args: &[&str], input: &[u8]) -> Result<Gpg> {
         .or_else(|err| {
             // ETXTBSY: a freshly written executable can be transiently
             // busy (fd still open across a fork elsewhere), so retry.
-            if err.raw_os_error() == Some(26) {
+            if err.kind() == std::io::ErrorKind::ExecutableFileBusy {
                 std::thread::sleep(std::time::Duration::from_millis(20));
                 spawn()
             } else {

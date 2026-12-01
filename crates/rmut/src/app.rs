@@ -724,7 +724,9 @@ impl App {
     }
 
     pub fn run(&mut self, mut terminal: DefaultTerminal) -> Result<()> {
-        rmut_front::signals::install();
+        if let Err(err) = rmut_front::signals::install() {
+            self.error(format!("SIGTERM and SIGHUP not caught: {err}"));
+        }
         // The way out runs however the loop ended: an error there (a
         // terminal that went away) must not cost the held mail.
         let result = self.run_loop(&mut terminal);

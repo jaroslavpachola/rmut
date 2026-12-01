@@ -87,11 +87,11 @@ fn stat(path: &Path) -> Result<(Option<SystemTime>, u64)> {
 }
 
 /// flock the file, briefly retrying (delivery holds locks for
-/// moments, not minutes).
+/// moments, not minutes). std's `try_lock` is flock(LOCK_EX |
+/// LOCK_NB) on Unix, so it meets other programs' flocks as before.
 fn lock(file: &fs::File) -> Result<()> {
-    use std::os::fd::AsRawFd;
     for _ in 0..25 {
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        if file.try_lock().is_ok() {
             return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
@@ -244,8 +244,7 @@ impl Mbox {
         let file = fs::File::open(&self.path)
             .with_context(|| format!("opening {}", self.path.display()))?;
         // Best-effort shared lock against a delivery mid-read.
-        use std::os::fd::AsRawFd;
-        let _ = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) };
+        let _ = file.try_lock_shared();
         let mut data = Vec::new();
         (&file).read_to_end(&mut data)?;
         drop(file);

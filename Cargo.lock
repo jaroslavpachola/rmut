@@ -2759,7 +2759,6 @@ dependencies = [
  "anyhow",
  "charset",
  "chrono",
- "libc",
  "mailparse",
  "pulldown-cmark",
  "regex-lite",

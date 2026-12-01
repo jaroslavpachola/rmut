@@ -3,6 +3,7 @@ mod batch;
 mod theme;
 mod ui;
 
+use std::io::IsTerminal as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -264,7 +265,7 @@ fn run() -> Result<ExitCode> {
         app.open_folders();
     }
     // ratatui::init() panics without one; say it plainly instead.
-    if unsafe { libc::isatty(0) } == 0 || unsafe { libc::isatty(1) } == 0 {
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         bail!("rmut needs a terminal (use -s ... to send from a script)");
     }
     // The screen is the UI's from here: a command asking on it would
@@ -335,7 +336,7 @@ fn export(mut config: rmut_core::config::Config, cli: &Cli, pattern: &str) -> Re
     };
     // The open's progress, where someone is watching; a pipe or a
     // cron log gets the count alone.
-    let tty = unsafe { libc::isatty(2) } == 1;
+    let tty = std::io::stderr().is_terminal();
     let progress = Box::new(move |line: &str| {
         if tty {
             eprint!("\r\x1b[K{line}");
@@ -450,7 +451,7 @@ fn import_muttrc(path: Option<&str>, write: bool) -> Result<ExitCode> {
         }
         // Printed at a terminal, so nothing was captured: say where it
         // was meant to go rather than leaving it scrolled off.
-        if unsafe { libc::isatty(1) } == 1 {
+        if std::io::stdout().is_terminal() {
             let target = rmut_core::config::path().unwrap_or_default();
             eprintln!(
                 "rmut: nothing written. `rmut --import-muttrc -w` saves it to {}, \

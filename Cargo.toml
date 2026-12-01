@@ -14,6 +14,14 @@ license = "MIT"
 repository = "https://github.com/jaroslavpachola/rmut"
 readme = "README.md"
 
+# The lint policy, in one place; each crate takes it with
+# `[lints] workspace = true`. CI denies warnings, so a "warn" here
+# fails the build. Lints that hold for one function only (the
+# exhaustive FrontOp and PagerAction dispatches) stay on that function.
+[workspace.lints.clippy]
+# Every unsafe block says why it is sound, in a `// SAFETY:` comment.
+undocumented_unsafe_blocks = "warn"
+
 [workspace.dependencies]
 rmut-core = { path = "crates/rmut-core", version = "2.23.1" }
 rmut-session = { path = "crates/rmut-session", version = "2.23.1" }
