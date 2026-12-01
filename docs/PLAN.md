@@ -3041,8 +3041,10 @@ Goal: states the code forbids become states the compiler forbids.
       runtime now). Done: `Option<AuthKind>` read by serde, so a
       misspelt mechanism is refused at load instead of at the first
       connection, and `auth_kind()` can no longer fail
-- [ ] `Sig::Good { uid, caveat: Option<KeyState> }` instead of
-      "(expired key)" / "(revoked key)" appended to the uid
+- [x] `Sig::Good { uid, caveat: Option<KeyState> }` instead of
+      "(expired key)" / "(revoked key)" appended to the uid. Done as
+      `Sig::Good { uid, key: KeyState::{Valid, Expired, Revoked} }`;
+      the pager's wording is unchanged
 - [ ] Session: `enum Backend { Maildir, Mbox(Mbox), Imap { imap,
       idle, backfill } }` for the two `Option`s that must not both be
       `Some`; `Vec<ThreadInfo>` for the six parallel `thread_*`

@@ -15,12 +15,22 @@ use crate::message;
 /// Signature verdict from gpg's --status-fd lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sig {
-    /// Valid signature by this user id.
-    Good(String),
+    /// The signature checks out, made by this user id with a key that
+    /// is still good, expired or revoked.
+    Good { uid: String, key: KeyState },
     /// The signature does not match: the content was altered.
     Bad(String),
     /// Cannot check (missing public key, unsupported algorithm, ...).
     Unknown(String),
+}
+
+/// Where the key behind a good signature stands. gpg says GOODSIG,
+/// EXPKEYSIG or REVKEYSIG for a signature that matches its content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyState {
+    Valid,
+    Expired,
+    Revoked,
 }
 
 // ---- running gpg ----
@@ -102,9 +112,14 @@ fn sig_from_status(status: &[String]) -> Option<Sig> {
         // GOODSIG/BADSIG carry "<keyid> <user id>".
         let uid = || rest.split_once(' ').map_or(rest, |(_, u)| u).to_string();
         match kw {
-            "GOODSIG" => return Some(Sig::Good(uid())),
-            "EXPKEYSIG" => return Some(Sig::Good(format!("{} (expired key)", uid()))),
-            "REVKEYSIG" => return Some(Sig::Good(format!("{} (revoked key)", uid()))),
+            "GOODSIG" | "EXPKEYSIG" | "REVKEYSIG" => {
+                let key = match kw {
+                    "EXPKEYSIG" => KeyState::Expired,
+                    "REVKEYSIG" => KeyState::Revoked,
+                    _ => KeyState::Valid,
+                };
+                return Some(Sig::Good { uid: uid(), key });
+            }
             "BADSIG" => return Some(Sig::Bad(uid())),
             "ERRSIG" => {
                 let keyid = rest.split(' ').next().unwrap_or("?").to_string();
@@ -365,7 +380,11 @@ fn note(text: &str) -> String {
 
 fn sig_phrase(sig: &Sig) -> String {
     match sig {
-        Sig::Good(uid) => format!("good signature from {uid}"),
+        Sig::Good { uid, key } => match key {
+            KeyState::Valid => format!("good signature from {uid}"),
+            KeyState::Expired => format!("good signature from {uid} (expired key)"),
+            KeyState::Revoked => format!("good signature from {uid} (revoked key)"),
+        },
         Sig::Bad(uid) => format!("BAD signature from {uid}"),
         Sig::Unknown(what) => format!("signature not verified ({what})"),
     }
@@ -642,7 +661,7 @@ fn view_mime_signed(cfg: &Pgp, mail: &ParsedMail) -> View {
         let mut with_crlf = signed.clone();
         with_crlf.extend_from_slice(b"\r\n");
         match verify_detached(cfg, &sig_armor, &with_crlf)? {
-            good @ Sig::Good(_) => Ok(good),
+            good @ Sig::Good { .. } => Ok(good),
             _ => Ok(sig),
         }
     });
@@ -1194,7 +1213,10 @@ mod tests {
         let s = |l: &str| vec![l.to_string()];
         assert_eq!(
             sig_from_status(&s("GOODSIG AAA Jane <j@x>")),
-            Some(Sig::Good("Jane <j@x>".into()))
+            Some(Sig::Good {
+                uid: "Jane <j@x>".into(),
+                key: KeyState::Valid
+            })
         );
         assert_eq!(
             sig_from_status(&s("BADSIG AAA Mallory")),
@@ -1206,7 +1228,24 @@ mod tests {
         );
         assert_eq!(
             sig_from_status(&s("EXPKEYSIG AAA Old <o@x>")),
-            Some(Sig::Good("Old <o@x> (expired key)".into()))
+            Some(Sig::Good {
+                uid: "Old <o@x>".into(),
+                key: KeyState::Expired
+            })
+        );
+        let revoked = sig_from_status(&s("REVKEYSIG AAA Gone <g@x>")).unwrap();
+        assert_eq!(
+            revoked,
+            Sig::Good {
+                uid: "Gone <g@x>".into(),
+                key: KeyState::Revoked
+            }
+        );
+        // The user id stays clean; the key's standing is said where
+        // the verdict is shown.
+        assert_eq!(
+            sig_phrase(&revoked),
+            "good signature from Gone <g@x> (revoked key)"
         );
         assert_eq!(sig_from_status(&s("PLAINTEXT 74 123 x")), None);
     }
@@ -1243,7 +1282,13 @@ printf 'secret'"#,
         );
         let opened = decrypt(&cfg, b"armor").unwrap();
         assert_eq!(opened.plaintext, b"secret");
-        assert_eq!(opened.sig, Some(Sig::Good("Jane <j@x>".into())));
+        assert_eq!(
+            opened.sig,
+            Some(Sig::Good {
+                uid: "Jane <j@x>".into(),
+                key: KeyState::Valid
+            })
+        );
     }
 
     #[test]
@@ -1362,7 +1407,13 @@ case "$*" in *--verify*) : ;; *) exit 9 ;; esac
 echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&2"#,
         );
         let sig = verify_detached(&cfg, b"SIGDATA", b"payload").unwrap();
-        assert_eq!(sig, Sig::Good("Jane <j@x>".into()));
+        assert_eq!(
+            sig,
+            Sig::Good {
+                uid: "Jane <j@x>".into(),
+                key: KeyState::Valid
+            }
+        );
         assert_eq!(scratch(dir.path(), "data.in"), b"payload");
         // The signature went through a (since removed) temp file.
         let args = String::from_utf8(scratch(dir.path(), "args")).unwrap();
