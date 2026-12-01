@@ -495,6 +495,12 @@ pub struct Mail {
 }
 
 impl Mail {
+    /// How often a front end looks for new mail: `poll_seconds`, 5 by
+    /// default, and never under a second.
+    pub fn poll_interval(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.poll_seconds.unwrap_or(5).max(1))
+    }
+
     /// The envelope a submission carries: the sender sendmail is told
     /// about, and the DSN requests.
     pub fn envelope(&self, from: &str) -> crate::smtp::Envelope {

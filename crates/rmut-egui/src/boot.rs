@@ -347,14 +347,8 @@ pub fn boot_canvas(config: &rmut_core::config::Config) -> (egui::Color32, egui::
             .unwrap_or(fallback)
     };
     (
-        pick(
-            &config.gui.background,
-            egui::Color32::from_rgb(0x10, 0x10, 0x10),
-        ),
-        pick(
-            &config.gui.foreground,
-            egui::Color32::from_rgb(0xd8, 0xd8, 0xd8),
-        ),
+        pick(&config.gui.background, crate::paint::BG),
+        pick(&config.gui.foreground, crate::paint::FG),
     )
 }
 

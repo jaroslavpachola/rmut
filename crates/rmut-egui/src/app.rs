@@ -746,13 +746,8 @@ impl Gui {
     /// and `push` both do. mutt's guard against a macro that pushes
     /// itself is a depth limit; this one is a queue length.
     fn replay(&mut self, seq: Vec<KeyEvent>) {
-        if self.pending_keys.len() + seq.len() > 1000 {
-            self.pending_keys.clear();
+        if !rmut_front::key::push_front(&mut self.pending_keys, seq) {
             self.error("macro expansion too deep, stopped");
-            return;
-        }
-        for (i, key) in seq.into_iter().enumerate() {
-            self.pending_keys.insert(i, key);
         }
     }
 
@@ -3655,8 +3650,7 @@ impl Gui {
         self.session.poll_network();
         self.session.tick_outbox();
         self.run_requests();
-        let poll_every =
-            Duration::from_secs(self.session.config.mail.poll_seconds.unwrap_or(5).max(1));
+        let poll_every = self.session.config.mail.poll_interval();
         if self.session.idle_kick() || self.last_poll.elapsed() >= poll_every {
             self.last_poll = Instant::now();
             self.session.check_new_mail();
@@ -3831,23 +3825,15 @@ pub struct Prefs {
 impl Prefs {
     /// The dialog opens on what the window currently runs with.
     pub fn from_config(config: &rmut_core::config::Config) -> Prefs {
-        let color = |name: &Option<String>, fallback: (u8, u8, u8)| {
-            let (r, g, b) = name
-                .as_deref()
-                .and_then(rmut_front::style::parse_color)
-                .and_then(|c| match c {
-                    rmut_front::style::Color::Rgb(r, g, b) => Some((r, g, b)),
-                    _ => None,
-                })
-                .unwrap_or(fallback);
-            eframe::egui::Color32::from_rgb(r, g, b)
-        };
+        // The `[gui]` pair where it is #rrggbb, the built-in one
+        // otherwise: what the boot screen shows too.
+        let (background, foreground) = crate::boot::boot_canvas(config);
         Prefs {
             size: config.gui.size.unwrap_or(14.0),
             font: config.gui.font.clone().unwrap_or_default(),
             terminal: config.gui.terminal.clone().unwrap_or_default(),
-            background: color(&config.gui.background, (0x10, 0x10, 0x10)),
-            foreground: color(&config.gui.foreground, (0xd8, 0xd8, 0xd8)),
+            background,
+            foreground,
             proportional: config.gui.proportional.unwrap_or(false),
             inline_images: config.gui.inline_images.unwrap_or(true),
             html_text: config.pager.html.as_deref() != Some("raw"),

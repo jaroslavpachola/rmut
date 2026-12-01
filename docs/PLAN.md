@@ -2876,7 +2876,7 @@ Goal: the bugs the guide found, each with a test that fails first.
       through the environment; a config or session field for the list
       would let the tests hand it in
 
-## R109: lints and hygiene (proposed)
+## R109: lints and hygiene (done, unreleased)
 
 Goal: the checks that stop the next drift, and the small unsafe and
 dependency cleanups.
@@ -2919,10 +2919,19 @@ dependency cleanups.
       `cancel_send`'s "None" on a bool, and 30 rustdoc warnings
       (brackets and angle brackets in prose read as links and tags);
       `just lint` now runs `cargo doc` with warnings denied
-- [ ] Magic numbers named once in rmut-front: poll seconds (5),
+- [x] Magic numbers named once in rmut-front: poll seconds (5),
       macro depth (1000), the terminal's bars (3 / 2) shared with
       ui.rs as `content_rows`; the window's luma test (127.5 vs 140
-      today: one function), `row_height`, default colors (3 files)
+      today: one function), `row_height`, default colors (3 files).
+      Done as: `Mail::poll_interval()` in rmut-core,
+      `rmut_front::key::{MAX_QUEUED_KEYS, push_front}` (the replay
+      both fronts had), `ui::{help_rows, content_rows}` in the
+      terminal, and in the window one `luma` with the two thresholds
+      named (they differ on purpose: which pole is further, and when a
+      canvas counts as light), `paint::{FG, BG}` used by the boot
+      screen, Neovim and the preferences dialog, which now calls
+      `boot_canvas` instead of repeating it. `row_height` left for
+      R110's paint.rs split
 
 ## R110: split the big files (proposed)
 

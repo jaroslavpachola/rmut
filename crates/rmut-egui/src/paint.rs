@@ -37,8 +37,8 @@ fn color32(c: Color, fallback: Color32) -> Color32 {
 /// text moves toward whichever of white and black stands further from
 /// its ground, so a light canvas darkens it instead of washing it out.
 fn embolden(fg: Color32, ground: Color32) -> Color32 {
-    let luma = |c: Color32| 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
-    let pole = if luma(ground) > 127.5 {
+    // Past the midpoint, black is the further pole.
+    let pole = if luma(ground) > 255.0 / 2.0 {
         Color32::BLACK
     } else {
         Color32::WHITE
@@ -46,8 +46,20 @@ fn embolden(fg: Color32, ground: Color32) -> Color32 {
     pole.lerp_to_gamma(fg, 0.4)
 }
 
-const FG: Color32 = Color32::from_rgb(0xd8, 0xd8, 0xd8);
-const BG: Color32 = Color32::from_rgb(0x10, 0x10, 0x10);
+/// Perceived brightness, 0 to 255 (Rec. 601 weights).
+fn luma(c: Color32) -> f32 {
+    0.299 * f32::from(c.r()) + 0.587 * f32::from(c.g()) + 0.114 * f32::from(c.b())
+}
+
+/// A canvas at least this bright takes egui's light theme and a dark
+/// zebra. Above the midpoint, so a mid grey stays with the dark ones.
+const LIGHT_CANVAS: f32 = 140.0;
+
+/// The built-in canvas pair, where `[gui]` names none: the boot
+/// screen, the preferences dialog and the embedded Neovim start
+/// from it too.
+pub(crate) const FG: Color32 = Color32::from_rgb(0xd8, 0xd8, 0xd8);
+pub(crate) const BG: Color32 = Color32::from_rgb(0x10, 0x10, 0x10);
 
 thread_local! {
     /// The frame's canvas pair, set at the top of every draw so the
@@ -142,10 +154,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
     // egui's stock gray. The widget theme follows its brightness so
     // menus and dialogs stay readable on a light canvas.
     if root.style().visuals.panel_fill != canvas_bg {
-        let bright = 0.299 * canvas_bg.r() as f32
-            + 0.587 * canvas_bg.g() as f32
-            + 0.114 * canvas_bg.b() as f32
-            > 140.0;
+        let bright = luma(canvas_bg) > LIGHT_CANVAS;
         let mut visuals = if bright {
             egui::Visuals::light()
         } else {
@@ -916,8 +925,7 @@ fn draw_index(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
         // shades whatever ground the config picked.
         if vi % 2 == 1 && fmt.background == Color32::TRANSPARENT {
             let (bg, _) = CANVAS.with(|c| c.get());
-            let bright =
-                0.299 * bg.r() as f32 + 0.587 * bg.g() as f32 + 0.114 * bg.b() as f32 > 140.0;
+            let bright = luma(bg) > LIGHT_CANVAS;
             let pole = if bright {
                 Color32::BLACK
             } else {

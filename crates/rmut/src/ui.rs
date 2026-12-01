@@ -24,6 +24,23 @@ const QUERY_HELP: &str = "q:Back j/k:Move Enter:Compose";
 const URLS_HELP: &str = "q:Back j/k:Move Enter:Open y:Copy";
 const FILES_HELP: &str = "q:Back j/k:Move Enter:Select t:Tag c:Chdir";
 
+/// The help bar's height: mutt's $help, without which the top line
+/// goes to the content.
+pub fn help_rows(config: &rmut_core::config::Config) -> u16 {
+    match config.ui.help.unwrap_or(true) {
+        true => 1,
+        false => 0,
+    }
+}
+
+/// The rows left for the index or the message: the screen less the
+/// help bar, the status bar and the message line.
+pub fn content_rows(config: &rmut_core::config::Config, height: usize) -> usize {
+    height
+        .saturating_sub(usize::from(help_rows(config)) + 2)
+        .max(1)
+}
+
 /// A URL on screen: `width` cells from (`x`, `y`). The frame is
 /// drawn first; these are written over it as OSC 8 hyperlinks.
 pub struct ScreenLink {
@@ -42,12 +59,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     // mutt's $status_on_top: the status and message rows go just under
     // the help bar rather than at the bottom.
     let on_top = app.session.config.ui.status_on_top.unwrap_or(false);
-    // mutt's $help: without it the top line goes to the content.
-    let help_rows = if app.session.config.ui.help.unwrap_or(true) {
-        1
-    } else {
-        0
-    };
+    let help_rows = help_rows(&app.session.config);
     let areas: [Rect; 4] = if on_top {
         Layout::vertical([
             Constraint::Length(help_rows),

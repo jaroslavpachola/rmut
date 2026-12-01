@@ -70,6 +70,25 @@ pub struct KeyEvent {
     pub modifiers: KeyModifiers,
 }
 
+/// The most keys a macro or `push` may leave waiting. mutt guards
+/// against a macro that pushes itself with a depth limit; this one is
+/// a queue length.
+pub const MAX_QUEUED_KEYS: usize = 1000;
+
+/// `seq` onto the front of `queue`, in order: what a macro and `push`
+/// both do. False, with the queue emptied, when that would leave more
+/// than [`MAX_QUEUED_KEYS`] waiting: a macro expanding itself.
+pub fn push_front(queue: &mut std::collections::VecDeque<KeyEvent>, seq: Vec<KeyEvent>) -> bool {
+    if queue.len() + seq.len() > MAX_QUEUED_KEYS {
+        queue.clear();
+        return false;
+    }
+    for (i, key) in seq.into_iter().enumerate() {
+        queue.insert(i, key);
+    }
+    true
+}
+
 impl KeyEvent {
     pub fn new(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
         KeyEvent { code, modifiers }
@@ -122,6 +141,23 @@ impl EscPrefix {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A macro's keys go in front of what was waiting, in order; one
+    /// that would queue past the limit (a macro pushing itself) is
+    /// refused and the queue emptied.
+    #[test]
+    fn push_front_keeps_order_and_stops_a_runaway() {
+        let key = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+        let mut queue: std::collections::VecDeque<KeyEvent> = [key('z')].into();
+        assert!(push_front(&mut queue, vec![key('a'), key('b')]));
+        let order: Vec<KeyCode> = queue.iter().map(|k| k.code).collect();
+        assert_eq!(
+            order,
+            [KeyCode::Char('a'), KeyCode::Char('b'), KeyCode::Char('z')]
+        );
+        assert!(!push_front(&mut queue, vec![key('x'); MAX_QUEUED_KEYS]));
+        assert!(queue.is_empty());
+    }
 
     #[test]
     fn modifier_sets() {

@@ -744,8 +744,7 @@ impl App {
     }
 
     fn run_loop(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
-        let poll_every =
-            Duration::from_secs(self.session.config.mail.poll_seconds.unwrap_or(5).max(1));
+        let poll_every = self.session.config.mail.poll_interval();
         let mut last_poll = Instant::now();
         while !self.quit {
             // SIGTERM or SIGHUP: leave the way q does.
@@ -850,14 +849,7 @@ impl App {
     }
 
     fn handle_key(&mut self, key: KeyEvent, width: usize, height: usize) {
-        // Rows available for content: total minus the help bar (when
-        // $help shows it), the status bar and the message line.
-        let bars = if self.session.config.ui.help.unwrap_or(true) {
-            3
-        } else {
-            2
-        };
-        let page = height.saturating_sub(bars).max(1);
+        let page = crate::ui::content_rows(&self.session.config, height);
         self.view_size = (width, page);
         // mutt's Ctrl+G: whatever the connection is doing, stop. It
         // comes before every menu, since the point of it is to get
@@ -3577,13 +3569,8 @@ impl App {
     }
 
     fn replay(&mut self, seq: Vec<KeyEvent>) {
-        if self.pending_keys.len() + seq.len() > 1000 {
-            self.pending_keys.clear();
+        if !rmut_front::key::push_front(&mut self.pending_keys, seq) {
             self.error("macro expansion too deep, stopped");
-            return;
-        }
-        for (i, key) in seq.into_iter().enumerate() {
-            self.pending_keys.insert(i, key);
         }
     }
 

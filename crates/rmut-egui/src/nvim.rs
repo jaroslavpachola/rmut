@@ -126,8 +126,8 @@ impl Embedded {
             msgid: 0,
             grid: Grid::new(cols, rows),
             attrs: HashMap::new(),
-            default_fg: 0xd8d8d8,
-            default_bg: 0x101010,
+            default_fg: rgb(crate::paint::FG),
+            default_bg: rgb(crate::paint::BG),
             finished: false,
         };
         nvim.request(
@@ -416,6 +416,11 @@ pub fn notation(key: &KeyEvent) -> Option<String> {
         '<' => "<lt>".to_string(),
         c => c.to_string(),
     })
+}
+
+/// A color as Neovim's 0xRRGGBB.
+fn rgb(c: eframe::egui::Color32) -> u32 {
+    u32::from_be_bytes([0, c.r(), c.g(), c.b()])
 }
 
 #[cfg(test)]
