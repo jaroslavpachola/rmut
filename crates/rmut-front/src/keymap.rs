@@ -179,6 +179,25 @@ pub enum PagerAction {
 }
 
 impl PagerAction {
+    /// Acts on the message behind the pager: moves to another one or
+    /// changes its flags. A pager over one attachment part refuses
+    /// these, as mutt's does ("Not available in this menu.").
+    pub fn acts_on_message(self) -> bool {
+        use PagerAction::*;
+        matches!(
+            self,
+            NextMsg
+                | NextUndeleted
+                | PrevMsg
+                | PrevUndeleted
+                | Delete
+                | Undelete
+                | Flag
+                | ToggleNew
+                | Tag
+        )
+    }
+
     pub fn name(self) -> &'static str {
         use PagerAction::*;
         match self {

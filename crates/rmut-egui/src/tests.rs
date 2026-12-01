@@ -1938,6 +1938,35 @@ fn y_copies_the_body_or_the_part() {
     assert!(note.contains("image/png is not text"), "{note}");
 }
 
+/// A pager over one attachment part refuses what would act on the
+/// message behind it, as the terminal's (and mutt's) does: no delete,
+/// flag, tag or step to another message from inside a part.
+#[test]
+fn a_part_view_refuses_message_actions() {
+    let (_dir, mut gui) = copy_fixture();
+    key(&mut gui, KeyCode::Enter);
+    press(&mut gui, "v");
+    key(&mut gui, KeyCode::Enter);
+    let Mode::Pager(pager) = &gui.mode else {
+        panic!("Enter opens the part in a pager");
+    };
+    assert!(pager.back.is_some(), "a part view");
+    let flags = |gui: &Gui| {
+        let msg = &gui.session.msgs[0];
+        (msg.env.file.flags, msg.env.tagged)
+    };
+    let before = flags(&gui);
+    for keys in ["d", "u", "F", "t", "j", "k"] {
+        press(&mut gui, keys);
+        let said = gui.notice().expect("a refusal").text();
+        assert_eq!(said, "Not available in this menu.", "{keys}");
+        assert!(matches!(gui.mode, Mode::Pager(_)), "{keys}: still the part");
+    }
+    assert_eq!(flags(&gui), before, "the message is untouched");
+    press(&mut gui, "q");
+    assert!(matches!(gui.mode, Mode::Attach { .. }), "q goes back");
+}
+
 /// The pager's right-click menu: Select page selects the visible rows,
 /// Ctrl+C (egui's Copy event) copies them, Copy body copies the body,
 /// and a key ends the selection.

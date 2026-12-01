@@ -2827,7 +2827,7 @@ Goal: the bugs the guide found, each with a test that fails first.
 - [x] `~z` sizes: `n * scale` overflows (panics in debug, wraps in
       release) on `~z 20000000000G`. Use `checked_mul`, with the
       usual "~z wants a size like 100K" error
-- [ ] Window pager in a part view: refuse Delete, Undelete, Flag,
+- [x] Window pager in a part view: refuse Delete, Undelete, Flag,
       ToggleNew (and check Tag) the way the terminal does, with "Not
       available in this menu."; a kittest each. HalfDown and Down
       clamps made to match the terminal. R111 then removes the copy

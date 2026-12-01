@@ -1633,6 +1633,10 @@ impl App {
 
     /// One pager action, however it arrived (key, macro, or `:exec`).
     fn run_pager_action(&mut self, action: PagerAction, width: usize, page: usize) {
+        if action.acts_on_message() && self.part_pager() {
+            self.error("Not available in this menu.");
+            return;
+        }
         match action {
             PagerAction::Back => {
                 // A part view returns to its attachment menu.
@@ -1646,10 +1650,6 @@ impl App {
                 return;
             }
             PagerAction::NextMsg | PagerAction::NextUndeleted => {
-                if self.part_pager() {
-                    self.error("Not available in this menu.");
-                    return;
-                }
                 match self
                     .session
                     .step_message(true, action == PagerAction::NextUndeleted)
@@ -1663,10 +1663,6 @@ impl App {
                 return;
             }
             PagerAction::PrevMsg | PagerAction::PrevUndeleted => {
-                if self.part_pager() {
-                    self.error("Not available in this menu.");
-                    return;
-                }
                 match self
                     .session
                     .step_message(false, action == PagerAction::PrevUndeleted)
@@ -1680,10 +1676,6 @@ impl App {
                 return;
             }
             PagerAction::Delete => {
-                if self.part_pager() {
-                    self.error("Not available in this menu.");
-                    return;
-                }
                 if self.session.deny_readonly() {
                     return;
                 }
@@ -1703,10 +1695,6 @@ impl App {
                 return;
             }
             PagerAction::Undelete | PagerAction::Flag | PagerAction::ToggleNew => {
-                if self.part_pager() {
-                    self.error("Not available in this menu.");
-                    return;
-                }
                 if self.session.deny_readonly() {
                     return;
                 }
@@ -1731,10 +1719,6 @@ impl App {
                 return;
             }
             PagerAction::Tag => {
-                if self.part_pager() {
-                    self.error("Not available in this menu.");
-                    return;
-                }
                 if let Some(&i) = self.session.visible.get(self.session.sel) {
                     self.session.push_undo("tag", &[i]);
                     self.session.msgs[i].env.tagged = !self.session.msgs[i].env.tagged;

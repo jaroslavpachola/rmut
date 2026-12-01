@@ -3280,6 +3280,10 @@ impl Gui {
     /// action by hand.
     #[deny(clippy::wildcard_enum_match_arm)]
     fn run_pager_action(&mut self, action: PagerAction) {
+        if action.acts_on_message() && matches!(&self.mode, Mode::Pager(p) if p.back.is_some()) {
+            self.error("Not available in this menu.");
+            return;
+        }
         let page = self.pager_page();
         let step = page
             .saturating_sub(self.session.config.pager.context)
@@ -3297,8 +3301,10 @@ impl Gui {
                     None => Mode::Index,
                 };
             }
+            // max(scroll): a search may have over-scrolled past
+            // max_scroll; stay put rather than jump back up.
             PagerAction::Down => {
-                pager.scroll = (pager.scroll + 1).min(max_scroll);
+                pager.scroll = (pager.scroll + 1).min(max_scroll.max(pager.scroll));
             }
             PagerAction::Up => pager.scroll = pager.scroll.saturating_sub(1),
             PagerAction::PageDown => {
@@ -3324,8 +3330,11 @@ impl Gui {
                 }
             }
             PagerAction::PageUp => pager.scroll = pager.scroll.saturating_sub(step),
-            PagerAction::HalfDown => pager.scroll = (pager.scroll + page / 2).min(max_scroll),
-            PagerAction::HalfUp => pager.scroll = pager.scroll.saturating_sub(page / 2),
+            // max(1): a one-row page still moves.
+            PagerAction::HalfDown => {
+                pager.scroll = (pager.scroll + (page / 2).max(1)).min(max_scroll)
+            }
+            PagerAction::HalfUp => pager.scroll = pager.scroll.saturating_sub((page / 2).max(1)),
             PagerAction::Top => pager.scroll = 0,
             PagerAction::Bottom => pager.scroll = max_scroll,
             PagerAction::ToggleQuoted => {
