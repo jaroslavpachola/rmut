@@ -3005,7 +3005,9 @@ tested there; each front end keeps drawing and I/O. The pattern is
       the clamps, the editor lookup order. The terminal crate gets
       `parse_args` table tests (it already takes an iterator), with
       `-h`/`-V` returned as `Parsed::{Run, Help, Version}` instead
-      of exiting inside the parser
+      of exiting inside the parser (done: `Parsed` returned, `run`
+      prints, and one table test covers joined and apart values,
+      send mode, `--`, mailto: and the five refusals)
 
 ## R112: types that say what they mean (proposed)
 

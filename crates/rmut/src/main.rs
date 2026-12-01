@@ -105,7 +105,15 @@ struct Cli {
     no_body: bool,
 }
 
-fn parse_args(args: impl Iterator<Item = String>) -> Result<Cli> {
+/// What the command line asks for: a run, or only the usage or the
+/// version printed (which `run` does, so the parser has no output).
+enum Parsed {
+    Run(Box<Cli>),
+    Help,
+    Version,
+}
+
+fn parse_args(args: impl Iterator<Item = String>) -> Result<Parsed> {
     let mut cli = Cli::default();
     let mut positional: Vec<String> = Vec::new();
     let mut args = args.peekable();
@@ -134,14 +142,8 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Cli> {
             "-y" => cli.folders = true,
             "-z" => cli.exit_if_empty = true,
             "-Z" => cli.exit_unless_new = true,
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                std::process::exit(0);
-            }
-            "-V" | "--version" => {
-                println!("rmut {}", env!("CARGO_PKG_VERSION"));
-                std::process::exit(0);
-            }
+            "-h" | "--help" => return Ok(Parsed::Help),
+            "-V" | "--version" => return Ok(Parsed::Version),
             "--import-muttrc" => cli.import = true,
             "--export" => cli.export = Some(value("--export")?),
             "--format" => cli.format = Some(value("--format")?),
@@ -182,7 +184,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Cli> {
         && let Some(parsed) = rmut_core::mailto::parse(url)
     {
         cli.mailto = Some(parsed);
-        return Ok(cli);
+        return Ok(Parsed::Run(Box::new(cli)));
     }
     if cli.export.is_some() && cli.send_mode {
         bail!("--export reads mail; it does not take -s/-c/-b/-a/-i or --\n{USAGE}");
@@ -199,11 +201,21 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Cli> {
             bail!("too many arguments\n{USAGE}");
         }
     }
-    Ok(cli)
+    Ok(Parsed::Run(Box::new(cli)))
 }
 
 fn run() -> Result<ExitCode> {
-    let cli = parse_args(std::env::args().skip(1))?;
+    let cli = match parse_args(std::env::args().skip(1))? {
+        Parsed::Run(cli) => *cli,
+        Parsed::Help => {
+            println!("{USAGE}");
+            return Ok(ExitCode::SUCCESS);
+        }
+        Parsed::Version => {
+            println!("rmut {}", env!("CARGO_PKG_VERSION"));
+            return Ok(ExitCode::SUCCESS);
+        }
+    };
     // Until the full screen takes the terminal, a password_command can
     // use it: `pass` and a terminal pinentry ask there, in the open.
     rmut_core::config::let_commands_prompt(true);
@@ -604,6 +616,60 @@ fn find_default_mailbox(config: &rmut_core::config::Config, env: &MailEnv) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse(args: &[&str]) -> Result<Parsed> {
+        parse_args(args.iter().map(|a| a.to_string()))
+    }
+
+    fn run_of(args: &[&str]) -> Cli {
+        match parse(args) {
+            Ok(Parsed::Run(cli)) => *cli,
+            Ok(_) => panic!("{args:?}: not a run"),
+            Err(err) => panic!("{args:?}: {err}"),
+        }
+    }
+
+    fn refusal(args: &[&str]) -> String {
+        match parse(args) {
+            Err(err) => err.to_string(),
+            Ok(_) => panic!("{args:?} was taken"),
+        }
+    }
+
+    /// The command line, mutt's way: values joined or apart, send
+    /// mode from its options or `--`, a mailto: URL as a draft, and
+    /// the combinations that make no sense refused with the usage.
+    #[test]
+    fn the_command_line_parses_as_mutt_reads_it() {
+        assert!(matches!(parse(&["-h", "--bogus"]), Ok(Parsed::Help)));
+        assert!(matches!(parse(&["--version"]), Ok(Parsed::Version)));
+
+        let joined = run_of(&["-sLunch", "sam@example.com"]);
+        let apart = run_of(&["-s", "Lunch", "sam@example.com"]);
+        for cli in [joined, apart] {
+            assert_eq!(cli.subject.as_deref(), Some("Lunch"));
+            assert!(cli.send_mode);
+            assert_eq!(cli.recipients, ["sam@example.com"]);
+        }
+
+        let cli = run_of(&["-e", "set sort=date", "-eset beep=no", "-R", "~/Mail/work"]);
+        assert_eq!(cli.commands, ["set sort=date", "set beep=no"]);
+        assert!(cli.read_only && !cli.send_mode);
+        assert_eq!(cli.spec.as_deref(), Some("~/Mail/work"));
+
+        let cli = run_of(&["--", "-ann@example.com"]);
+        assert!(cli.send_mode);
+        assert_eq!(cli.recipients, ["-ann@example.com"], "-- ends the options");
+
+        let cli = run_of(&["mailto:jane@example.com?subject=hi"]);
+        assert!(cli.mailto.is_some() && cli.spec.is_none());
+
+        assert!(refusal(&["-s"]).contains("-s needs an argument"));
+        assert!(refusal(&["--bogus"]).contains("unknown option --bogus"));
+        assert!(refusal(&["--export", "~d<1w", "-s", "x"]).contains("--export reads mail"));
+        assert!(refusal(&["-o", "out.json"]).contains("go with --export"));
+        assert!(refusal(&["-f", "one", "two"]).contains("too many arguments"));
+    }
 
     fn maildir(at: &std::path::Path) {
         for sub in ["cur", "new", "tmp"] {
