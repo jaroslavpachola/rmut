@@ -2909,7 +2909,7 @@ dependency cleanups.
       `ErrorKind::ExecutableFileBusy`, and rmut-core no longer depends
       on libc. 11 unsafe blocks down to 6, every one with its SAFETY
       comment (the 4 MAILCAPS ones say they are only partly sound)
-- [ ] `webpki-roots` 0.26 → 1.x (0.26 is a shim over 1.0)
+- [x] `webpki-roots` 0.26 → 1.x (0.26 is a shim over 1.0)
 - [ ] Doc comments on the wrong item: `zoom_path`'s on `is_abort`
       (egui app.rs), a stray line heading `DeleteRules` (session
       lib.rs), `run_file_filter`'s on `enum View`; the "60 s read
