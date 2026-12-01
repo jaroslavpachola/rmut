@@ -2933,7 +2933,7 @@ dependency cleanups.
       `boot_canvas` instead of repeating it. `row_height` left for
       R110's paint.rs split
 
-## R110: split the big files (proposed)
+## R110: split the big files (done, unreleased)
 
 Goal: files a reader can hold, with no change but moves. Each split is
 one commit, with `git diff --stat` showing only moves and `use`
@@ -2967,9 +2967,13 @@ lines.
       and prefs; app.rs keeps the types, the keys' entry, the
       FrontOp dispatch and the frame loop. Public methods stay public
       to hosts (a method's visibility is its own, not its module's)
-- [ ] paint.rs's 700-line `draw` into one `draw_<mode>` per arm,
-      like `draw_index` and `draw_pager` already are
-- [ ] paint.rs's two `#[allow(too_many_arguments)]` go: a `PageGeom {
+- [x] paint.rs's 700-line `draw` into one `draw_<mode>` per arm,
+      like `draw_index` and `draw_pager` already are. Done: 700 -> 216
+      lines (the bars, the sidebar, the dispatch); `draw_help`,
+      `draw_nvim`, `draw_builtin_editor`, `draw_compose`, `draw_list`,
+      `draw_attach`, `draw_triage`, `draw_files`, `draw_folders`, and
+      the two dialogs as `draw_prefs` and `draw_about`
+- [x] paint.rs's two `#[allow(too_many_arguments)]` go: a `PageGeom {
       area, text_bottom, page, scroll }` and a `TextLook { base, size,
       mono }` passed instead
 

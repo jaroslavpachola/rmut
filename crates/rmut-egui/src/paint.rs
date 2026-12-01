@@ -171,116 +171,10 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
         }
     }
     if gui.prefs.is_some() {
-        let mut apply = false;
-        let mut save = false;
-        let mut close = false;
-        let response = egui::Modal::new(egui::Id::new("prefs")).show(root.ctx(), |ui| {
-            ui.set_width(380.0);
-            ui.heading("Preferences");
-            ui.add_space(6.0);
-            let Some(prefs) = gui.prefs.as_mut() else {
-                return;
-            };
-            egui::Grid::new("prefs-grid")
-                .num_columns(2)
-                .spacing([12.0, 8.0])
-                .show(ui, |ui| {
-                    ui.label("Text size");
-                    ui.add(egui::Slider::new(&mut prefs.size, 8.0..=32.0).suffix(" pt"));
-                    ui.end_row();
-                    ui.label("Font file");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut prefs.font)
-                            .hint_text("~/.fonts/mono.ttf (empty: built-in)"),
-                    );
-                    ui.end_row();
-                    ui.label("Terminal");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut prefs.terminal)
-                            .hint_text("$TERMINAL, else foot/alacritty/kitty/xterm"),
-                    );
-                    ui.end_row();
-                    ui.label("Background");
-                    ui.color_edit_button_srgba(&mut prefs.background);
-                    ui.end_row();
-                    ui.label("Foreground");
-                    ui.color_edit_button_srgba(&mut prefs.foreground);
-                    ui.end_row();
-                    ui.label("Body");
-                    ui.checkbox(&mut prefs.proportional, "proportional face for prose");
-                    ui.end_row();
-                    ui.label("Images");
-                    ui.checkbox(&mut prefs.inline_images, "image parts inline in the body");
-                    ui.end_row();
-                    ui.label("HTML");
-                    ui.checkbox(&mut prefs.html_text, "render text/html as text");
-                    ui.end_row();
-                    ui.label("Editor");
-                    egui::ComboBox::from_id_salt("prefs-editor")
-                        .selected_text(match prefs.editor {
-                            crate::app::EditorMode::External => "$EDITOR in a terminal",
-                            crate::app::EditorMode::Builtin => "built-in text box",
-                            crate::app::EditorMode::Nvim => "embedded Neovim",
-                        })
-                        .show_ui(ui, |ui| {
-                            for (mode, label) in [
-                                (crate::app::EditorMode::External, "$EDITOR in a terminal"),
-                                (crate::app::EditorMode::Builtin, "built-in text box"),
-                                (crate::app::EditorMode::Nvim, "embedded Neovim"),
-                            ] {
-                                ui.selectable_value(&mut prefs.editor, mode, label);
-                            }
-                        });
-                    ui.end_row();
-                });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button("Apply").clicked() {
-                    apply = true;
-                }
-                if ui
-                    .button("Save")
-                    .on_hover_text("applies, and writes gui.toml next to the config")
-                    .clicked()
-                {
-                    save = true;
-                }
-                if ui.button("Close").clicked() {
-                    close = true;
-                }
-            });
-        });
-        if apply || save {
-            gui.apply_prefs(root.ctx());
-        }
-        if save {
-            gui.save_prefs();
-        }
-        if close || response.should_close() {
-            gui.prefs = None;
-        }
+        draw_prefs(gui, root);
     }
     if gui.about {
-        let response = egui::Modal::new(egui::Id::new("about")).show(root.ctx(), |ui| {
-            ui.set_width(360.0);
-            ui.vertical_centered(|ui| {
-                ui.heading("rmut");
-                ui.label(format!("rmut-egui {}", env!("CARGO_PKG_VERSION")));
-                ui.add_space(6.0);
-                ui.label("mutt's engine in a window: the rmut-session");
-                ui.label("mail library under an egui front end.");
-                ui.add_space(6.0);
-                ui.hyperlink("https://github.com/jaroslavpachola/rmut");
-                ui.label("MIT license");
-                ui.add_space(8.0);
-                if ui.button("Close").clicked() {
-                    gui.about = false;
-                }
-            });
-        });
-        if response.should_close() {
-            gui.about = false;
-        }
+        draw_about(gui, root);
     }
     let size = gui.session.config.gui.size.unwrap_or(14.0).clamp(6.0, 40.0);
     let ctx = root.ctx().clone();
@@ -443,257 +337,14 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                     }
                     draw_pager(gui, ui, rows - il, width, size);
                 }
-                Mode::Help { .. } => {
-                    let region = ui.available_rect_before_wrap().intersect(ui.clip_rect());
-                    let wheel = wheel_rows(gui, ui, size, region);
-                    let Mode::Help { lines, scroll } = &mut gui.mode else {
-                        return;
-                    };
-                    let max = lines.len().saturating_sub(rows);
-                    *scroll = (*scroll as i64 + wheel).clamp(0, max as i64) as usize;
-                    let mut job = LayoutJob::default();
-                    for line in lines.iter().skip(*scroll).take(rows) {
-                        mono_line(&mut job, line, Style::new(), size);
-                    }
-                    ui.add(egui::Label::new(job).extend());
-                }
-                Mode::NvimEdit => {
-                    let Some((nvim, _)) = gui.nvim.as_mut() else {
-                        return;
-                    };
-                    nvim.resize(width, rows);
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let to32 = |c: u32| Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8);
-                    let (cursor_row, cursor_col) = nvim.grid.cursor;
-                    for (y, row) in nvim.grid.cells.iter().enumerate().take(rows) {
-                        // A run of cells in one look is one section:
-                        // per cell, a screen was two thousand of them.
-                        let mut job = LayoutJob::default();
-                        let mut run = String::new();
-                        let mut look: Option<(Color32, Color32, bool)> = None;
-                        let flush = |job: &mut LayoutJob, run: &mut String, look| {
-                            if let Some((fg, bg, underline)) = look {
-                                job.append(
-                                    run,
-                                    0.0,
-                                    TextFormat {
-                                        font_id: FontId::monospace(size),
-                                        color: fg,
-                                        background: bg,
-                                        underline: if underline {
-                                            egui::Stroke::new(1.0, fg)
-                                        } else {
-                                            egui::Stroke::NONE
-                                        },
-                                        ..Default::default()
-                                    },
-                                );
-                            }
-                            run.clear();
-                        };
-                        for (x, cell) in row.iter().enumerate() {
-                            let attr = nvim.attrs.get(&cell.hl).copied().unwrap_or_default();
-                            let mut fg = to32(attr.fg.unwrap_or(nvim.default_fg));
-                            let mut bg = to32(attr.bg.unwrap_or(nvim.default_bg));
-                            if attr.reverse != (y == cursor_row && x == cursor_col) {
-                                std::mem::swap(&mut fg, &mut bg);
-                            }
-                            if attr.bold {
-                                fg = embolden(fg, bg);
-                            }
-                            let this = Some((fg, bg, attr.underline));
-                            if this != look {
-                                flush(&mut job, &mut run, look);
-                                look = this;
-                            }
-                            run.push_str(&cell.text);
-                        }
-                        flush(&mut job, &mut run, look);
-                        ui.add(egui::Label::new(job).extend());
-                    }
-                }
-                Mode::Edit { .. } => {
-                    // Ctrl+Enter finishes, Esc abandons; consumed
-                    // here so the text box never sees them.
-                    let done =
-                        ui.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::Enter));
-                    let abandon =
-                        ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-                    let mut button_done = false;
-                    let mut button_abandon = false;
-                    ui.horizontal(|ui| {
-                        button_done = ui.button("Done (Ctrl+Enter)").clicked();
-                        button_abandon = ui.button("Abandon (Esc)").clicked();
-                    });
-                    ui.separator();
-                    let proportional = gui.session.config.gui.proportional.unwrap_or(false);
-                    let Mode::Edit { text, .. } = &mut gui.mode else {
-                        return;
-                    };
-                    let font = if proportional {
-                        FontId::proportional(size)
-                    } else {
-                        FontId::monospace(size)
-                    };
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        let edit = egui::TextEdit::multiline(text)
-                            .font(font)
-                            .desired_width(f32::INFINITY)
-                            .desired_rows(rows.saturating_sub(2));
-                        let response = ui.add(edit);
-                        if ui.memory(|m| m.focused().is_none()) {
-                            response.request_focus();
-                        }
-                    });
-                    if done || button_done {
-                        gui.finish_edit(true);
-                    } else if abandon || button_abandon {
-                        gui.finish_edit(false);
-                    }
-                }
-                Mode::Compose { .. } => {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let Mode::Compose { sel } = gui.mode else {
-                        return;
-                    };
-                    let header_style = Style::new().fg(gui.theme.header).bold();
-                    let mut job = LayoutJob::default();
-                    for (name, value) in gui.compose_header_lines() {
-                        job.append(&format!("{name:>9}: "), 0.0, format(header_style, size));
-                        job.append(&value, 0.0, format(Style::new(), size));
-                        job.append("\n", 0.0, format(Style::new(), size));
-                    }
-                    mono_line(&mut job, "", Style::new(), size);
-                    mono_line(&mut job, "-- Attachments", header_style, size);
-                    ui.add(egui::Label::new(job).extend());
-                    let entries = gui.compose_entries();
-                    let mut clicked = None;
-                    for (i, entry) in entries.iter().enumerate() {
-                        let style = if i == sel {
-                            Style::new().reversed()
-                        } else {
-                            Style::new()
-                        };
-                        let mut job = LayoutJob::default();
-                        job.append(&format!(" {:>2} {entry}", i + 1), 0.0, format(style, size));
-                        let response = ui.add(
-                            egui::Label::new(job)
-                                .extend()
-                                .selectable(false)
-                                .sense(egui::Sense::click()),
-                        );
-                        hover(ui, &response);
-                        if response.clicked() {
-                            clicked = Some((i, response.double_clicked()));
-                        }
-                    }
-                    if let Some((i, open)) = clicked {
-                        if let Mode::Compose { sel } = &mut gui.mode {
-                            *sel = i;
-                        }
-                        if open {
-                            gui.click("<enter>");
-                        }
-                    }
-                }
+                Mode::Help { .. } => draw_help(gui, ui, rows, size),
+                Mode::NvimEdit => draw_nvim(gui, ui, rows, width, size),
+                Mode::Edit { .. } => draw_builtin_editor(gui, ui, rows, size),
+                Mode::Compose { .. } => draw_compose(gui, ui, size),
                 Mode::Postponed { .. } | Mode::Query { .. } | Mode::Urls { .. } => {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let (rows_text, sel) = match &gui.mode {
-                        Mode::Postponed { drafts, sel } => {
-                            (drafts.iter().map(|d| d.1.clone()).collect::<Vec<_>>(), *sel)
-                        }
-                        Mode::Query { results, sel } => (results.clone(), *sel),
-                        Mode::Urls { urls, sel, .. } => (urls.clone(), *sel),
-                        _ => return,
-                    };
-                    let mut clicked = None;
-                    for (i, text) in rows_text.iter().enumerate().take(rows) {
-                        let style = if i == sel {
-                            Style::new().reversed()
-                        } else {
-                            Style::new()
-                        };
-                        let mut job = LayoutJob::default();
-                        job.append(text, 0.0, format(style, size));
-                        let response = ui.add(
-                            egui::Label::new(job)
-                                .extend()
-                                .selectable(false)
-                                .sense(egui::Sense::click()),
-                        );
-                        hover(ui, &response);
-                        if response.clicked() {
-                            clicked = Some((i, response.double_clicked()));
-                        }
-                    }
-                    if let Some((i, open)) = clicked {
-                        match &mut gui.mode {
-                            Mode::Postponed { sel, .. } => *sel = i,
-                            Mode::Query { sel, .. } => *sel = i,
-                            Mode::Urls { sel, .. } => *sel = i,
-                            _ => {}
-                        }
-                        if open {
-                            gui.click("<enter>");
-                        }
-                    }
+                    draw_list(gui, ui, rows, size)
                 }
-                Mode::Attach { .. } => {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let Mode::Attach {
-                        msg_path,
-                        parts,
-                        sel,
-                        ..
-                    } = &gui.mode
-                    else {
-                        return;
-                    };
-                    let sel = *sel;
-                    let mut rowinfo = Vec::new();
-                    for (i, part) in parts.iter().enumerate().take(rows) {
-                        rowinfo.push(format!(
-                            "{:>3} {} [{:<24}] {:>6}  {}",
-                            i + 1,
-                            if gui.session.part_marked(msg_path, i) {
-                                'D'
-                            } else {
-                                ' '
-                            },
-                            part.mimetype,
-                            rmut_front::pager::humanize_size(part.size as u64),
-                            part.filename.as_deref().unwrap_or("(inline)"),
-                        ));
-                    }
-                    let mut clicked = None;
-                    for (i, text) in rowinfo.iter().enumerate() {
-                        let style = if i == sel {
-                            Style::new().reversed()
-                        } else {
-                            Style::new()
-                        };
-                        let mut job = LayoutJob::default();
-                        job.append(text, 0.0, format(style, size));
-                        let response = ui.add(
-                            egui::Label::new(job)
-                                .extend()
-                                .selectable(false)
-                                .sense(egui::Sense::click()),
-                        );
-                        hover(ui, &response);
-                        if response.clicked() {
-                            clicked = Some((i, response.double_clicked()));
-                        }
-                    }
-                    if let Some((i, open)) = clicked {
-                        if let Mode::Attach { sel, .. } = &mut gui.mode {
-                            *sel = i;
-                        }
-                        if open {
-                            gui.click("<enter>");
-                        }
-                    }
-                }
+                Mode::Attach { .. } => draw_attach(gui, ui, rows, size),
                 Mode::Image { uri, bytes, .. } => {
                     let image = egui::Image::from_bytes(
                         uri.clone(),
@@ -705,143 +356,535 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                         ui.add(image);
                     });
                 }
-                Mode::Triage { review } => {
-                    use rmut_front::triage::Line as Row;
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let shown: Vec<Row> = review
-                        .lines()
-                        .into_iter()
-                        .skip(review.top)
-                        .take(rows)
-                        .collect();
-                    // A click on a proposal ticks or unticks it.
-                    let mut clicked = None;
-                    for row in shown {
-                        let (text, style, item) = match row {
-                            Row::Text(text) => (text, Style::new(), None),
-                            Row::Heading(text) => (text, Style::new().bold(), None),
-                            Row::Item {
-                                index,
-                                selected,
-                                text,
-                            } => {
-                                let style = match selected {
-                                    true => Style::new().reversed(),
-                                    false => Style::new(),
-                                };
-                                (format!("{text:<width$}"), style, Some(index))
-                            }
-                        };
-                        let mut job = LayoutJob::default();
-                        job.append(
-                            if text.is_empty() { " " } else { &text },
-                            0.0,
-                            format(style, size),
-                        );
-                        let label = egui::Label::new(job).extend().selectable(false);
-                        match item {
-                            Some(index) => {
-                                let response = ui.add(label.sense(egui::Sense::click()));
-                                hover(ui, &response);
-                                if response.clicked() {
-                                    clicked = Some(index);
-                                }
-                            }
-                            None => {
-                                ui.add(label);
-                            }
-                        }
-                    }
-                    if let Some(index) = clicked
-                        && let Mode::Triage { review } = &mut gui.mode
-                    {
-                        review.toggle(index);
-                    }
-                }
-                Mode::Files { browser, .. } => {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let top = browser.sel.saturating_sub(rows.saturating_sub(1));
-                    let sel = browser.sel;
-                    let shown: Vec<(usize, String, bool)> = browser
-                        .entries
-                        .iter()
-                        .enumerate()
-                        .skip(top)
-                        .take(rows)
-                        .map(|(i, e)| (i, format!("{:>3} {}", i + 1, e.row()), e.tagged))
-                        .collect();
-                    let mut clicked = None;
-                    for (i, text, tagged) in shown {
-                        let mut style = Style::new();
-                        if tagged {
-                            style = style.bold();
-                        }
-                        if i == sel {
-                            style = style.reversed();
-                        }
-                        let mut job = LayoutJob::default();
-                        job.append(&text, 0.0, format(style, size));
-                        let response = ui.add(
-                            egui::Label::new(job)
-                                .extend()
-                                .selectable(false)
-                                .sense(egui::Sense::click()),
-                        );
-                        hover(ui, &response);
-                        if response.clicked() {
-                            clicked = Some((i, response.double_clicked()));
-                        }
-                    }
-                    // A click selects, a double click enters or picks.
-                    if let Some((i, open)) = clicked {
-                        if let Mode::Files { browser, .. } = &mut gui.mode {
-                            browser.sel = i;
-                        }
-                        if open {
-                            gui.click("<enter>");
-                        }
-                    }
-                }
-                Mode::Folders { .. } => {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let Mode::Folders { dirs, sel } = &gui.mode else {
-                        return;
-                    };
-                    let (dirs, sel) = (dirs.clone(), *sel);
-                    let several = gui.session.config.accounts.len() > 1;
-                    let mut open = None;
-                    for (i, (spec, count)) in dirs.iter().enumerate().take(rows) {
-                        let style = if i == sel {
-                            Style::new().reversed()
-                        } else {
-                            Style::new()
-                        };
-                        let mut job = LayoutJob::default();
-                        job.append(
-                            &format!(
-                                "{:<40} {count:>5} new",
-                                rmut_core::remote::display_spec(spec, several)
-                            ),
-                            0.0,
-                            format(style, size),
-                        );
-                        let response = ui.add(
-                            egui::Label::new(job)
-                                .extend()
-                                .selectable(false)
-                                .sense(egui::Sense::click()),
-                        );
-                        hover(ui, &response);
-                        if response.clicked() {
-                            open = Some(spec.clone());
-                        }
-                    }
-                    if let Some(spec) = open {
-                        gui.open_mailbox_spec(&spec);
-                    }
-                }
+                Mode::Triage { .. } => draw_triage(gui, ui, rows, width, size),
+                Mode::Files { .. } => draw_files(gui, ui, rows, size),
+                Mode::Folders { .. } => draw_folders(gui, ui, rows, size),
             }
         });
+}
+
+/// The Preferences dialog, over everything, while it is open.
+fn draw_prefs(gui: &mut Gui, root: &mut egui::Ui) {
+    let mut apply = false;
+    let mut save = false;
+    let mut close = false;
+    let response = egui::Modal::new(egui::Id::new("prefs")).show(root.ctx(), |ui| {
+        ui.set_width(380.0);
+        ui.heading("Preferences");
+        ui.add_space(6.0);
+        let Some(prefs) = gui.prefs.as_mut() else {
+            return;
+        };
+        egui::Grid::new("prefs-grid")
+            .num_columns(2)
+            .spacing([12.0, 8.0])
+            .show(ui, |ui| {
+                ui.label("Text size");
+                ui.add(egui::Slider::new(&mut prefs.size, 8.0..=32.0).suffix(" pt"));
+                ui.end_row();
+                ui.label("Font file");
+                ui.add(
+                    egui::TextEdit::singleline(&mut prefs.font)
+                        .hint_text("~/.fonts/mono.ttf (empty: built-in)"),
+                );
+                ui.end_row();
+                ui.label("Terminal");
+                ui.add(
+                    egui::TextEdit::singleline(&mut prefs.terminal)
+                        .hint_text("$TERMINAL, else foot/alacritty/kitty/xterm"),
+                );
+                ui.end_row();
+                ui.label("Background");
+                ui.color_edit_button_srgba(&mut prefs.background);
+                ui.end_row();
+                ui.label("Foreground");
+                ui.color_edit_button_srgba(&mut prefs.foreground);
+                ui.end_row();
+                ui.label("Body");
+                ui.checkbox(&mut prefs.proportional, "proportional face for prose");
+                ui.end_row();
+                ui.label("Images");
+                ui.checkbox(&mut prefs.inline_images, "image parts inline in the body");
+                ui.end_row();
+                ui.label("HTML");
+                ui.checkbox(&mut prefs.html_text, "render text/html as text");
+                ui.end_row();
+                ui.label("Editor");
+                egui::ComboBox::from_id_salt("prefs-editor")
+                    .selected_text(match prefs.editor {
+                        crate::app::EditorMode::External => "$EDITOR in a terminal",
+                        crate::app::EditorMode::Builtin => "built-in text box",
+                        crate::app::EditorMode::Nvim => "embedded Neovim",
+                    })
+                    .show_ui(ui, |ui| {
+                        for (mode, label) in [
+                            (crate::app::EditorMode::External, "$EDITOR in a terminal"),
+                            (crate::app::EditorMode::Builtin, "built-in text box"),
+                            (crate::app::EditorMode::Nvim, "embedded Neovim"),
+                        ] {
+                            ui.selectable_value(&mut prefs.editor, mode, label);
+                        }
+                    });
+                ui.end_row();
+            });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.button("Apply").clicked() {
+                apply = true;
+            }
+            if ui
+                .button("Save")
+                .on_hover_text("applies, and writes gui.toml next to the config")
+                .clicked()
+            {
+                save = true;
+            }
+            if ui.button("Close").clicked() {
+                close = true;
+            }
+        });
+    });
+    if apply || save {
+        gui.apply_prefs(root.ctx());
+    }
+    if save {
+        gui.save_prefs();
+    }
+    if close || response.should_close() {
+        gui.prefs = None;
+    }
+}
+
+/// The About box.
+fn draw_about(gui: &mut Gui, root: &mut egui::Ui) {
+    let response = egui::Modal::new(egui::Id::new("about")).show(root.ctx(), |ui| {
+        ui.set_width(360.0);
+        ui.vertical_centered(|ui| {
+            ui.heading("rmut");
+            ui.label(format!("rmut-egui {}", env!("CARGO_PKG_VERSION")));
+            ui.add_space(6.0);
+            ui.label("mutt's engine in a window: the rmut-session");
+            ui.label("mail library under an egui front end.");
+            ui.add_space(6.0);
+            ui.hyperlink("https://github.com/jaroslavpachola/rmut");
+            ui.label("MIT license");
+            ui.add_space(8.0);
+            if ui.button("Close").clicked() {
+                gui.about = false;
+            }
+        });
+    });
+    if response.should_close() {
+        gui.about = false;
+    }
+}
+
+/// The help screen and the error history: lines, scrolled.
+fn draw_help(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
+    let region = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+    let wheel = wheel_rows(gui, ui, size, region);
+    let Mode::Help { lines, scroll } = &mut gui.mode else {
+        return;
+    };
+    let max = lines.len().saturating_sub(rows);
+    *scroll = (*scroll as i64 + wheel).clamp(0, max as i64) as usize;
+    let mut job = LayoutJob::default();
+    for line in lines.iter().skip(*scroll).take(rows) {
+        mono_line(&mut job, line, Style::new(), size);
+    }
+    ui.add(egui::Label::new(job).extend());
+}
+
+/// Embedded Neovim's grid, cell by cell, with its cursor.
+fn draw_nvim(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size: f32) {
+    let Some((nvim, _)) = gui.nvim.as_mut() else {
+        return;
+    };
+    nvim.resize(width, rows);
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let to32 = |c: u32| Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8);
+    let (cursor_row, cursor_col) = nvim.grid.cursor;
+    for (y, row) in nvim.grid.cells.iter().enumerate().take(rows) {
+        // A run of cells in one look is one section:
+        // per cell, a screen was two thousand of them.
+        let mut job = LayoutJob::default();
+        let mut run = String::new();
+        let mut look: Option<(Color32, Color32, bool)> = None;
+        let flush = |job: &mut LayoutJob, run: &mut String, look| {
+            if let Some((fg, bg, underline)) = look {
+                job.append(
+                    run,
+                    0.0,
+                    TextFormat {
+                        font_id: FontId::monospace(size),
+                        color: fg,
+                        background: bg,
+                        underline: if underline {
+                            egui::Stroke::new(1.0, fg)
+                        } else {
+                            egui::Stroke::NONE
+                        },
+                        ..Default::default()
+                    },
+                );
+            }
+            run.clear();
+        };
+        for (x, cell) in row.iter().enumerate() {
+            let attr = nvim.attrs.get(&cell.hl).copied().unwrap_or_default();
+            let mut fg = to32(attr.fg.unwrap_or(nvim.default_fg));
+            let mut bg = to32(attr.bg.unwrap_or(nvim.default_bg));
+            if attr.reverse != (y == cursor_row && x == cursor_col) {
+                std::mem::swap(&mut fg, &mut bg);
+            }
+            if attr.bold {
+                fg = embolden(fg, bg);
+            }
+            let this = Some((fg, bg, attr.underline));
+            if this != look {
+                flush(&mut job, &mut run, look);
+                look = this;
+            }
+            run.push_str(&cell.text);
+        }
+        flush(&mut job, &mut run, look);
+        ui.add(egui::Label::new(job).extend());
+    }
+}
+
+/// The built-in editor: the draft in a text box.
+fn draw_builtin_editor(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
+    // Ctrl+Enter finishes, Esc abandons; consumed
+    // here so the text box never sees them.
+    let done = ui.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::Enter));
+    let abandon = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    let mut button_done = false;
+    let mut button_abandon = false;
+    ui.horizontal(|ui| {
+        button_done = ui.button("Done (Ctrl+Enter)").clicked();
+        button_abandon = ui.button("Abandon (Esc)").clicked();
+    });
+    ui.separator();
+    let proportional = gui.session.config.gui.proportional.unwrap_or(false);
+    let Mode::Edit { text, .. } = &mut gui.mode else {
+        return;
+    };
+    let font = if proportional {
+        FontId::proportional(size)
+    } else {
+        FontId::monospace(size)
+    };
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        let edit = egui::TextEdit::multiline(text)
+            .font(font)
+            .desired_width(f32::INFINITY)
+            .desired_rows(rows.saturating_sub(2));
+        let response = ui.add(edit);
+        if ui.memory(|m| m.focused().is_none()) {
+            response.request_focus();
+        }
+    });
+    if done || button_done {
+        gui.finish_edit(true);
+    } else if abandon || button_abandon {
+        gui.finish_edit(false);
+    }
+}
+
+/// The compose menu: the draft's headers and its attachments.
+fn draw_compose(gui: &mut Gui, ui: &mut egui::Ui, size: f32) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let Mode::Compose { sel } = gui.mode else {
+        return;
+    };
+    let header_style = Style::new().fg(gui.theme.header).bold();
+    let mut job = LayoutJob::default();
+    for (name, value) in gui.compose_header_lines() {
+        job.append(&format!("{name:>9}: "), 0.0, format(header_style, size));
+        job.append(&value, 0.0, format(Style::new(), size));
+        job.append("\n", 0.0, format(Style::new(), size));
+    }
+    mono_line(&mut job, "", Style::new(), size);
+    mono_line(&mut job, "-- Attachments", header_style, size);
+    ui.add(egui::Label::new(job).extend());
+    let entries = gui.compose_entries();
+    let mut clicked = None;
+    for (i, entry) in entries.iter().enumerate() {
+        let style = if i == sel {
+            Style::new().reversed()
+        } else {
+            Style::new()
+        };
+        let mut job = LayoutJob::default();
+        job.append(&format!(" {:>2} {entry}", i + 1), 0.0, format(style, size));
+        let response = ui.add(
+            egui::Label::new(job)
+                .extend()
+                .selectable(false)
+                .sense(egui::Sense::click()),
+        );
+        hover(ui, &response);
+        if response.clicked() {
+            clicked = Some((i, response.double_clicked()));
+        }
+    }
+    if let Some((i, open)) = clicked {
+        if let Mode::Compose { sel } = &mut gui.mode {
+            *sel = i;
+        }
+        if open {
+            gui.click("<enter>");
+        }
+    }
+}
+
+/// The postponed, query and URL menus: one list with a cursor.
+fn draw_list(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let (rows_text, sel) = match &gui.mode {
+        Mode::Postponed { drafts, sel } => {
+            (drafts.iter().map(|d| d.1.clone()).collect::<Vec<_>>(), *sel)
+        }
+        Mode::Query { results, sel } => (results.clone(), *sel),
+        Mode::Urls { urls, sel, .. } => (urls.clone(), *sel),
+        _ => return,
+    };
+    let mut clicked = None;
+    for (i, text) in rows_text.iter().enumerate().take(rows) {
+        let style = if i == sel {
+            Style::new().reversed()
+        } else {
+            Style::new()
+        };
+        let mut job = LayoutJob::default();
+        job.append(text, 0.0, format(style, size));
+        let response = ui.add(
+            egui::Label::new(job)
+                .extend()
+                .selectable(false)
+                .sense(egui::Sense::click()),
+        );
+        hover(ui, &response);
+        if response.clicked() {
+            clicked = Some((i, response.double_clicked()));
+        }
+    }
+    if let Some((i, open)) = clicked {
+        match &mut gui.mode {
+            Mode::Postponed { sel, .. } => *sel = i,
+            Mode::Query { sel, .. } => *sel = i,
+            Mode::Urls { sel, .. } => *sel = i,
+            _ => {}
+        }
+        if open {
+            gui.click("<enter>");
+        }
+    }
+}
+
+/// mutt's attachment menu: the parts, a cursor, and their marks.
+fn draw_attach(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let Mode::Attach {
+        msg_path,
+        parts,
+        sel,
+        ..
+    } = &gui.mode
+    else {
+        return;
+    };
+    let sel = *sel;
+    let mut rowinfo = Vec::new();
+    for (i, part) in parts.iter().enumerate().take(rows) {
+        rowinfo.push(format!(
+            "{:>3} {} [{:<24}] {:>6}  {}",
+            i + 1,
+            if gui.session.part_marked(msg_path, i) {
+                'D'
+            } else {
+                ' '
+            },
+            part.mimetype,
+            rmut_front::pager::humanize_size(part.size as u64),
+            part.filename.as_deref().unwrap_or("(inline)"),
+        ));
+    }
+    let mut clicked = None;
+    for (i, text) in rowinfo.iter().enumerate() {
+        let style = if i == sel {
+            Style::new().reversed()
+        } else {
+            Style::new()
+        };
+        let mut job = LayoutJob::default();
+        job.append(text, 0.0, format(style, size));
+        let response = ui.add(
+            egui::Label::new(job)
+                .extend()
+                .selectable(false)
+                .sense(egui::Sense::click()),
+        );
+        hover(ui, &response);
+        if response.clicked() {
+            clicked = Some((i, response.double_clicked()));
+        }
+    }
+    if let Some((i, open)) = clicked {
+        if let Mode::Attach { sel, .. } = &mut gui.mode {
+            *sel = i;
+        }
+        if open {
+            gui.click("<enter>");
+        }
+    }
+}
+
+/// The triage review: the digest, then the proposals to tick.
+fn draw_triage(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size: f32) {
+    let Mode::Triage { review } = &gui.mode else {
+        return;
+    };
+    use rmut_front::triage::Line as Row;
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let shown: Vec<Row> = review
+        .lines()
+        .into_iter()
+        .skip(review.top)
+        .take(rows)
+        .collect();
+    // A click on a proposal ticks or unticks it.
+    let mut clicked = None;
+    for row in shown {
+        let (text, style, item) = match row {
+            Row::Text(text) => (text, Style::new(), None),
+            Row::Heading(text) => (text, Style::new().bold(), None),
+            Row::Item {
+                index,
+                selected,
+                text,
+            } => {
+                let style = match selected {
+                    true => Style::new().reversed(),
+                    false => Style::new(),
+                };
+                (format!("{text:<width$}"), style, Some(index))
+            }
+        };
+        let mut job = LayoutJob::default();
+        job.append(
+            if text.is_empty() { " " } else { &text },
+            0.0,
+            format(style, size),
+        );
+        let label = egui::Label::new(job).extend().selectable(false);
+        match item {
+            Some(index) => {
+                let response = ui.add(label.sense(egui::Sense::click()));
+                hover(ui, &response);
+                if response.clicked() {
+                    clicked = Some(index);
+                }
+            }
+            None => {
+                ui.add(label);
+            }
+        }
+    }
+    if let Some(index) = clicked
+        && let Mode::Triage { review } = &mut gui.mode
+    {
+        review.toggle(index);
+    }
+}
+
+/// The file browser a prompt opens.
+fn draw_files(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
+    let Mode::Files { browser, .. } = &gui.mode else {
+        return;
+    };
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let top = browser.sel.saturating_sub(rows.saturating_sub(1));
+    let sel = browser.sel;
+    let shown: Vec<(usize, String, bool)> = browser
+        .entries
+        .iter()
+        .enumerate()
+        .skip(top)
+        .take(rows)
+        .map(|(i, e)| (i, format!("{:>3} {}", i + 1, e.row()), e.tagged))
+        .collect();
+    let mut clicked = None;
+    for (i, text, tagged) in shown {
+        let mut style = Style::new();
+        if tagged {
+            style = style.bold();
+        }
+        if i == sel {
+            style = style.reversed();
+        }
+        let mut job = LayoutJob::default();
+        job.append(&text, 0.0, format(style, size));
+        let response = ui.add(
+            egui::Label::new(job)
+                .extend()
+                .selectable(false)
+                .sense(egui::Sense::click()),
+        );
+        hover(ui, &response);
+        if response.clicked() {
+            clicked = Some((i, response.double_clicked()));
+        }
+    }
+    // A click selects, a double click enters or picks.
+    if let Some((i, open)) = clicked {
+        if let Mode::Files { browser, .. } = &mut gui.mode {
+            browser.sel = i;
+        }
+        if open {
+            gui.click("<enter>");
+        }
+    }
+}
+
+/// The folder browser: mailboxes with their counts.
+fn draw_folders(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let Mode::Folders { dirs, sel } = &gui.mode else {
+        return;
+    };
+    let (dirs, sel) = (dirs.clone(), *sel);
+    let several = gui.session.config.accounts.len() > 1;
+    let mut open = None;
+    for (i, (spec, count)) in dirs.iter().enumerate().take(rows) {
+        let style = if i == sel {
+            Style::new().reversed()
+        } else {
+            Style::new()
+        };
+        let mut job = LayoutJob::default();
+        job.append(
+            &format!(
+                "{:<40} {count:>5} new",
+                rmut_core::remote::display_spec(spec, several)
+            ),
+            0.0,
+            format(style, size),
+        );
+        let response = ui.add(
+            egui::Label::new(job)
+                .extend()
+                .selectable(false)
+                .sense(egui::Sense::click()),
+        );
+        hover(ui, &response);
+        if response.clicked() {
+            open = Some(spec.clone());
+        }
+    }
+    if let Some(spec) = open {
+        gui.open_mailbox_spec(&spec);
+    }
 }
 
 fn status_label(spec: &str) -> &str {
@@ -1421,15 +1464,37 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
                     0 => Style::new(),
                     n => Style::new().fg(gui.theme.quoted[(depth - 1) % n]),
                 };
-                body_row(gui, ui, &mut job, flush, row, style, size, mono);
+                body_row(
+                    gui,
+                    ui,
+                    &mut job,
+                    flush,
+                    row,
+                    style,
+                    TextLook { size, mono },
+                );
             }
-            RowKind::Text => body_row(gui, ui, &mut job, flush, row, Style::new(), size, mono),
+            RowKind::Text => body_row(
+                gui,
+                ui,
+                &mut job,
+                flush,
+                row,
+                Style::new(),
+                TextLook { size, mono },
+            ),
         }
     }
     flush(ui, &mut job);
     let text_bottom = ui.min_rect().bottom().min(area.bottom());
     let page = &all[scroll.min(all.len())..(scroll + rows).min(all.len())];
-    pager_selection(gui, ui, area, text_bottom, page, scroll, selected, menu);
+    let geom = PageGeom {
+        area,
+        text_bottom,
+        rows: page,
+        scroll,
+    };
+    pager_selection(gui, ui, geom, selected, menu);
     // The scrollbar, an overlay on the right edge: the thumb is the
     // visible share of the message, a click or drag puts the view
     // there. Keyboard paging stays mutt's; this is the pointer's way.
@@ -1483,17 +1548,29 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
 /// menu that makes it. A mouse selection is egui's (drag, Ctrl+C);
 /// a right-click resets that one to a caret, which is why the menu
 /// copies a page or the body rather than whatever was dragged over.
-#[allow(clippy::too_many_arguments)]
+/// The page on screen, for what is done to it as a whole: where it
+/// is drawn (`area`, the text ending at `text_bottom`), its rows, and
+/// the scroll they start at.
+struct PageGeom<'a> {
+    area: egui::Rect,
+    text_bottom: f32,
+    rows: &'a [rmut_front::pager::Row],
+    scroll: usize,
+}
+
 fn pager_selection(
     gui: &mut Gui,
     ui: &egui::Ui,
-    area: egui::Rect,
-    text_bottom: f32,
-    page: &[rmut_front::pager::Row],
-    scroll: usize,
+    geom: PageGeom<'_>,
     selected: bool,
     menu: Option<egui::Pos2>,
 ) {
+    let PageGeom {
+        area,
+        text_bottom,
+        rows: page,
+        scroll,
+    } = geom;
     if selected {
         let rect = egui::Rect::from_min_max(area.min, egui::pos2(area.right(), text_bottom));
         let wash = ui.visuals().selection.bg_fill.gamma_multiply(0.35);
@@ -1561,7 +1638,14 @@ fn pager_selection(
 /// URL - then the job flushes and the row lays out as segments with
 /// real hyperlinks, opened by [ui] url_command. A URL the pager
 /// wrapped opens whole from any of its rows.
-#[allow(clippy::too_many_arguments)]
+/// How the body's text is set: its point size, and whether in the
+/// monospace face ($gui proportional off, or a preformatted line).
+#[derive(Clone, Copy)]
+struct TextLook {
+    size: f32,
+    mono: bool,
+}
+
 fn body_row(
     gui: &Gui,
     ui: &mut egui::Ui,
@@ -1569,12 +1653,12 @@ fn body_row(
     flush: impl Fn(&mut egui::Ui, &mut LayoutJob),
     row: &rmut_front::pager::Row,
     base: Style,
-    size: f32,
-    mono: bool,
+    look: TextLook,
 ) {
+    let TextLook { size, mono } = look;
     let text = row.text.as_str();
     if row.links.is_empty() {
-        body_line(gui, job, text, base, size, mono);
+        body_line(gui, job, text, base, look);
         return;
     }
     let chars: Vec<char> = text.chars().collect();
@@ -1622,7 +1706,8 @@ fn body_row(
 }
 
 /// [[color_body]] spans laid over the line, the TUI's `body_line`.
-fn body_line(gui: &Gui, job: &mut LayoutJob, text: &str, base: Style, size: f32, mono: bool) {
+fn body_line(gui: &Gui, job: &mut LayoutJob, text: &str, base: Style, look: TextLook) {
+    let TextLook { size, mono } = look;
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     if chars.is_empty() {
         job.append("\n", 0.0, format_in(base, size, mono));
