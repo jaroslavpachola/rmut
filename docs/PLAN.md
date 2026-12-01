@@ -2820,7 +2820,7 @@ Decisions, made going in:
 
 Goal: the bugs the guide found, each with a test that fails first.
 
-- [ ] SMTP reply code: `smtp::expect` slices `line[..3]` from a
+- [x] SMTP reply code: `smtp::expect` slices `line[..3]` from a
       server line; a multibyte char across byte 3 panics the sending
       thread. Use `line.get(..3)`; test on the fake server with a
       reply such as "2€0"

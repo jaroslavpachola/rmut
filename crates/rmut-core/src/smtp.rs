@@ -175,8 +175,11 @@ fn expect(conn: &mut Conn, want: u16) -> Result<String> {
     loop {
         let line = conn.read_text_line()?;
         ensure!(line.len() >= 3, "short SMTP reply: {line}");
-        let code: u16 = line[..3]
-            .parse()
+        // `get`, not `[..3]`: the line is the server's, and three bytes
+        // need not end on a character.
+        let code: u16 = line
+            .get(..3)
+            .and_then(|code| code.parse().ok())
             .with_context(|| format!("malformed SMTP reply: {line}"))?;
         if !text.is_empty() {
             text.push_str("; ");
@@ -508,6 +511,44 @@ mod tests {
         )
         .unwrap_err();
         assert!(format!("{err:#}").contains("no such user"));
+        handle.join().unwrap();
+    }
+
+    /// A reply whose first three bytes are not three characters (a
+    /// broken or hostile server) is an error, not a panic.
+    #[test]
+    fn a_reply_code_cut_through_a_character_is_an_error() {
+        let (port, handle, _log) =
+            testserver::smtp(vec![Expect::new("EHLO", "2\u{20ac}0 ok\r\n".into())]);
+        let account = crate::config::Account {
+            name: "t".into(),
+            user: "jane".into(),
+            password_command: None,
+            password: None,
+            imap_host: None,
+            imap_port: 993,
+            imap_tls: true,
+            smtp_host: Some("127.0.0.1".into()),
+            smtp_port: port,
+            smtp_tls: false,
+            auth: None,
+            token_command: None,
+            sent_folder: "Sent".into(),
+            identity: None,
+        };
+        let err = send(
+            &account,
+            "s",
+            "jane@example.com",
+            &["sam@example.com".into()],
+            b"hi",
+            &Envelope::default(),
+        )
+        .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("malformed SMTP reply"),
+            "{err:#}"
+        );
         handle.join().unwrap();
     }
 }
