@@ -2960,10 +2960,15 @@ lines.
       `:` line); `composing`, not `compose`, which app.rs imports.
       Moved private methods are pub(super), their old reach exactly.
       The empty `mod tests {}` went
-- [ ] rmut-egui app.rs the same way (`editor`, `compose`, `pager`,
-      `prompt`, `prefs`); paint.rs's 700-line `draw` into one
-      `draw_<mode>` per arm, like `draw_index` and `draw_pager`
-      already are
+- [x] rmut-egui app.rs the same way (`editor`, `compose`, `pager`,
+      `prompt`, `prefs`). Done: 4034 -> 1488 lines, into attach,
+      external (terminal, viewers, editors, Neovim), composing (with
+      the chooser and dropped files), query, prompt, folders, pager
+      and prefs; app.rs keeps the types, the keys' entry, the
+      FrontOp dispatch and the frame loop. Public methods stay public
+      to hosts (a method's visibility is its own, not its module's)
+- [ ] paint.rs's 700-line `draw` into one `draw_<mode>` per arm,
+      like `draw_index` and `draw_pager` already are
 - [ ] paint.rs's two `#[allow(too_many_arguments)]` go: a `PageGeom {
       area, text_bottom, page, scroll }` and a `TextLook { base, size,
       mono }` passed instead
