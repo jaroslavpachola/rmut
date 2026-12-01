@@ -810,6 +810,67 @@ impl Keymap {
     }
 }
 
+/// `:bind` and `:macro`, which the session hands over because the
+/// key tables are the front end's: checked against the live tables,
+/// then written into `config`, from which the caller rebuilds its
+/// keymap. mutt key spellings (`\Cd`, `<esc>`) and mutt function
+/// names both work. Any other command is not this function's and
+/// leaves the config alone.
+pub fn bind(
+    config: &mut rmut_core::config::Config,
+    cmd: &rmut_core::command::Command,
+) -> Result<(), String> {
+    use rmut_core::command::{Command, Menu};
+    let (menu, key) = match cmd {
+        Command::Bind { menu, key, .. } | Command::Macro { menu, key, .. } => (*menu, key),
+        _ => return Ok(()),
+    };
+    let key = rmut_core::muttrc::convert_key(key).unwrap_or_else(|| key.clone());
+    if parse_key(&key).is_none() {
+        return Err(format!("no such key {key:?}"));
+    }
+    let menus: &[Menu] = match menu {
+        Menu::Generic => &[Menu::Index, Menu::Pager],
+        Menu::Index => &[Menu::Index],
+        Menu::Pager => &[Menu::Pager],
+    };
+    match cmd {
+        Command::Bind { function, .. } => {
+            let mut bound = false;
+            for m in menus {
+                let Some(action) = resolve_function(*m, function) else {
+                    continue;
+                };
+                let table = if *m == Menu::Index {
+                    &mut config.keys.index
+                } else {
+                    &mut config.keys.pager
+                };
+                table.insert(action, key.clone());
+                bound = true;
+            }
+            if !bound {
+                return Err(format!("no such function {function:?}"));
+            }
+        }
+        Command::Macro { seq, .. } => {
+            if parse_sequence(seq).is_none() {
+                return Err(format!("bad key sequence {seq:?}"));
+            }
+            for m in menus {
+                let table = if *m == Menu::Index {
+                    &mut config.macros.index
+                } else {
+                    &mut config.macros.pager
+                };
+                table.insert(key.clone(), seq.clone());
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -892,6 +953,47 @@ mod tests {
                 ]
             );
         }
+    }
+
+    /// `:bind` and `:macro` land in the config's key tables, a
+    /// generic one in both menus, mutt's own key and function
+    /// spellings converted; a name or key that does not exist is
+    /// refused, and other commands are left alone.
+    #[test]
+    fn bind_and_macro_write_the_key_tables() {
+        let one = |line: &str| rmut_core::command::parse(line).unwrap().remove(0);
+        let mut config = rmut_core::config::Config::default();
+        assert_eq!(
+            bind(&mut config, &one("bind index \\Cd delete-thread")),
+            Ok(())
+        );
+        assert_eq!(
+            config.keys.index.get("delete-thread").map(String::as_str),
+            Some("ctrl+d")
+        );
+        assert_eq!(bind(&mut config, &one("bind generic x help")), Ok(()));
+        assert!(config.keys.index.contains_key("help") && config.keys.pager.contains_key("help"));
+        assert_eq!(
+            bind(&mut config, &one("macro pager , /hello<enter>")),
+            Ok(())
+        );
+        assert_eq!(
+            config.macros.pager.get(",").map(String::as_str),
+            Some("/hello<enter>")
+        );
+        assert!(
+            bind(&mut config, &one("bind index x frobnicate"))
+                .unwrap_err()
+                .contains("no such function")
+        );
+        assert!(
+            bind(&mut config, &one("macro index , <bogus>"))
+                .unwrap_err()
+                .contains("bad key sequence")
+        );
+        let before = config.keys.index.len();
+        assert_eq!(bind(&mut config, &one("set beep=no")), Ok(()));
+        assert_eq!(config.keys.index.len(), before, "not a bind: untouched");
     }
 
     #[test]

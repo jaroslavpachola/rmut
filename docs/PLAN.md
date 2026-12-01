@@ -2977,7 +2977,7 @@ lines.
       area, text_bottom, page, scroll }` and a `TextLook { base, size,
       mono }` passed instead
 
-## R111: one pager, two fronts (proposed)
+## R111: one pager, two fronts (done, unreleased)
 
 Goal: what both front ends do to the session lives once in rmut-front,
 tested there; each front end keeps drawing and I/O. The pattern is
@@ -2992,25 +2992,32 @@ tested there; each front end keeps drawing and I/O. The pattern is
 - [x] Scroll arithmetic (Down, Up, HalfDown, HalfUp, Top, Bottom)
       as one function over `(scroll, page, max)`: `pager::scrolled`
       over a `Scroll` motion, PageDown and PageUp included
-- [ ] Moved whole: `editor_command(config)` (the
-      $VISUAL/$EDITOR/vi lookup, 4 copies; done as
-      `Mail::editor_command`), `compose_header_lines`
-      and `compose_entries` (done: `rmut_front::compose::{header_lines,
-      entries}`; `file_tab_complete` stays, it is front state over the
-      shared `files::tab` already), `view_compose_entry_with`,
-      `file_tab_complete`, `pager_search_step`, `bind_command`
+- [x] Moved whole: `editor_command(config)` (the $VISUAL/$EDITOR/vi
+      lookup, 4 copies: `Mail::editor_command`), `compose_header_lines`
+      and `compose_entries` (`rmut_front::compose::{header_lines,
+      entries}`), `view_compose_entry_with` (`compose::view_entry`,
+      returning what to show; `run_file_filter` and `View` came with
+      it, the attachment menus use them too), `bind_command`
+      (`keymap::bind`, now unit-tested). Left in each front:
+      `file_tab_complete`, front state over the shared `files::tab`,
+      and `pager_search_step`, prompt and scroll state over the shared
+      `search_lines`; moving either would move the state with it
 - [x] Terminal init/restore around child programs (5 pairs, each
       `ratatui::init()` stacking another panic hook) as one
       `released(terminal, f)` helper, which re-enters raw mode and the
       alternate screen itself; the three editor runs share
       `run_editor`
-- [ ] Unit tests for what moved, in rmut-front: the part-view refusal,
+- [x] Unit tests for what moved, in rmut-front: the part-view refusal,
       the clamps, the editor lookup order. The terminal crate gets
       `parse_args` table tests (it already takes an iterator), with
       `-h`/`-V` returned as `Parsed::{Run, Help, Version}` instead
       of exiting inside the parser (done: `Parsed` returned, `run`
       prints, and one table test covers joined and apart values,
-      send mode, `--`, mailto: and the five refusals)
+      send mode, `--`, mailto: and the five refusals). rmut-front
+      tests `apply` (every action in a part view, delete onwards and
+      out, the list's ends, read-only), `scrolled` and `bind`. The
+      editor lookup order is not tested: it would mean setting
+      $VISUAL under the other tests, the race R108 took out
 
 ## R112: types that say what they mean (proposed)
 

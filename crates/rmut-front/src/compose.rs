@@ -110,3 +110,142 @@ pub fn entries(session: &Session) -> Vec<String> {
     }
     out
 }
+
+/// How a compose-menu file is shown: through its `[filters]` command
+/// (Enter), its mailcap viewer (V), or as text (Esc v).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum View {
+    Filter,
+    Mailcap,
+    Text,
+}
+
+/// What showing a compose-menu entry comes to, for the front end to
+/// put on screen.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// Text to read, under a title.
+    Text { title: String, text: String },
+    /// An interactive mailcap viewer to run; on a terminal of its own
+    /// when the entry says it needs one.
+    Viewer {
+        command: String,
+        needs_terminal: bool,
+    },
+    /// Something failed: an error for the message line.
+    Error(String),
+    /// Nothing to show, and why.
+    Note(String),
+    /// No entry under the cursor.
+    Nothing,
+}
+
+/// The compose menu's entry `sel` shown `how`: the body or the
+/// forwarded original as text, an attachment through its `[filters]`
+/// command (text/* as it is), its mailcap viewer, or its bytes as
+/// text whatever the type.
+pub fn view_entry(session: &mut Session, sel: usize, how: View) -> Shown {
+    if how != View::Filter {
+        let Some(k) = session.attach_index(sel) else {
+            return Shown::Nothing;
+        };
+        let Some(a) = session.attachments().into_iter().nth(k) else {
+            return Shown::Nothing;
+        };
+        let mimetype = a
+            .mime
+            .clone()
+            .unwrap_or_else(|| compose::content_type(&a.path).to_string());
+        let name = a.path.display().to_string();
+        if how == View::Text {
+            return match std::fs::read(&a.path) {
+                Ok(bytes) => Shown::Text {
+                    title: name,
+                    text: String::from_utf8_lossy(&bytes).into_owned(),
+                },
+                Err(err) => Shown::Error(format!("cannot read {name}: {err}")),
+            };
+        }
+        let entries = rmut_core::mailcap::load();
+        let Some(viewer) = rmut_core::mailcap::viewer_for(&entries, &mimetype) else {
+            return Shown::Error(format!("no mailcap entry for {mimetype}"));
+        };
+        let quoted = format!("'{}'", name.replace('\'', "'\\''"));
+        let command = viewer.command.replace("%s", &quoted);
+        if !viewer.copious {
+            return Shown::Viewer {
+                command,
+                needs_terminal: viewer.needsterminal,
+            };
+        }
+        return match run_file_filter(&command, &a.path) {
+            Ok(text) => Shown::Text { title: name, text },
+            Err(err) => Shown::Error(format!("viewer failed: {err}")),
+        };
+    }
+    let Some(c) = session.draft() else {
+        return Shown::Nothing;
+    };
+    let has_orig = c.attach.is_some();
+    if sel == 0 {
+        // The body is the file as edited, minus a header block when
+        // edit_headers keeps one in the file.
+        let content = std::fs::read_to_string(&c.path).unwrap_or_default();
+        let text = match &c.hidden_head {
+            Some(_) => content,
+            None => match content.split_once("\n\n") {
+                Some((_, b)) => b.to_string(),
+                None => content,
+            },
+        };
+        return Shown::Text {
+            title: "Message body".into(),
+            text,
+        };
+    }
+    if has_orig && sel == 1 {
+        let path = c.attach.clone().unwrap_or_default();
+        return Shown::Text {
+            title: "Forwarded original".into(),
+            text: rmut_core::message::body_text(&path).unwrap_or_default(),
+        };
+    }
+    let k = sel - 1 - usize::from(has_orig);
+    let full = draft_full(c).unwrap_or_default();
+    let Some(a) = compose::extract_attachments(&full).1.into_iter().nth(k) else {
+        return Shown::Nothing;
+    };
+    let mimetype = a
+        .mime
+        .clone()
+        .unwrap_or_else(|| compose::content_type(&a.path).to_string());
+    let name = a.path.display().to_string();
+    match session.display.filters.get(mimetype.as_str()) {
+        Some(command) => match run_file_filter(command, &a.path) {
+            Ok(text) => Shown::Text { title: name, text },
+            Err(err) => Shown::Error(format!("filter failed: {err}")),
+        },
+        None if mimetype.starts_with("text/") => match std::fs::read_to_string(&a.path) {
+            Ok(text) => Shown::Text { title: name, text },
+            Err(err) => Shown::Error(format!("cannot read {name}: {err}")),
+        },
+        None => Shown::Note(format!("no [filters] entry for {mimetype}")),
+    }
+}
+
+/// A shell command over a file's bytes (its stdin), its stdout as
+/// text: a `[filters]` entry, or a copiousoutput mailcap viewer.
+pub fn run_file_filter(command: &str, path: &std::path::Path) -> Result<String, String> {
+    let file =
+        std::fs::File::open(path).map_err(|err| format!("opening {}: {err}", path.display()))?;
+    let out = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(command)
+        .stdin(std::process::Stdio::from(file))
+        .output()
+        .map_err(|err| format!("running {command}: {err}"))?;
+    match out.status.success() {
+        true => Ok(String::from_utf8_lossy(&out.stdout).into_owned()),
+        false => Err(format!("{command} exited with {}", out.status)),
+    }
+}

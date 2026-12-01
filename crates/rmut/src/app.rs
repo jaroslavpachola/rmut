@@ -13,24 +13,25 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
 use rmut_core::config::Config;
 use rmut_core::notice::{Notice, NoticeSink};
 use rmut_core::pattern::{self, Pattern};
 use rmut_core::{alias, command, compose, maildir, message};
+use rmut_front::compose::{Shown, View, run_file_filter};
 use rmut_front::{EscPrefix, KeyCode, KeyEvent, KeyModifiers};
 use rmut_session::{
     Answer, Ask, AskKind, Compose, ComposeKind, FrontOp, Function, Key, Outcome, PageSpot, Request,
-    Session, SidebarOp, Wants, draft_full, expand_tilde, pipe_to, write_draft,
+    Session, SidebarOp, Wants, expand_tilde, pipe_to, write_draft,
 };
 
 use rmut_front::editor::{Complete, Edit, History, LineEdit, byte_at};
 use rmut_front::files;
 use rmut_front::style::rule_style;
 use rmut_front::theme::Theme;
-use rmut_front::{KeyPattern, Keymap, PagerAction, parse_key, parse_sequence, resolve_function};
+use rmut_front::{KeyPattern, Keymap, PagerAction, parse_sequence, resolve_function};
 
 /// neomutt's $abort_noattach_regex default: the words that make a
 /// draft look like it should have carried a file.
@@ -600,7 +601,9 @@ impl App {
                     let outcome = match &cmd {
                         command::Command::Push(seq) => self.push_command(seq),
                         command::Command::Exec(function) => self.exec_command(function),
-                        _ => self.bind_command(&cmd),
+                        _ => {
+                            rmut_front::keymap::bind(&mut self.session.config, &cmd).map(|()| None)
+                        }
                     };
                     match outcome {
                         Ok(text) => {
@@ -1121,15 +1124,6 @@ impl App {
     }
 }
 
-/// How a compose-menu file is shown: through its `[filters]` command
-/// (Enter), its mailcap viewer (V), or as text (Esc v).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum View {
-    Filter,
-    Mailcap,
-    Text,
-}
-
 /// The terminal's key as the front-end vocabulary has it: the
 /// codes rmut binds, the three modifiers it reads, nothing else.
 /// Whether a key is waiting, within `ms`. A signal (SIGTERM, SIGHUP)
@@ -1238,18 +1232,4 @@ pub fn progress(msg: &str) {
     } else {
         eprint!("\r\x1b[K{msg}");
     }
-}
-
-/// One `[filters]` command over a file on disk (compose menu view):
-/// the file is its stdin, its stdout is the rendered text.
-fn run_file_filter(command: &str, path: &Path) -> Result<String> {
-    let file = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
-    let out = Command::new("sh")
-        .arg("-c")
-        .arg(command)
-        .stdin(std::process::Stdio::from(file))
-        .output()
-        .with_context(|| format!("running {command}"))?;
-    anyhow::ensure!(out.status.success(), "{command} exited with {}", out.status);
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }

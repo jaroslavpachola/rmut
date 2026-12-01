@@ -189,111 +189,17 @@ impl App {
         let Mode::Compose { sel } = self.mode else {
             return;
         };
-        if how != View::Filter {
-            let Some(k) = self.session.attach_index(sel) else {
-                return;
-            };
-            let Some(a) = self.session.attachments().into_iter().nth(k) else {
-                return;
-            };
-            let mimetype = a
-                .mime
-                .clone()
-                .unwrap_or_else(|| compose::content_type(&a.path).to_string());
-            let name = a.path.display().to_string();
-            match how {
-                View::Text => match std::fs::read(&a.path) {
-                    Ok(bytes) => {
-                        let text = String::from_utf8_lossy(&bytes).into_owned();
-                        let mut lines = vec![name, String::new()];
-                        lines.extend(text.lines().map(String::from));
-                        self.mode = Mode::Help { lines, scroll: 0 };
-                    }
-                    Err(err) => self.error(format!("cannot read {name}: {err}")),
-                },
-                _ => {
-                    let entries = rmut_core::mailcap::load();
-                    match rmut_core::mailcap::viewer_for(&entries, &mimetype) {
-                        Some(viewer) => {
-                            let quoted = format!("'{}'", name.replace('\'', "'\\''"));
-                            let command = viewer.command.replace("%s", &quoted);
-                            if viewer.copious {
-                                match run_file_filter(&command, &a.path) {
-                                    Ok(text) => {
-                                        let mut lines = vec![name, String::new()];
-                                        lines.extend(text.lines().map(String::from));
-                                        self.mode = Mode::Help { lines, scroll: 0 };
-                                    }
-                                    Err(err) => self.error(format!("viewer failed: {err:#}")),
-                                }
-                            } else {
-                                self.pending_shell = Some(command);
-                            }
-                        }
-                        None => self.error(format!("no mailcap entry for {mimetype}")),
-                    }
-                }
+        match rmut_front::compose::view_entry(&mut self.session, sel, how) {
+            Shown::Text { title, text } => {
+                let mut lines = vec![title, String::new()];
+                lines.extend(text.lines().map(String::from));
+                self.mode = Mode::Help { lines, scroll: 0 };
             }
-            return;
+            Shown::Viewer { command, .. } => self.pending_shell = Some(command),
+            Shown::Error(err) => self.error(err),
+            Shown::Note(note) => self.note(note),
+            Shown::Nothing => {}
         }
-        let Some(c) = self.session.draft() else {
-            return;
-        };
-        let has_orig = c.attach.is_some();
-        let (title, text) = if sel == 0 {
-            // The body is the file as edited, minus a header block
-            // when edit_headers keeps one in the file.
-            let content = std::fs::read_to_string(&c.path).unwrap_or_default();
-            let body = match &c.hidden_head {
-                Some(_) => content,
-                None => match content.split_once("\n\n") {
-                    Some((_, b)) => b.to_string(),
-                    None => content,
-                },
-            };
-            ("Message body".to_string(), body)
-        } else if has_orig && sel == 1 {
-            let path = c.attach.clone().unwrap_or_default();
-            (
-                "Forwarded original".to_string(),
-                message::body_text(&path).unwrap_or_default(),
-            )
-        } else {
-            let k = sel - 1 - usize::from(has_orig);
-            let full = draft_full(c).unwrap_or_default();
-            let Some(a) = compose::extract_attachments(&full).1.into_iter().nth(k) else {
-                return;
-            };
-            let mimetype = a
-                .mime
-                .clone()
-                .unwrap_or_else(|| compose::content_type(&a.path).to_string());
-            let mimetype = mimetype.as_str();
-            let name = a.path.display().to_string();
-            match self.session.display.filters.get(mimetype).cloned() {
-                Some(command) => match run_file_filter(&command, &a.path) {
-                    Ok(text) => (name, text),
-                    Err(err) => {
-                        self.error(format!("filter failed: {err:#}"));
-                        return;
-                    }
-                },
-                None if mimetype.starts_with("text/") => match std::fs::read_to_string(&a.path) {
-                    Ok(text) => (name, text),
-                    Err(err) => {
-                        self.error(format!("cannot read {name}: {err}"));
-                        return;
-                    }
-                },
-                None => {
-                    self.note(format!("no [filters] entry for {mimetype}"));
-                    return;
-                }
-            }
-        };
-        let mut lines = vec![title, String::new()];
-        lines.extend(text.lines().map(String::from));
-        self.mode = Mode::Help { lines, scroll: 0 };
     }
 
     /// mutt has no undo; rmut's walks back the last step. A message

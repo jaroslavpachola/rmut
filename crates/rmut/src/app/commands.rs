@@ -4,9 +4,6 @@
 use super::*;
 
 impl App {
-    /// Queue a macro's keys in front of whatever is already queued (a
-    /// macro fired mid-replay expands in place, like mutt's input
-    /// stack). The cap breaks self-referencing macros.
     /// mutt's enter-command: `:` takes one config line for this
     /// session (the config file itself is never rewritten).
     pub(super) fn open_command_prompt(&mut self) {
@@ -44,65 +41,6 @@ impl App {
         self.index_rules = derived.index_rules;
         self.body_rules = derived.body_rules;
         warnings
-    }
-
-    /// `bind` / `macro`: the action names live here, not in the config
-    /// crate, so these are checked against the live tables and then
-    /// written into the config for `recompile` to pick up. mutt key
-    /// spellings (`\Cd`, `<esc>`) and mutt function names both work.
-    pub(super) fn bind_command(
-        &mut self,
-        cmd: &command::Command,
-    ) -> Result<Option<String>, String> {
-        let (menu, key) = match cmd {
-            command::Command::Bind { menu, key, .. }
-            | command::Command::Macro { menu, key, .. } => (*menu, key),
-            _ => return Ok(None),
-        };
-        let key = rmut_core::muttrc::convert_key(key).unwrap_or_else(|| key.clone());
-        if parse_key(&key).is_none() {
-            return Err(format!("no such key {key:?}"));
-        }
-        let menus: &[command::Menu] = match menu {
-            command::Menu::Generic => &[command::Menu::Index, command::Menu::Pager],
-            command::Menu::Index => &[command::Menu::Index],
-            command::Menu::Pager => &[command::Menu::Pager],
-        };
-        match cmd {
-            command::Command::Bind { function, .. } => {
-                let mut bound = false;
-                for m in menus {
-                    let Some(action) = resolve_function(*m, function) else {
-                        continue;
-                    };
-                    let table = if *m == command::Menu::Index {
-                        &mut self.session.config.keys.index
-                    } else {
-                        &mut self.session.config.keys.pager
-                    };
-                    table.insert(action, key.clone());
-                    bound = true;
-                }
-                if !bound {
-                    return Err(format!("no such function {function:?}"));
-                }
-            }
-            command::Command::Macro { seq, .. } => {
-                if parse_sequence(seq).is_none() {
-                    return Err(format!("bad key sequence {seq:?}"));
-                }
-                for m in menus {
-                    let table = if *m == command::Menu::Index {
-                        &mut self.session.config.macros.index
-                    } else {
-                        &mut self.session.config.macros.pager
-                    };
-                    table.insert(key.clone(), seq.clone());
-                }
-            }
-            _ => {}
-        }
-        Ok(None)
     }
 
     /// `push SEQUENCE`: keys into the input queue, the same path a
@@ -192,6 +130,9 @@ impl App {
         self.run_command_line(line);
     }
 
+    /// Queue a macro's keys in front of whatever is already queued (a
+    /// macro fired mid-replay expands in place, like mutt's input
+    /// stack). The cap breaks self-referencing macros.
     pub(super) fn replay(&mut self, seq: Vec<KeyEvent>) {
         if !rmut_front::key::push_front(&mut self.pending_keys, seq) {
             self.error("macro expansion too deep, stopped");

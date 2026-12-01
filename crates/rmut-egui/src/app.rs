@@ -17,18 +17,17 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use rmut_core::notice::{Notice, NoticeSink};
 use rmut_core::pattern::Pattern;
+use rmut_front::compose::{Shown, View, run_file_filter};
 use rmut_front::editor::{Complete, Edit, History, LineEdit, byte_at};
 use rmut_front::files;
 use rmut_front::pager::PagerStyle;
 use rmut_front::status;
 use rmut_front::style::{Style, rule_style};
 use rmut_front::theme::Theme;
-use rmut_front::{
-    KeyCode, KeyEvent, Keymap, PagerAction, parse_key, parse_sequence, resolve_function,
-};
+use rmut_front::{KeyCode, KeyEvent, Keymap, PagerAction, parse_sequence, resolve_function};
 use rmut_session::{
     Answer, Ask, AskKind, Compose, ComposeKind, FrontOp, Function, Key, Outcome, PageSpot, Request,
-    Session, SidebarOp, Wants, draft_full, write_draft,
+    Session, SidebarOp, Wants, write_draft,
 };
 
 pub struct Pager {
@@ -606,7 +605,7 @@ impl Gui {
                     let outcome = match &cmd {
                         rmut_core::command::Command::Push(seq) => self.push_command(seq),
                         rmut_core::command::Command::Exec(function) => self.exec_command(function),
-                        _ => self.bind_command(&cmd),
+                        _ => rmut_front::keymap::bind(&mut self.session.config, &cmd),
                     };
                     match outcome {
                         Ok(()) if rebind => warnings.extend(self.recompile_ui()),
@@ -662,62 +661,6 @@ impl Gui {
         self.body_rules = body_rules;
         warnings.extend(more);
         warnings
-    }
-
-    /// `:bind` and `:macro`, which the session hands over because the
-    /// key tables are the front end's. The config is what is written,
-    /// and the caller rebuilds the keymap from it: mutt key spellings
-    /// (`\Cd`, `<esc>`) and mutt function names both work.
-    fn bind_command(&mut self, cmd: &rmut_core::command::Command) -> Result<(), String> {
-        use rmut_core::command::{Command, Menu};
-        let (menu, key) = match cmd {
-            Command::Bind { menu, key, .. } | Command::Macro { menu, key, .. } => (*menu, key),
-            _ => return Ok(()),
-        };
-        let key = rmut_core::muttrc::convert_key(key).unwrap_or_else(|| key.clone());
-        if parse_key(&key).is_none() {
-            return Err(format!("no such key {key:?}"));
-        }
-        let menus: &[Menu] = match menu {
-            Menu::Generic => &[Menu::Index, Menu::Pager],
-            Menu::Index => &[Menu::Index],
-            Menu::Pager => &[Menu::Pager],
-        };
-        match cmd {
-            Command::Bind { function, .. } => {
-                let mut bound = false;
-                for m in menus {
-                    let Some(action) = resolve_function(*m, function) else {
-                        continue;
-                    };
-                    let table = if *m == Menu::Index {
-                        &mut self.session.config.keys.index
-                    } else {
-                        &mut self.session.config.keys.pager
-                    };
-                    table.insert(action, key.clone());
-                    bound = true;
-                }
-                if !bound {
-                    return Err(format!("no such function {function:?}"));
-                }
-            }
-            Command::Macro { seq, .. } => {
-                if parse_sequence(seq).is_none() {
-                    return Err(format!("bad key sequence {seq:?}"));
-                }
-                for m in menus {
-                    let table = if *m == Menu::Index {
-                        &mut self.session.config.macros.index
-                    } else {
-                        &mut self.session.config.macros.pager
-                    };
-                    table.insert(key.clone(), seq.clone());
-                }
-            }
-            _ => {}
-        }
-        Ok(())
     }
 
     /// `push SEQUENCE`: keys into the input queue, the same path a
@@ -1320,29 +1263,6 @@ pub fn saved_zoom() -> Option<f32> {
     let text = std::fs::read_to_string(zoom_path()?).ok()?;
     let zoom: f32 = text.trim().parse().ok()?;
     (0.5..=4.0).contains(&zoom).then_some(zoom)
-}
-
-/// How a compose-menu file is shown: through its [filters] command
-/// (Enter), its mailcap viewer (V), or as text (Esc v).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum View {
-    Filter,
-    Mailcap,
-    Text,
-}
-
-/// A shell command over a file's bytes, its stdout as text.
-fn run_file_filter(command: &str, path: &std::path::Path) -> anyhow::Result<String> {
-    use anyhow::Context as _;
-    let file = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
-    let out = std::process::Command::new("sh")
-        .arg("-c")
-        .arg(command)
-        .stdin(std::process::Stdio::from(file))
-        .output()
-        .with_context(|| format!("running {command}"))?;
-    anyhow::ensure!(out.status.success(), "{command} exited with {}", out.status);
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// The config as the window colors it: `[gui.colors]` laid over
