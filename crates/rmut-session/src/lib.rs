@@ -300,9 +300,6 @@ pub struct Held {
     pub due: Instant,
 }
 
-/// An operation that has asked the connection for something and is
-/// waiting to be carried on. The front end keeps drawing meanwhile,
-/// and calls [`Session::poll_network`] until the answer lands.
 /// How a message is marked for deletion: mutt's $flag_safe and
 /// $delete_untag, read once per operation.
 #[derive(Clone, Copy)]
@@ -327,6 +324,9 @@ impl DeleteRules {
     }
 }
 
+/// An operation that has asked the connection for something and is
+/// waiting to be carried on. The front end keeps drawing meanwhile,
+/// and calls [`Session::poll_network`] until the answer lands.
 enum Pending {
     /// The poll tick's look at the server.
     CheckNew,
@@ -541,7 +541,7 @@ pub struct Session {
     pub reply_hooks: Vec<Hook>,
     fcc_hooks: Vec<Hook>,
     crypt_hooks: Vec<(pattern::Matcher, String)>,
-    /// ignore/unignore/hdr_order and the [filters] table: how a
+    /// ignore/unignore/hdr_order and the `[filters]` table: how a
     /// message's parts turn into the text a reader sees.
     pub display: message::Display,
     /// The last message opened by PGP, as it reads decrypted: its
@@ -3389,7 +3389,7 @@ impl Session {
     ///
     /// A local maildir is counted on the spot. A folder on the server
     /// costs a STATUS, so the number is the last one the connection
-    /// gave: [`Session::refresh_unseen`] asks for a fresh set in the
+    /// gave: `Session::refresh_unseen` asks for a fresh set in the
     /// background, and says so when they land. Other accounts show 0
     /// rather than costing a connection of their own.
     pub fn unseen_count(&self, spec: &str) -> usize {
@@ -4490,7 +4490,7 @@ impl Session {
 
     /// From line for a new draft: reverse_name picks the address the
     /// replied-to message came to; otherwise the layered identity
-    /// (global, account, matching [[identities]] rules).
+    /// (global, account, matching `[[identities]]` rules).
     pub fn compose_from(&self, base: Option<&ComposeBase>, to: &str) -> Option<String> {
         // mutt's $reverse_realname: on (the default), the address
         // comes over with the name it was addressed under; off, only
@@ -4674,7 +4674,7 @@ impl Session {
         self.outbox.push(held);
     }
 
-    /// Take the newest held message back, draft and all. None when
+    /// Take the newest held message back, draft and all. False when
     /// nothing was waiting.
     pub fn cancel_send(&mut self) -> bool {
         let Some(held) = self.outbox.pop() else {

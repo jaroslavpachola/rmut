@@ -34,7 +34,7 @@ pub struct Envelope {
     /// files, whose `%?l?…&…?` else branch shows until the body is
     /// fetched.
     pub lines: Option<usize>,
-    /// Mailing-list name from List-Id, for `%L` ("To <name>").
+    /// Mailing-list name from List-Id, for `%L` (`To <name>`).
     pub list: Option<String>,
     /// mutt's X-Label header, for `%y`, `~y`, and sort by label.
     pub label: Option<String>,
@@ -365,7 +365,7 @@ pub struct Display {
     /// multipart/alternative.
     pub alternative_order: Vec<String>,
     /// text/html through [`crate::html::to_text`] when no auto_view
-    /// filter claims it ([pager] html; "raw" restores mutt's
+    /// filter claims it (`[pager] html`; "raw" restores mutt's
     /// literal source view). Not mutt's; on by default.
     pub html_to_text: bool,
 }

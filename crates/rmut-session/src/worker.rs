@@ -193,7 +193,7 @@ impl Imap {
         }
     }
 
-    /// A progress callback that writes where [`Imap::progress`] can
+    /// A progress callback that writes where `Imap::progress` can
     /// read it, for the open that happens before there is a thread.
     pub fn progress_sink(slot: &Arc<Mutex<Option<String>>>) -> Progress {
         let slot = slot.clone();

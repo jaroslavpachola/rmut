@@ -90,7 +90,7 @@ pub enum Command {
     Unalternates(Vec<String>),
     /// mutt's `auto_view` / `unauto_view`: MIME types rendered inline
     /// by a filter. auto_view leaves the command to mailcap (an empty
-    /// [filters] value); `unauto_view *` clears the lot.
+    /// `[filters]` value); `unauto_view *` clears the lot.
     AutoView(Vec<String>),
     UnAutoView(Vec<String>),
     /// mutt's `alternative_order` / `unalternative_order`: which part

@@ -233,8 +233,8 @@ impl Prompt {
 /// keeping. It is dropped on the next key, once the user has had
 /// their chance to read it.
 ///
-/// The app keeps it behind an `Rc` and hands the session a second
-/// handle, so a `set beep` mid-session still reaches the bell.
+/// The app keeps it behind an `Arc<Mutex>` ([`MessageLine`]) and
+/// hands the session a second handle, so both write to one line.
 #[derive(Default)]
 struct Line {
     latest: Option<Notice>,
@@ -289,7 +289,7 @@ pub struct App {
     /// Its raw text, prefilling the next Search for: prompt (mutt
     /// prefills from its searchbuf the same way).
     pub(crate) pager_search_text: String,
-    /// Compiled [[color_body]] rules: regex + style, in config order.
+    /// Compiled `[[color_body]]` rules: regex + style, in config order.
     pub(crate) body_rules: Vec<(regex_lite::Regex, rmut_front::style::Style)>,
     /// Trouble from the send at exit, printed once the terminal is
     /// back (nobody would see a status line by then).
@@ -320,7 +320,7 @@ pub struct App {
     pending_keys: std::collections::VecDeque<KeyEvent>,
     /// Prompt history per input class (newest first), for the session.
     history: History,
-    /// Compiled [[color_index]] rules: (patterns, style patch); the
+    /// Compiled `[[color_index]]` rules: (patterns, style patch); the
     /// first matching rule colors the line.
     pub index_rules: Vec<(Vec<Pattern>, rmut_front::style::Style)>,
     /// The left mailbox pane: (spec, new/unseen count) entries.
@@ -2331,7 +2331,7 @@ impl App {
 
     /// The internal html renderer, asked for by name (R): the
     /// decoded bytes through html::to_text whatever the type claims
-    /// and whatever filters or [pager] html say - the way to compare
+    /// and whatever filters or `[pager] html` say - the way to compare
     /// it against an auto_view filter, or to read a part whose
     /// Content-Type lies. Not mutt's; added on request.
     fn view_part_rendered(&mut self) {
@@ -3198,7 +3198,7 @@ impl App {
 
     /// Enter in the compose menu: show the selected entry: the
     /// draft body, the forwarded original, or an attached file (text
-    /// directly, other types through their [filters] command).
+    /// directly, other types through their `[filters]` command).
     fn view_compose_entry(&mut self) {
         self.view_compose_entry_with(View::Filter);
     }
@@ -3317,8 +3317,6 @@ impl App {
         self.mode = Mode::Help { lines, scroll: 0 };
     }
 
-    /// Take the newest held message back to its compose menu, draft
-    /// and all. Returns false when nothing was waiting.
     /// mutt has no undo; rmut's walks back the last step. A message
     /// still inside its $undo_send window is the most recent thing
     /// done, so it is what undo takes back first.
@@ -3755,7 +3753,7 @@ impl App {
     }
 }
 
-/// How a compose-menu file is shown: through its [filters] command
+/// How a compose-menu file is shown: through its `[filters]` command
 /// (Enter), its mailcap viewer (V), or as text (Esc v).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum View {
@@ -3874,7 +3872,7 @@ pub fn progress(msg: &str) {
     }
 }
 
-/// One [filters] command over a file on disk (compose menu view):
+/// One `[filters]` command over a file on disk (compose menu view):
 /// the file is its stdin, its stdout is the rendered text.
 fn run_file_filter(command: &str, path: &Path) -> Result<String> {
     let file = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;

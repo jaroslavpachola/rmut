@@ -356,7 +356,7 @@ pub struct Mail {
     /// for the body, say. Only a single word with no `~` expands.
     pub simple_search: Option<String>,
     /// mutt's $reply_regexp: what a reply's subject may already start
-    /// with ("Re:" with an optional [n], by default). Replying takes
+    /// with ("Re:" with an optional `[n]`, by default). Replying takes
     /// it off and puts "Re: " on, so prefixes never pile up; a
     /// locale's own prefixes go in as `^(re|aw|sv):[ \t]*`.
     /// Case-insensitive unless the regex has an uppercase letter, as
@@ -699,7 +699,7 @@ pub struct Ui {
     /// shows. 0 disables it. 30 by default, as in mutt.
     pub error_history: usize,
     /// mutt's $status_chars: the characters `%r` shows for the
-    /// mailbox state: [0] unchanged, [1] changed (needs sync), [2]
+    /// mailbox state: `[0]` unchanged, `[1]` changed (needs sync), `[2]`
     /// read-only. Unset keeps rmut's own (nothing / `*` / `%`).
     pub status_chars: Option<String>,
     /// mutt's $save_history: entries kept per history bucket in the
@@ -1275,7 +1275,7 @@ fn secret_exposed(cfg: &Config, path: &std::path::Path) -> Option<String> {
 }
 
 impl Identity {
-    /// "Name <email>" / "email" for the From header, if configured.
+    /// `Name <email>` / "email" for the From header, if configured.
     pub fn from_line(&self) -> Option<String> {
         match (&self.name, &self.email) {
             (Some(n), Some(e)) => Some(format!("{n} <{e}>")),

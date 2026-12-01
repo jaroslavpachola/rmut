@@ -401,7 +401,7 @@ fn draw_pager(frame: &mut Frame, area: Rect, app: &App, pager: &Pager) -> Vec<Sc
 }
 
 /// One pager row as styled spans: the base from its kind, then
-/// [[color_body]] spans, then search hits on top (body rows only).
+/// `[[color_body]]` spans, then search hits on top (body rows only).
 fn style_row(row: &Row, app: &App) -> Line<'static> {
     let header_style = Style::new().fg(theme::color(app.theme.header)).bold();
     match row.kind {

@@ -137,7 +137,7 @@ fn strftime(spec: &str, epoch: i64) -> String {
 }
 
 /// mutt's $reply_regexp default: "Re:" with an optional bracketed
-/// count, as Re[2]: has it.
+/// count, as `Re[2]:` has it.
 pub const REPLY_REGEXP: &str = r"^(re)(\[[0-9]+\])*:[ \t]*";
 
 /// Compile a $reply_regexp the way mutt does: case-insensitively
@@ -158,7 +158,7 @@ pub fn default_reply_regexp() -> regex_lite::Regex {
 
 /// The subject of a reply, as mutt makes it: "Re: " over the original
 /// with whatever $reply_regexp matched at its start taken off, so an
-/// "RE: x" or "Re[2]: x" answers as "Re: x" rather than piling up.
+/// "RE: x" or `Re[2]: x` answers as "Re: x" rather than piling up.
 pub fn reply_subject(orig: &str, re: &regex_lite::Regex) -> String {
     let t = orig.trim();
     let rest = match re.find(t) {

@@ -86,13 +86,13 @@ pub enum Mode {
         /// Pager to return to when the list was opened from there.
         back: Option<Pager>,
     },
-    /// The built-in editor ([gui] editor = "builtin"): the same file
+    /// The built-in editor (`[gui] editor = "builtin"`): the same file
     /// contract as $EDITOR, in an egui text box.
     Edit {
         text: String,
         target: EditTarget,
     },
-    /// Embedded Neovim ([gui] editor = "nvim"): the grid lives in
+    /// Embedded Neovim (`[gui] editor = "nvim"`): the grid lives in
     /// [`Gui::nvim`], every key goes to it, :wq brings the flow back.
     NvimEdit,
     /// mutt's file browser, opened from a file prompt: the prompt
@@ -3757,13 +3757,13 @@ impl Gui {
     }
 }
 
-/// Where the window remembers its zoom: the cache, next to the
-/// header caches, never the user's config.
 /// Whether a key is Ctrl+G, which gives up on the network.
 fn is_abort(key: &KeyEvent) -> bool {
     key.code == KeyCode::Char('g') && key.modifiers.contains(rmut_front::KeyModifiers::CONTROL)
 }
 
+/// Where the window remembers its zoom: the cache, next to the
+/// header caches, never the user's config.
 pub fn zoom_path() -> Option<std::path::PathBuf> {
     let base = match std::env::var_os("XDG_CACHE_HOME") {
         Some(dir) if !dir.is_empty() => std::path::PathBuf::from(dir),
@@ -3779,7 +3779,6 @@ pub fn saved_zoom() -> Option<f32> {
     (0.5..=4.0).contains(&zoom).then_some(zoom)
 }
 
-/// A shell command over a file's bytes, its stdout as text.
 /// How a compose-menu file is shown: through its [filters] command
 /// (Enter), its mailcap viewer (V), or as text (Esc v).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -3789,6 +3788,7 @@ enum View {
     Text,
 }
 
+/// A shell command over a file's bytes, its stdout as text.
 fn run_file_filter(command: &str, path: &std::path::Path) -> anyhow::Result<String> {
     use anyhow::Context as _;
     let file = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
@@ -3865,7 +3865,7 @@ fn hex(c: eframe::egui::Color32) -> String {
 }
 
 impl Gui {
-    /// Apply the dialog to the running window: the config's [gui]
+    /// Apply the dialog to the running window: the config's `[gui]`
     /// half moves, and everything that reads it follows next frame.
     pub fn apply_prefs(&mut self, ctx: &eframe::egui::Context) {
         let Some(prefs) = &self.prefs else { return };
@@ -3905,7 +3905,7 @@ impl Gui {
         }
     }
 
-    /// Save the [gui] section to the overlay file the window owns
+    /// Save the `[gui]` section to the overlay file the window owns
     /// (never the hand-written config), and say where it went.
     pub fn save_prefs(&mut self) {
         let Some(path) = gui_overlay_path() else {
@@ -3954,7 +3954,7 @@ pub fn gui_overlay_path() -> Option<std::path::PathBuf> {
     Some(rmut_core::config::path()?.parent()?.join("gui.toml"))
 }
 
-/// Lay the saved dialog values over the loaded config's [gui]: the
+/// Lay the saved dialog values over the loaded config's `[gui]`: the
 /// hand-written section is the default, the dialog's file wins.
 pub fn load_gui_overlay(config: &mut rmut_core::config::Config) {
     let Some(path) = gui_overlay_path() else {

@@ -2910,11 +2910,15 @@ dependency cleanups.
       on libc. 11 unsafe blocks down to 6, every one with its SAFETY
       comment (the 4 MAILCAPS ones say they are only partly sound)
 - [x] `webpki-roots` 0.26 → 1.x (0.26 is a shim over 1.0)
-- [ ] Doc comments on the wrong item: `zoom_path`'s on `is_abort`
+- [x] Doc comments on the wrong item: `zoom_path`'s on `is_abort`
       (egui app.rs), a stray line heading `DeleteRules` (session
       lib.rs), `run_file_filter`'s on `enum View`; the "60 s read
       timeout" in remote.rs (now configurable, 30 s default); "behind
-      an `Rc`" on the terminal's `MessageLine` (it is `Arc<Mutex>`)
+      an `Rc`" on the terminal's `MessageLine` (it is `Arc<Mutex>`).
+      Found with them: a stray comment on the terminal's `undo_last`,
+      `cancel_send`'s "None" on a bool, and 30 rustdoc warnings
+      (brackets and angle brackets in prose read as links and tags);
+      `just lint` now runs `cargo doc` with warnings denied
 - [ ] Magic numbers named once in rmut-front: poll seconds (5),
       macro depth (1000), the terminal's bars (3 / 2) shared with
       ui.rs as `content_rows`; the window's luma test (127.5 vs 140

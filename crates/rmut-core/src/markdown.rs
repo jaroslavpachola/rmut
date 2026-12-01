@@ -3,7 +3,7 @@
 //!
 //! Mail is not a web page, so three things differ from rendering a
 //! README. Raw HTML in the draft is shown as the text it is, since
-//! "a <b> c" in a mail is prose, not markup. A bare URL becomes a link,
+//! "a `<b>` c" in a mail is prose, not markup. A bare URL becomes a link,
 //! the way a reader of the plain half would take it. And the
 //! signature, everything below the "-- " line, keeps its lines as
 //! typed instead of being run together into a paragraph (or read as

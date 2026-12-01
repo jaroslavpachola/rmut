@@ -13,6 +13,7 @@ test:
 lint:
     cargo clippy --workspace --all-targets -- -D warnings
     cargo fmt --all --check
+    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --quiet
 
 fmt:
     cargo fmt --all

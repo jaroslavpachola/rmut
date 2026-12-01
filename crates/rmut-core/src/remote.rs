@@ -101,7 +101,7 @@ pub fn canonical_spec(spec: &str) -> String {
 
 /// Tidy a mailbox name: collapse `//` runs and trim `/` from the ends
 /// (servers reject "adjacent hierarchy separators"); empty → INBOX.
-/// A mutt-style imap[s]:// URL (from an unconverted config) means the
+/// A mutt-style `imap[s]://` URL (from an unconverted config) means the
 /// mailbox in its path. A name spelled in the server's modified UTF-7
 /// (a config written for mutt) comes back as text, as LIST names do.
 pub fn clean_mailbox(name: &str) -> String {
@@ -739,8 +739,8 @@ impl Drop for Remote {
 }
 
 /// Handle to a background IDLE watcher. Dropping it sets the stop
-/// flag; the thread notices within the socket's 60 s read timeout and
-/// logs out.
+/// flag; the thread notices within the socket's read timeout
+/// ([`net::io_timeout`], 30 s unless configured) and logs out.
 pub struct IdleWatch {
     changed: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,

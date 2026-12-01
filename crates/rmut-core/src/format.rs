@@ -1,6 +1,6 @@
 //! Mutt-like index format strings: `%[-][min][.max]X` where X is
 //! `C` number, `Z` status/flag/mark chars, `d` date, `F` from, `L`
-//! its list-aware variant ("To <list>" for List-Id mail), `c` size,
+//! its list-aware variant (`To <list>` for List-Id mail), `c` size,
 //! `l` body lines, `y` X-Label, `s` subject, `%` a literal percent. `-`
 //! left-aligns, `min` pads, `.max` truncates (all in characters).
 //! Mutt conditionals work too: `%?X?then&else?` renders `then` when
@@ -32,7 +32,7 @@ pub struct IndexFields<'a> {
     /// Body line count; None (header-only cache file) makes `%l`
     /// empty, so `%?l?…&…?` shows its else branch.
     pub lines: Option<usize>,
-    /// Mailing-list name (List-Id); `%L` shows "To <name>" instead of
+    /// Mailing-list name (List-Id); `%L` shows `To <name>` instead of
     /// the author when set.
     pub list: Option<&'a str>,
     /// Messages hidden under this collapsed thread root (`%M`).
