@@ -2774,6 +2774,264 @@ terminal, the window's own in egui. What is copied is shared
       egui y paths, the pager menu, the drag and Ctrl+C, the row
       menu; e2e scenario_copy for the OSC 52 path
 
+## Code health (proposed, 2026-12-01)
+
+Goal: pay down what the code guide written on 2026-12-01 found,
+without changing what rmut does, except where what it does is a bug.
+Rounds R108 to R115, in order; each ships on its own.
+
+Where it stands, counted at 2.23.0. The code is careful at the
+edges: 19 `unwrap()` and 18 `expect()` outside tests in 57k lines,
+default clippy clean, 591 unit tests and 101 e2e scenarios. The debt
+is size by accretion:
+
+    rmut-session/src/lib.rs   6444 lines   Session: 69 fields, 32 pub
+    rmut-egui/src/app.rs      4034 lines   Gui: 45 fields
+    rmut-core/src/muttrc.rs   3940 lines   State::set 743, to_toml 689
+    rmut/src/app.rs           3886 lines   one #[test] in the crate
+    rmut-egui/src/paint.rs    1685 lines   draw 700
+
+The two `App`s copy behaviour rather than share it, and the copies
+have drifted: the window's pager Delete, Undelete, Flag and
+ToggleNew lack the terminal's part-view refusal, and HalfDown is
+`page / 2` in one and `(page / 2).max(1)` in the other.
+
+Decisions, made going in:
+
+- **Behaviour stays put.** Only R108 changes behaviour, and each of its
+  items is a bug. From R109 on, a round that changes a test's
+  expectation is wrong. `just check` passes after every commit.
+- **No new dependencies.** Hand-written `Display`/`Error` instead of
+  thiserror, `macro_rules!` instead of strum. That matches the rest of
+  the tree: regex-lite, no async runtime, hand-written parsers.
+- **Mechanical before semantic.** R110 splits files with no other
+  change, so the type and sharing rounds after it review as small
+  diffs. Do it when no other session has edits in flight in those
+  files.
+- **Left alone:** `match b { true => .., false => .. }` (house style,
+  57 sites), the hand-written parsers, threads over async,
+  `Result<_, String>` in parsers whose message is the status line,
+  `Mutex::lock().unwrap()`, and clippy pedantic as a whole (1489
+  warnings; only the lints named below get turned on).
+- **Releases:** R108 is 2.23.1. The refactor rounds go out as patch
+  releases when they land, since no behaviour changes.
+
+## R108: the defects (proposed, 2.23.1)
+
+Goal: the bugs the guide found, each with a test that fails first.
+
+- [ ] SMTP reply code: `smtp::expect` slices `line[..3]` from a
+      server line; a multibyte char across byte 3 panics the sending
+      thread. Use `line.get(..3)`; test on the fake server with a
+      reply such as "2€0"
+- [ ] `~z` sizes: `n * scale` overflows (panics in debug, wraps in
+      release) on `~z 20000000000G`. Use `checked_mul`, with the
+      usual "~z wants a size like 100K" error
+- [ ] Window pager in a part view: refuse Delete, Undelete, Flag,
+      ToggleNew (and check Tag) the way the terminal does, with "Not
+      available in this menu."; a kittest each. HalfDown and Down
+      clamps made to match the terminal. R111 then removes the copy
+      this fixes
+- [ ] muttrc import: `quote()` escapes only `\` and `"`; a control
+      character in a value writes an invalid config.toml. Quote with
+      `toml::Value::String(..).to_string()`; test with a tab and ESC
+- [ ] Keymap overrides: `with_config` walks a `HashMap`, so when two
+      actions are bound to one key, which wins changes from run to
+      run. Walk the names sorted, and warn "x and y both bound to K;
+      y wins"
+- [ ] notify-send: each notification's `Child` is dropped unreaped,
+      one zombie per notice until exit. Reap it on a thread the way
+      `lib.rs` already does (`thread::spawn(move || child.wait())`)
+- [ ] `Imap` drop: closes the job channel and joins without cutting
+      the socket, so switching mailboxes mid-job blocks the UI until
+      the I/O timeout. `cutoff.cut()` before the join
+- [ ] Password cache: `CACHE` stays locked while `password_command`
+      runs. Release the lock around the command
+- [ ] BEL: `notify` writes `\x07` to stdout from the session, under
+      the window too. Make it `Request::Bell`, rung by the terminal
+      and ignored by the window (or the desktop bell later)
+- [ ] `is_connection_error` matches the text "server closed the
+      connection". Return `io::Error` with kind `UnexpectedEof` from
+      `fill()` so the existing `downcast_ref` catches it
+- [ ] Tests: chooser.rs sets `DBUS_SESSION_BUS_ADDRESS` with
+      `set_var` while other tests read the environment. Hand the
+      address to the zbus builder instead, and kill the dbus-daemon
+      from a guard's `Drop` so a failed assert does not leak it.
+      `remote.rs`'s `with_cache_home` gets the explicit-path `_at`
+      treatment for the same reason
+
+## R109: lints and hygiene (proposed)
+
+Goal: the checks that stop the next drift, and the small unsafe and
+dependency cleanups.
+
+- [ ] `[workspace.lints]` holding the policy in one place, `[lints]
+      workspace = true` in each crate; `resolver = "3"`;
+      `rust-version` set to the toolchain in use
+- [ ] The terminal's `run_pager_action` gets
+      `#[deny(clippy::wildcard_enum_match_arm)]` like the window's;
+      its two `_ => {}` arms become explicit (scroll actions in one
+      helper returning whether it handled the action)
+- [ ] The window's two `#[allow(wildcard_enum_match_arm)]`: split the
+      Undelete | Flag | ToggleNew arm into three arms over one helper
+- [ ] unsafe: `libc::isatty` → `std::io::IsTerminal` (3 sites in
+      main.rs); `libc::flock` → `File::lock` / `try_lock` (mbox.rs);
+      `// SAFETY:` on what remains (signals.rs), and `sigaction`'s
+      result checked
+- [ ] `webpki-roots` 0.26 → 1.x (0.26 is a shim over 1.0)
+- [ ] Doc comments on the wrong item: `zoom_path`'s on `is_abort`
+      (egui app.rs), a stray line heading `DeleteRules` (session
+      lib.rs), `run_file_filter`'s on `enum View`; the "60 s read
+      timeout" in remote.rs (now configurable, 30 s default); "behind
+      an `Rc`" on the terminal's `MessageLine` (it is `Arc<Mutex>`)
+- [ ] Magic numbers named once in rmut-front: poll seconds (5),
+      macro depth (1000), the terminal's bars (3 / 2) shared with
+      ui.rs as `content_rows`; the window's luma test (127.5 vs 140
+      today: one function), `row_height`, default colors (3 files)
+
+## R110: split the big files (proposed)
+
+Goal: files a reader can hold, with no change but moves. Each split is
+one commit, with `git diff --stat` showing only moves and `use`
+lines.
+
+- [ ] rmut-session lib.rs into `impl Session` blocks in child modules,
+      the way ask.rs, drafts.rs and function.rs already are:
+      `network.rs` (polling, deferred, the job plumbing), `undo.rs`,
+      `threads.rs` (sort, thread index, search), `sync.rs`,
+      `folders.rs`, `copy.rs` (copy, pipe, bounce), `outbox.rs`,
+      `postponed.rs`, `send.rs` (send, attachments), `util.rs` (the
+      free helpers). lib.rs keeps the types and the open/switch
+      lifecycle
+- [ ] rmut app.rs into `app/{pager,attach,compose,prompt,folders,
+      external}.rs`, one `impl App` each
+- [ ] rmut-egui app.rs the same way (`editor`, `compose`, `pager`,
+      `prompt`, `prefs`); paint.rs's 700-line `draw` into one
+      `draw_<mode>` per arm, like `draw_index` and `draw_pager`
+      already are
+- [ ] paint.rs's two `#[allow(too_many_arguments)]` go: a `PageGeom {
+      area, text_bottom, page, scroll }` and a `TextLook { base, size,
+      mono }` passed instead
+
+## R111: one pager, two fronts (proposed)
+
+Goal: what both front ends do to the session lives once in rmut-front,
+tested there; each front end keeps drawing and I/O. The pattern is
+`copy.rs` and `triage.rs`, already shared.
+
+- [ ] Pager actions that change messages (Delete, Undelete, Flag,
+      ToggleNew, Tag, and the step to the next message after them) as
+      one `rmut_front::pager::apply(session, action, in_part_view) ->
+      PagerEffect`; both `run_pager_action`s call it
+- [ ] Scroll arithmetic (Down, Up, HalfDown, HalfUp, Top, Bottom)
+      as one function over `(scroll, page, max)`
+- [ ] Moved whole: `editor_command(config)` (the
+      $VISUAL/$EDITOR/vi lookup, 4 copies), `compose_header_lines`
+      and `compose_entries`, `view_compose_entry_with`,
+      `file_tab_complete`, `pager_search_step`, `bind_command`
+- [ ] Terminal init/restore around child programs (5 pairs, each
+      `ratatui::init()` stacking another panic hook) as one
+      `released(terminal, f)` helper
+- [ ] Unit tests for what moved, in rmut-front: the part-view refusal,
+      the clamps, the editor lookup order. The terminal crate gets
+      `parse_args` table tests (it already takes an iterator), with
+      `-h`/`-V` returned as `Parsed::{Run, Help, Version}` instead
+      of exiting inside the parser
+
+## R112: types that say what they mean (proposed)
+
+Goal: states the code forbids become states the compiler forbids.
+
+- [ ] `enum Quad { Yes, No, AskYes, AskNo }` in rmut-core's config,
+      `serde(rename_all = "kebab-case")` plus `FromStr` for `:set`.
+      Replaces 8+ string sites in the session that disagree today
+      on an unknown value (`!= "ask-no"` vs `== "ask-yes"`)
+- [ ] `Account.auth` the same way (`auth_kind()` parses it at
+      runtime now)
+- [ ] `Sig::Good { uid, caveat: Option<KeyState> }` instead of
+      "(expired key)" / "(revoked key)" appended to the uid
+- [ ] Session: `enum Backend { Maildir, Mbox(Mbox), Imap { imap,
+      idle, backfill } }` for the two `Option`s that must not both be
+      `Some`; `Vec<ThreadInfo>` for the six parallel `thread_*`
+      vectors; a named struct for `opened`'s 4-tuple
+- [ ] `AskKind` split into line and key questions, each matched
+      exhaustively; `answer`'s closing `_ => None` goes
+- [ ] Window: `enum Editor { Terminal(Child), Nvim(Embedded) }` in one
+      `Option<(Editor, PendingEdit)>`; `about` / `prefs` / `what_key`
+      as `Option<Overlay>`. Terminal: the five `pending_*` fields as
+      `Option<TerminalJob>`
+- [ ] Bool parameters at the worst call sites: `step_message(forward,
+      skip_deleted)`, `thread_mark`, `ask_copy_decode`,
+      `switch_mailbox(.., read_only)`, `body_entity(.., flowed,
+      markdown)` take small enums
+- [ ] `NoticeSink::latest` returns `Option<Notice>`, so the
+      mutex-backed sinks can answer instead of returning `None`
+
+## R113: one table per fact (proposed)
+
+Goal: adding a mutt option or an action touches one place.
+
+- [ ] `Config` derives `Serialize` (`skip_serializing_if =
+      "Option::is_none"`); the importer fills a `Config` and
+      `toml::to_string` writes it. `State::to_toml` (689 lines) and
+      the per-section "is it empty" conditions go. Gate: the
+      importer's tests and `tests/e2e/muttrc-parity.rc` produce the
+      same config, compared as parsed TOML (key order may change;
+      that is acceptable)
+- [ ] One option table (mutt name → `Slot` accessor) shared by
+      `:set`'s `slot()` and the importer's `State::set`
+- [ ] A `macro_rules!` generating `PagerAction` and `Function` with
+      `name()`, `describe()` and `all()` from one list, so a variant
+      cannot be missing from `all()`
+- [ ] Duplicates: `header_named` (command.rs, muttrc.rs); the
+      to/cc/bcc check (3 sites in compose.rs) onto `ADDRESS_HEADERS`
+      with `eq_ignore_ascii_case`; `imap::read_line` onto `Conn`'s
+      line reader with one `MAX_LINE`
+- [ ] `format_push_string` turned on in `[workspace.lints]` once
+      `to_toml` is gone (179 sites today, 98 of them there)
+
+## R114: threads that stop, and the hot paths (proposed)
+
+Goal: nothing blocks the UI that Ctrl+G cannot interrupt, and the
+obvious waste goes.
+
+- [ ] The triage command and the background open keep their
+      `JoinHandle`; Ctrl+G reaches triage; a hung `triage_command`
+      can be given up on
+- [ ] The `imap.blocking(..)` call sites left in the session (4, plus
+      export) become jobs on the worker, finishing the migration
+      worker.rs describes
+- [ ] The window: `terminal_program` probes once and caches; the
+      portal chooser gets a deadline, or a second request replaces a
+      stuck one
+- [ ] TLS: the root store loaded once (`OnceLock<Arc<ClientConfig>>`,
+      cleared by `set_trust`) instead of on every connection
+- [ ] net.rs's timeout and trust statics, whose defaults
+      `Net::default()` repeats, become one `const` source of truth,
+      or an `Arc<NetSettings>` handed to each connection
+- [ ] `apply_sort` uses `sort_by_cached_key` for the lowercased keys
+      (it allocates two strings per comparison now); `Vec::remove(0)`
+      queues (requests, undo, outbox) become `VecDeque`; the undo
+      total kept running instead of re-summed
+- [ ] Clones only there to satisfy the borrow checker:
+      `imap.facts.cache.clone()` passed by reference, config lists
+      cloned to loop over them, muttrc's `aliases` moved, not cloned
+
+## R115: errors as values (proposed)
+
+Goal: operations return what happened; the boundary decides how to
+say it.
+
+- [ ] `deliver` returns `Result`; `flush_on_exit` stops reading the
+      error back off the message line (`take_error`)
+- [ ] `deny_readonly` split into a query and the error it reports
+- [ ] `create_folder` / `rename_folder` / `delete_folder` return
+      `anyhow::Result<FolderId>` and the caller words the note; one
+      formatting (`{e:#}`) instead of `{e:#}` here and `{e}` there
+- [ ] rmut-core's network errors: `enum NetError { Timeout, Closed,
+      Io(io::Error), .. }` with hand-written `Display` and `Error`;
+      `is_timeout` and `is_connection_error` become matches
+
 ## The 2.0 cut (decided 2026-08-27)
 
 2.0 means: mutt parity is finished for the transports and folders this
