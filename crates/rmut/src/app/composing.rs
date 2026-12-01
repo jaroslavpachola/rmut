@@ -5,20 +5,8 @@ use super::*;
 
 impl App {
     pub(super) fn edit_draft(&mut self, terminal: &mut DefaultTerminal, compose: Compose) {
-        let editor = self.session.config.mail.editor.clone().unwrap_or_else(|| {
-            std::env::var("VISUAL")
-                .or_else(|_| std::env::var("EDITOR"))
-                .unwrap_or_else(|_| "vi".into())
-        });
-        ratatui::restore();
-        let status = Command::new("sh")
-            .arg("-c")
-            .arg(format!("{editor} \"$1\""))
-            .arg("rmut-editor")
-            .arg(&compose.path)
-            .status();
-        *terminal = ratatui::init();
-        let _ = terminal.clear();
+        let editor = self.session.config.mail.editor_command();
+        let status = external::run_editor(terminal, &editor, &compose.path);
         match status {
             Ok(s) if s.success() => {
                 self.session.set_draft(compose);
@@ -36,20 +24,8 @@ impl App {
     /// A plain file into the editor (mutt's new-mime), the compose
     /// menu back afterwards.
     pub(super) fn edit_file(&mut self, terminal: &mut DefaultTerminal, path: &Path) {
-        let editor = self.session.config.mail.editor.clone().unwrap_or_else(|| {
-            std::env::var("VISUAL")
-                .or_else(|_| std::env::var("EDITOR"))
-                .unwrap_or_else(|_| "vi".into())
-        });
-        ratatui::restore();
-        let status = Command::new("sh")
-            .arg("-c")
-            .arg(format!("{editor} \"$1\""))
-            .arg("rmut-editor")
-            .arg(path)
-            .status();
-        *terminal = ratatui::init();
-        let _ = terminal.clear();
+        let editor = self.session.config.mail.editor_command();
+        let status = external::run_editor(terminal, &editor, path);
         if !status.is_ok_and(|s| s.success()) {
             self.error(format!("editor failed on {}", path.display()));
         }

@@ -2990,12 +2990,15 @@ tested there; each front end keeps drawing and I/O. The pattern is
 - [ ] Scroll arithmetic (Down, Up, HalfDown, HalfUp, Top, Bottom)
       as one function over `(scroll, page, max)`
 - [ ] Moved whole: `editor_command(config)` (the
-      $VISUAL/$EDITOR/vi lookup, 4 copies), `compose_header_lines`
+      $VISUAL/$EDITOR/vi lookup, 4 copies; done as
+      `Mail::editor_command`), `compose_header_lines`
       and `compose_entries`, `view_compose_entry_with`,
       `file_tab_complete`, `pager_search_step`, `bind_command`
-- [ ] Terminal init/restore around child programs (5 pairs, each
+- [x] Terminal init/restore around child programs (5 pairs, each
       `ratatui::init()` stacking another panic hook) as one
-      `released(terminal, f)` helper
+      `released(terminal, f)` helper, which re-enters raw mode and the
+      alternate screen itself; the three editor runs share
+      `run_editor`
 - [ ] Unit tests for what moved, in rmut-front: the part-view refusal,
       the clamps, the editor lookup order. The terminal crate gets
       `parse_args` table tests (it already takes an iterator), with

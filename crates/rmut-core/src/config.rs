@@ -501,6 +501,16 @@ impl Mail {
         std::time::Duration::from_secs(self.poll_seconds.unwrap_or(5).max(1))
     }
 
+    /// The editor a draft opens in: `editor`, else $VISUAL, else
+    /// $EDITOR, else vi, as mutt looks for one.
+    pub fn editor_command(&self) -> String {
+        self.editor.clone().unwrap_or_else(|| {
+            std::env::var("VISUAL")
+                .or_else(|_| std::env::var("EDITOR"))
+                .unwrap_or_else(|_| "vi".into())
+        })
+    }
+
     /// The envelope a submission carries: the sender sendmail is told
     /// about, and the DSN requests.
     pub fn envelope(&self, from: &str) -> crate::smtp::Envelope {

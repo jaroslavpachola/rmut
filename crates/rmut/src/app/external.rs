@@ -3,6 +3,39 @@
 
 use super::*;
 
+/// Hand the real terminal to something else for the length of `f`
+/// (an editor, a shell, a stop), then take it back and repaint. The
+/// screen is re-entered in place rather than through `ratatui::init()`
+/// again, which would stack one more panic hook on the first each
+/// time; init is raw mode, the alternate screen and that hook.
+pub(super) fn released<R>(terminal: &mut DefaultTerminal, f: impl FnOnce() -> R) -> R {
+    ratatui::restore();
+    let out = f();
+    let _ = ratatui::crossterm::terminal::enable_raw_mode();
+    let _ = ratatui::crossterm::execute!(
+        std::io::stdout(),
+        ratatui::crossterm::terminal::EnterAlternateScreen
+    );
+    let _ = terminal.clear();
+    out
+}
+
+/// The editor on `path`, the terminal handed over while it runs.
+pub(super) fn run_editor(
+    terminal: &mut DefaultTerminal,
+    editor: &str,
+    path: &Path,
+) -> std::io::Result<std::process::ExitStatus> {
+    released(terminal, || {
+        Command::new("sh")
+            .arg("-c")
+            .arg(format!("{editor} \"$1\""))
+            .arg("rmut-editor")
+            .arg(path)
+            .status()
+    })
+}
+
 impl App {
     /// mutt's edit function (`e`): the selected message's raw bytes go
     /// through $EDITOR, and a changed result replaces the original:
@@ -24,35 +57,36 @@ impl App {
     /// mutt's `!`: stand the TUI down, run the command on the real
     /// terminal, and wait before painting over whatever it printed.
     pub(super) fn run_shell(&mut self, terminal: &mut DefaultTerminal, command: &str) {
-        ratatui::restore();
         // mutt's bare `!`: an interactive $shell ($SHELL, then sh);
         // anything typed runs under sh -c, as mutt_system does.
-        let status = if command.trim().is_empty() {
-            let shell = self
-                .session
-                .config
-                .mail
-                .shell
-                .clone()
-                .or_else(|| std::env::var("SHELL").ok())
-                .unwrap_or_else(|| "sh".into());
-            Command::new(shell).status()
-        } else {
-            Command::new("sh").arg("-c").arg(command).status()
-        };
-        // mutt's $wait_key: what the command printed is worth reading,
-        // so the index waits before painting over it. Off, the screen
-        // comes straight back.
-        if self.session.config.ui.wait_key.unwrap_or(true) {
-            use std::io::BufRead as _;
-            let mut out = std::io::stdout();
-            let _ = write!(out, "\nPress Enter to continue... ");
-            let _ = out.flush();
-            let mut line = String::new();
-            let _ = std::io::stdin().lock().read_line(&mut line);
-        }
-        *terminal = ratatui::init();
-        let _ = terminal.clear();
+        let shell = self
+            .session
+            .config
+            .mail
+            .shell
+            .clone()
+            .or_else(|| std::env::var("SHELL").ok())
+            .unwrap_or_else(|| "sh".into());
+        let wait_key = self.session.config.ui.wait_key.unwrap_or(true);
+        let status = released(terminal, || {
+            let status = if command.trim().is_empty() {
+                Command::new(shell).status()
+            } else {
+                Command::new("sh").arg("-c").arg(command).status()
+            };
+            // mutt's $wait_key: what the command printed is worth
+            // reading, so the index waits before painting over it.
+            // Off, the screen comes straight back.
+            if wait_key {
+                use std::io::BufRead as _;
+                let mut out = std::io::stdout();
+                let _ = write!(out, "\nPress Enter to continue... ");
+                let _ = out.flush();
+                let mut line = String::new();
+                let _ = std::io::stdin().lock().read_line(&mut line);
+            }
+            status
+        });
         match status {
             Ok(s) if s.success() => self.note(format!("{command} finished")),
             Ok(s) => self.error(format!("{command} exited with {s}")),
@@ -64,11 +98,10 @@ impl App {
     /// job does. The default SIGTSTP action does the stopping, so the
     /// shell's fg resumes us right here, and the screen is repainted.
     pub(super) fn suspend(&mut self, terminal: &mut DefaultTerminal) {
-        ratatui::restore();
-        // SAFETY: raise(3) on the calling process, no handler of ours.
-        unsafe { libc::raise(libc::SIGTSTP) };
-        *terminal = ratatui::init();
-        let _ = terminal.clear();
+        released(terminal, || {
+            // SAFETY: raise(3) on the calling process, no handler of ours.
+            unsafe { libc::raise(libc::SIGTSTP) };
+        });
         self.redraw = true;
     }
 
@@ -90,20 +123,8 @@ impl App {
                 return;
             }
         };
-        let editor = self.session.config.mail.editor.clone().unwrap_or_else(|| {
-            std::env::var("VISUAL")
-                .or_else(|_| std::env::var("EDITOR"))
-                .unwrap_or_else(|_| "vi".into())
-        });
-        ratatui::restore();
-        let status = Command::new("sh")
-            .arg("-c")
-            .arg(format!("{editor} \"$1\""))
-            .arg("rmut-editor")
-            .arg(&temp)
-            .status();
-        *terminal = ratatui::init();
-        let _ = terminal.clear();
+        let editor = self.session.config.mail.editor_command();
+        let status = run_editor(terminal, &editor, &temp);
         let edited = std::fs::read(&temp).unwrap_or_default();
         let _ = std::fs::remove_file(&temp);
         if !matches!(status, Ok(s) if s.success()) {

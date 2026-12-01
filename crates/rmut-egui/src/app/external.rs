@@ -145,11 +145,7 @@ impl Gui {
     }
 
     pub(super) fn editor_program(&self) -> String {
-        self.session.config.mail.editor.clone().unwrap_or_else(|| {
-            std::env::var("VISUAL")
-                .or_else(|_| std::env::var("EDITOR"))
-                .unwrap_or_else(|_| "vi".into())
-        })
+        self.session.config.mail.editor_command()
     }
 
     /// The editor is a choice, never a surprise: mutt's identity is
