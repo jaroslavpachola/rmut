@@ -351,7 +351,7 @@ impl Session {
             if let Some(label) = &env.label {
                 input.push_str(&format!("Label: {label}\n"));
             }
-            let root = self.thread_root.get(i).copied().unwrap_or(i);
+            let root = self.root_of(i);
             if root != i
                 && let Some(r) = number.get(&root)
             {

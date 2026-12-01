@@ -17,11 +17,8 @@ impl Session {
             if !limit_ok {
                 continue;
             }
-            if self.limit.is_none()
-                && self.sort == SortKey::Threads
-                && self.thread_depth.get(i).copied().unwrap_or(0) > 0
-            {
-                let root = self.thread_root.get(i).copied().unwrap_or(i);
+            if self.limit.is_none() && self.sort == SortKey::Threads && self.depth_of(i) > 0 {
+                let root = self.root_of(i);
                 if self.collapsed.contains(&self.msgs[root].env.file.path) {
                     continue;
                 }
@@ -81,9 +78,15 @@ impl Session {
                         .expect("thread order is a permutation")
                 })
                 .collect();
-            self.thread_depth = items.iter().map(|item| item.depth).collect();
-            self.thread_root = items.iter().map(|item| new_pos[item.root]).collect();
-            self.thread_pseudo = items.iter().map(|item| item.pseudo).collect();
+            self.thread = items
+                .iter()
+                .map(|item| ThreadInfo {
+                    depth: item.depth,
+                    root: new_pos[item.root],
+                    pseudo: item.pseudo,
+                    ..ThreadInfo::default()
+                })
+                .collect();
             self.sort_rev = false;
             self.index_threads();
         } else {
@@ -119,9 +122,7 @@ impl Session {
                 };
                 if rev { ord.reverse() } else { ord }
             });
-            self.thread_depth = vec![0; self.msgs.len()];
-            self.thread_root = (0..self.msgs.len()).collect();
-            self.thread_pseudo = vec![false; self.msgs.len()];
+            self.thread = (0..self.msgs.len()).map(ThreadInfo::alone).collect();
             self.index_threads();
         }
         self.rebuild_visible(keep);
@@ -130,33 +131,47 @@ impl Session {
     /// Parent, children and members from the depth-first layout: a
     /// message's parent is the last one before it a level up.
     pub(crate) fn index_threads(&mut self) {
-        let n = self.msgs.len();
-        let mut parent = vec![None; n];
-        let mut children = vec![Vec::new(); n];
-        let mut members: Vec<Vec<usize>> = vec![Vec::new(); n];
+        self.thread
+            .resize_with(self.msgs.len(), ThreadInfo::default);
+        for t in &mut self.thread {
+            t.parent = None;
+            t.children.clear();
+            t.members.clear();
+        }
         let mut last_at_depth: Vec<usize> = Vec::new();
-        #[allow(clippy::needless_range_loop)]
-        for i in 0..n {
-            let depth = self.thread_depth.get(i).copied().unwrap_or(0);
+        for i in 0..self.thread.len() {
+            let ThreadInfo { depth, root, .. } = self.thread[i];
             last_at_depth.truncate(depth);
             if let Some(&p) = last_at_depth.last() {
-                parent[i] = Some(p);
-                children[p].push(i);
+                self.thread[i].parent = Some(p);
+                self.thread[p].children.push(i);
             }
             last_at_depth.push(i);
-            let root = self.thread_root.get(i).copied().unwrap_or(i);
-            members[root].push(i);
+            self.thread[root].members.push(i);
         }
-        self.thread_parent = parent;
-        self.thread_children = children;
-        self.thread_members = members;
+    }
+
+    /// A message's depth in its thread; 0 outside a threaded index.
+    pub(crate) fn depth_of(&self, mi: usize) -> usize {
+        self.thread.get(mi).map_or(0, |t| t.depth)
+    }
+
+    /// A message's thread root; the message itself outside a threaded
+    /// index.
+    pub(crate) fn root_of(&self, mi: usize) -> usize {
+        self.thread.get(mi).map_or(mi, |t| t.root)
+    }
+
+    /// A message's parent in its thread, if it has one.
+    pub(crate) fn parent_of(&self, mi: usize) -> Option<usize> {
+        self.thread.get(mi).and_then(|t| t.parent)
     }
 
     /// Whether the thread of the visible row `pos` is folded: what
     /// collapse-thread there would do is unfold it.
     pub fn thread_folded(&self, pos: usize) -> bool {
         self.visible.get(pos).is_some_and(|&mi| {
-            let root = self.thread_root.get(mi).copied().unwrap_or(mi);
+            let root = self.root_of(mi);
             self.collapsed.contains(&self.msgs[root].env.file.path)
         })
     }
@@ -180,7 +195,7 @@ impl Session {
                 // mail can be left open when everything else folds.
                 let fold_unread = self.config.index.collapse_unread.unwrap_or(true);
                 self.collapsed = (0..self.msgs.len())
-                    .filter(|&i| self.thread_depth.get(i) == Some(&0))
+                    .filter(|&i| self.thread.get(i).is_some_and(|t| t.depth == 0))
                     .filter(|&i| fold_unread || !self.thread_has_unread(i))
                     .map(|i| self.msgs[i].env.file.path.clone())
                     .collect();
@@ -191,7 +206,7 @@ impl Session {
             let Some(&mi) = self.visible.get(self.sel) else {
                 return;
             };
-            let root = self.thread_root.get(mi).copied().unwrap_or(mi);
+            let root = self.root_of(mi);
             let path = self.msgs[root].env.file.path.clone();
             let unfolding = self.collapsed.remove(&path);
             if !unfolding {
@@ -237,19 +252,19 @@ impl Session {
         }
         let &mi = self.visible.get(self.sel)?;
         if !sub {
-            let root = self.thread_root.get(mi).copied().unwrap_or(mi);
+            let root = self.root_of(mi);
             return Some(
                 (0..self.msgs.len())
-                    .filter(|&i| self.thread_root.get(i).copied().unwrap_or(i) == root)
+                    .filter(|&i| self.root_of(i) == root)
                     .collect(),
             );
         }
         // Thread sort lays the messages out depth-first, so a
         // message's replies are the run after it that stays deeper.
-        let depth = self.thread_depth.get(mi).copied().unwrap_or(0);
+        let depth = self.depth_of(mi);
         let mut out = vec![mi];
         for i in (mi + 1)..self.msgs.len() {
-            if self.thread_depth.get(i).copied().unwrap_or(0) <= depth {
+            if self.depth_of(i) <= depth {
                 break;
             }
             out.push(i);
@@ -327,9 +342,9 @@ impl Session {
             return;
         };
         let target = if root {
-            self.thread_root.get(mi).copied().filter(|&r| r != mi)
+            self.thread.get(mi).map(|t| t.root).filter(|&r| r != mi)
         } else {
-            self.thread_parent.get(mi).copied().flatten()
+            self.parent_of(mi)
         };
         let Some(target) = target else {
             self.error(if root {
@@ -339,7 +354,7 @@ impl Session {
             });
             return;
         };
-        let tr = self.thread_root.get(target).copied().unwrap_or(target);
+        let tr = self.root_of(target);
         let at = self
             .visible
             .iter()
@@ -673,7 +688,7 @@ impl Session {
     /// this message under its parent: mutt draws a star in the tree
     /// where the arrow would be, and so does rmut.
     pub fn subject_threaded(&self, mi: usize) -> bool {
-        self.thread_pseudo.get(mi).copied().unwrap_or(false)
+        self.thread.get(mi).is_some_and(|t| t.pseudo)
     }
 
     /// mutt's $hide_thread_subject: true when this message is a thread
@@ -684,7 +699,7 @@ impl Session {
         if !self.config.index.hide_thread_subject.unwrap_or(false) {
             return false;
         }
-        let Some(parent) = self.thread_parent.get(mi).copied().flatten() else {
+        let Some(parent) = self.parent_of(mi) else {
             return false;
         };
         match (self.msgs.get(mi), self.msgs.get(parent)) {
@@ -732,7 +747,7 @@ impl Session {
         }
         for (vi, wrapped) in wrap_order(self.visible.len(), self.sel, forward) {
             let mi = self.visible[vi];
-            if self.thread_depth.get(mi).copied().unwrap_or(0) == 0 {
+            if self.depth_of(mi) == 0 {
                 if wrapped {
                     self.note("wrapped around");
                 }

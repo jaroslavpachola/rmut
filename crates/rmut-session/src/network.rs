@@ -53,7 +53,7 @@ impl Session {
             let mut unfolded = false;
             for path in &arrivals {
                 if let Some(mi) = self.msgs.iter().position(|m| &m.env.file.path == path) {
-                    let root = self.thread_root.get(mi).copied().unwrap_or(mi);
+                    let root = self.root_of(mi);
                     unfolded |= self.collapsed.remove(&self.msgs[root].env.file.path);
                 }
             }

@@ -473,19 +473,9 @@ pub struct Session {
     /// Which way the last index search went, so `n` repeats in the
     /// same direction (mutt's search / search-reverse pair).
     pub search_rev: bool,
-    /// Per-message thread depth/root (aligned with `msgs`; identity
-    /// when not sorted by threads).
-    pub thread_depth: Vec<usize>,
-    pub thread_root: Vec<usize>,
-    /// Which messages the subject fallback placed rather than their
-    /// own References (mutt's fake_thread): the index stars them.
-    pub thread_pseudo: Vec<bool>,
-    /// The thread as a tree, from the depth-first layout: each
-    /// message's parent and children, and every root's members. For
-    /// the `~(`, `~<`, `~>` patterns, parent-message, and read-thread.
-    pub thread_parent: Vec<Option<usize>>,
-    pub thread_children: Vec<Vec<usize>>,
-    pub thread_members: Vec<Vec<usize>>,
+    /// Each message's place in its thread, aligned with `msgs` (every
+    /// message its own root when the index is not threaded).
+    pub thread: Vec<ThreadInfo>,
     /// Paths of collapsed thread roots.
     pub collapsed: HashSet<PathBuf>,
     /// Undo stack, oldest first: delete/flag/tag/read marks and the
@@ -639,6 +629,36 @@ pub struct Session {
     notices: Box<dyn NoticeSink>,
 }
 
+/// One message's place in its thread: how deep, under which root,
+/// and its neighbours in the tree. The tree is read off the
+/// depth-first layout, for the `~(`, `~<` and `~>` patterns,
+/// parent-message and read-thread.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ThreadInfo {
+    pub depth: usize,
+    /// The thread's root, as an index into `msgs`.
+    pub root: usize,
+    /// Placed by the subject fallback rather than its own References
+    /// (mutt's fake_thread): the index stars it.
+    pub pseudo: bool,
+    pub parent: Option<usize>,
+    pub children: Vec<usize>,
+    /// For a root, every message of its thread in layout order; empty
+    /// elsewhere.
+    pub members: Vec<usize>,
+}
+
+impl ThreadInfo {
+    /// Message `i` as a thread of one: its own root and only member.
+    fn alone(i: usize) -> ThreadInfo {
+        ThreadInfo {
+            root: i,
+            members: vec![i],
+            ..ThreadInfo::default()
+        }
+    }
+}
+
 /// A message as it reads decrypted, and which file it was: the file
 /// is known by its mail_key, size and mtime, so a changed one is
 /// opened again rather than read stale.
@@ -735,12 +755,7 @@ impl Session {
             limit: None,
             last_search: None,
             search_rev: false,
-            thread_depth: vec![0; count],
-            thread_root: (0..count).collect(),
-            thread_pseudo: vec![false; count],
-            thread_parent: vec![None; count],
-            thread_children: vec![Vec::new(); count],
-            thread_members: (0..count).map(|i| vec![i]).collect(),
+            thread: (0..count).map(ThreadInfo::alone).collect(),
             collapsed: HashSet::new(),
             undo: Vec::new(),
             lists: config.list_matchers(),
@@ -1136,20 +1151,20 @@ impl Session {
 
     /// Whether the thread rooted at `root` holds anything unread.
     fn thread_has_unread(&self, root: usize) -> bool {
-        self.thread_root
+        self.thread
             .iter()
             .enumerate()
-            .filter(|&(_, &r)| r == root)
+            .filter(|(_, t)| t.root == root)
             .any(|(i, _)| !self.msgs[i].env.file.flags.seen)
     }
 
     /// The first unread message of a thread, by path, for the cursor
     /// to land on when it unfolds.
     fn first_unread_in_thread(&self, root: usize) -> Option<PathBuf> {
-        self.thread_root
+        self.thread
             .iter()
             .enumerate()
-            .filter(|&(_, &r)| r == root)
+            .filter(|(_, t)| t.root == root)
             .map(|(i, _)| i)
             .find(|&i| !self.msgs[i].env.file.flags.seen)
             .map(|i| self.msgs[i].env.file.path.clone())
@@ -1160,13 +1175,13 @@ impl Session {
         if self.sort != SortKey::Threads {
             return (0, None);
         }
-        let depth = self.thread_depth.get(mi).copied().unwrap_or(0);
+        let depth = self.depth_of(mi);
         if depth == 0 && self.collapsed.contains(&self.msgs[mi].env.file.path) {
             let hidden = self
-                .thread_root
+                .thread
                 .iter()
                 .enumerate()
-                .filter(|&(j, &r)| r == mi && j != mi)
+                .filter(|(j, t)| t.root == mi && *j != mi)
                 .count();
             if hidden > 0 {
                 return (0, Some(hidden));
@@ -1232,12 +1247,18 @@ impl Session {
     /// `~(P)` reads as P and the rest are false, as documented.
     pub fn scope_at(&self, position: pattern::Position, mi: usize) -> pattern::Scope<'_> {
         let thread = (self.sort == SortKey::Threads && mi < self.msgs.len()).then(|| {
-            let root = self.thread_root.get(mi).copied().unwrap_or(mi);
+            let root = self.root_of(mi);
             pattern::ThreadView {
-                members: self.thread_members.get(root).map_or(&[][..], Vec::as_slice),
-                parent: self.thread_parent.get(mi).copied().flatten(),
-                children: self.thread_children.get(mi).map_or(&[][..], Vec::as_slice),
-                collapsed: self.thread_depth.get(mi) == Some(&0)
+                members: self
+                    .thread
+                    .get(root)
+                    .map_or(&[][..], |t| t.members.as_slice()),
+                parent: self.parent_of(mi),
+                children: self
+                    .thread
+                    .get(mi)
+                    .map_or(&[][..], |t| t.children.as_slice()),
+                collapsed: self.thread.get(mi).is_some_and(|t| t.depth == 0)
                     && self.collapsed.contains(&self.msgs[mi].env.file.path),
                 envs: self,
             }

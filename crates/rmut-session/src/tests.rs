@@ -1527,7 +1527,7 @@ fn depths(f: &Fixture) -> Vec<(String, usize)> {
         .map(|&i| {
             (
                 f.session.msgs[i].env.subject.clone(),
-                f.session.thread_depth[i],
+                f.session.thread[i].depth,
             )
         })
         .collect()
@@ -1594,7 +1594,7 @@ fn mail_carrying_no_references_threads_by_subject() {
             .map(|&i| {
                 (
                     f.session.msgs[i].env.subject.clone(),
-                    f.session.thread_depth[i],
+                    f.session.thread[i].depth,
                     f.session.subject_threaded(i),
                 )
             })
@@ -1653,7 +1653,7 @@ fn break_thread_takes_a_message_out_of_a_subject_group_for_good() {
         .session
         .visible
         .iter()
-        .map(|&i| f.session.thread_depth[i])
+        .map(|&i| f.session.thread[i].depth)
         .collect();
     assert_eq!(depths, [0, 0, 1, 0], "the broken one stands on its own");
     let after = fs::read_to_string(&path).unwrap();
@@ -1671,7 +1671,7 @@ fn break_thread_takes_a_message_out_of_a_subject_group_for_good() {
         .session
         .visible
         .iter()
-        .map(|&i| f.session.thread_depth[i])
+        .map(|&i| f.session.thread[i].depth)
         .collect();
     assert_eq!(depths, [0, 1, 1, 0]);
 }

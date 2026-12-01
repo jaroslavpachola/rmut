@@ -3048,7 +3048,11 @@ Goal: states the code forbids become states the compiler forbids.
 - [ ] Session: `enum Backend { Maildir, Mbox(Mbox), Imap { imap,
       idle, backfill } }` for the two `Option`s that must not both be
       `Some`; `Vec<ThreadInfo>` for the six parallel `thread_*`
-      vectors; a named struct for `opened`'s 4-tuple
+      vectors; a named struct for `opened`'s 4-tuple. Done so far:
+      `Decrypted` for the tuple; `Vec<ThreadInfo>` (depth, root,
+      pseudo, parent, children, members) built in one place, read
+      through `depth_of`/`root_of`/`parent_of`, which also ends the
+      workspace's last `#[allow]`
 - [ ] `AskKind` split into line and key questions, each matched
       exhaustively; `answer`'s closing `_ => None` goes
 - [ ] Window: `enum Editor { Terminal(Child), Nvim(Embedded) }` in one
