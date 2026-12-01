@@ -2876,7 +2876,7 @@ Goal: the bugs the guide found, each with a test that fails first.
       through the environment; a config or session field for the list
       would let the tests hand it in
 
-## R109: lints and hygiene (done, unreleased)
+## R109: lints and hygiene (done, 2.24.0)
 
 Goal: the checks that stop the next drift, and the small unsafe and
 dependency cleanups.
@@ -2933,7 +2933,7 @@ dependency cleanups.
       `boot_canvas` instead of repeating it. `row_height` left for
       R110's paint.rs split
 
-## R110: split the big files (done, unreleased)
+## R110: split the big files (done, 2.24.0)
 
 Goal: files a reader can hold, with no change but moves. Each split is
 one commit, with `git diff --stat` showing only moves and `use`
@@ -2977,7 +2977,7 @@ lines.
       area, text_bottom, page, scroll }` and a `TextLook { base, size,
       mono }` passed instead
 
-## R111: one pager, two fronts (done, unreleased)
+## R111: one pager, two fronts (done, 2.24.0)
 
 Goal: what both front ends do to the session lives once in rmut-front,
 tested there; each front end keeps drawing and I/O. The pattern is
@@ -3019,7 +3019,7 @@ tested there; each front end keeps drawing and I/O. The pattern is
       editor lookup order is not tested: it would mean setting
       $VISUAL under the other tests, the race R108 took out
 
-## R112: types that say what they mean (proposed)
+## R112: types that say what they mean (mostly done, 2.24.0)
 
 Goal: states the code forbids become states the compiler forbids.
 
@@ -3575,6 +3575,24 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.24.0 (released 2026-12-01)
+
+R109 to R112, the code-health rounds, and the bugs they turned up.
+`:set quit=no` (and delete, include, postpone and the other
+quadoptions set to no) put the option back to its default instead of
+no; `unset` on a quadoption is no now, as in mutt. A misspelt
+quadoption or `auth` value is refused when the config loads, as a bad
+boolean always was. The message line answers again when the session
+asks what was last said, so a failing hook's error names the hook,
+fetch-mail no longer writes "checked for new mail" over the arrival
+it found, the $undo_send countdown no longer hides an error, and
+delivery errors on the way out are reported. The terminal's editor,
+shell and Ctrl+Z hand the screen over without stacking a panic hook
+each time. Inside: rmut needs Rust 1.95; the session, both front
+ends and the window's painting are split into modules; and what both
+front ends copied (pager actions, scrolling, the compose menu,
+`:bind`) is shared in rmut-front, with unit tests.
 
 ## 2.23.1 (released 2026-12-01)
 
