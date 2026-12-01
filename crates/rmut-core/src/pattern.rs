@@ -690,8 +690,9 @@ fn bytes(spec: &str) -> Result<u64, String> {
     digits
         .trim()
         .parse::<u64>()
-        .map(|n| n * scale)
-        .map_err(|_| err())
+        .ok()
+        .and_then(|n| n.checked_mul(scale))
+        .ok_or_else(err)
 }
 
 // ---- matching ----
@@ -1072,6 +1073,10 @@ mod tests {
         ));
         assert!(parse("~m nonsense").is_err());
         assert!(parse("~z 10X").is_err());
+        // Past u64 once scaled: refused, not wrapped (or a panic in a
+        // debug build).
+        assert!(parse("~z 20000000000G").is_err());
+        assert!(parse("~z <20000000000G").is_err());
     }
 
     #[test]

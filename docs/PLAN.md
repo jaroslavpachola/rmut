@@ -2824,7 +2824,7 @@ Goal: the bugs the guide found, each with a test that fails first.
       server line; a multibyte char across byte 3 panics the sending
       thread. Use `line.get(..3)`; test on the fake server with a
       reply such as "2€0"
-- [ ] `~z` sizes: `n * scale` overflows (panics in debug, wraps in
+- [x] `~z` sizes: `n * scale` overflows (panics in debug, wraps in
       release) on `~z 20000000000G`. Use `checked_mul`, with the
       usual "~z wants a size like 100K" error
 - [ ] Window pager in a part view: refuse Delete, Undelete, Flag,
