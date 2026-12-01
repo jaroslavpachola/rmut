@@ -135,9 +135,6 @@ impl Write for Stream {
 /// reconnect and retry the command once.
 pub(crate) fn is_connection_error(err: &anyhow::Error) -> bool {
     err.downcast_ref::<std::io::Error>().is_some()
-        || err
-            .chain()
-            .any(|c| c.to_string().contains("server closed the connection"))
 }
 
 /// True when the error is the socket's read timeout firing (the IDLE
@@ -319,7 +316,13 @@ impl Conn {
             }
         };
         if self.end == 0 {
-            bail!("server closed the connection");
+            // An io error by type, so `is_connection_error` knows it
+            // without reading the words.
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "server closed the connection",
+            )
+            .into());
         }
         Ok(())
     }
@@ -379,6 +382,27 @@ impl Conn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server that hangs up is a connection error by its type, not
+    /// by the wording of its message, which stays the same for the
+    /// person reading it.
+    #[test]
+    fn a_hang_up_is_a_connection_error_by_type() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || drop(listener.accept().unwrap()));
+        let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        server.join().unwrap();
+        let mut conn = Conn::new(Stream::Plain(tcp), "test");
+        let err = conn.read_byte().unwrap_err();
+        assert_eq!(
+            err.downcast_ref::<std::io::Error>().map(|e| e.kind()),
+            Some(std::io::ErrorKind::UnexpectedEof)
+        );
+        assert!(is_connection_error(&err));
+        assert!(!is_timeout(&err));
+        assert_eq!(err.to_string(), "server closed the connection");
+    }
 
     #[test]
     fn timeouts_are_never_off_and_never_too_short() {

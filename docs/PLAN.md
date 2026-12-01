@@ -2859,7 +2859,7 @@ Goal: the bugs the guide found, each with a test that fails first.
       on the way: the terminal's sink rang on errors as well, from a
       copy of $beep taken at startup, so an error rang twice and
       `:set beep=no` never silenced it
-- [ ] `is_connection_error` matches the text "server closed the
+- [x] `is_connection_error` matches the text "server closed the
       connection". Return `io::Error` with kind `UnexpectedEof` from
       `fill()` so the existing `downcast_ref` catches it
 - [ ] Tests: chooser.rs sets `DBUS_SESSION_BUS_ADDRESS` with
