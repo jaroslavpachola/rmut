@@ -1,0 +1,116 @@
+# rmut
+
+A mutt replacement in Rust: mutt's index/pager workflow and default
+keys, a terminal front end (`rmut`) and a window (`rmut-egui`) over one
+session library. Five crates, published together on crates.io:
+`rmut-core` (mail as data) <- `rmut-session` (an open mailbox, no
+screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
+`rmut` and `rmut-egui`.
+
+## Where things are
+
+- `docs/CODE-GUIDE.md` - how the code is built and where it falls
+  short: the crates, ownership, types, errors, text, concurrency, the
+  two front ends, testing, the code smells. Read it before a change of
+  any size. It was first drafted as a Claude Doc against 2.23.0; this
+  copy is the one kept up to date. Its line numbers predate the 2.24.0
+  file splits: search for the quoted code.
+- `docs/PLAN.md` - the roadmap and the release notes in one file.
+  Rounds are `## Rnnn: title (done, x.y.z)` with `[x]`/`[ ]` items;
+  release notes are `## x.y.z (released YYYY-MM-DD)` entries further
+  down; "Still open inside rounds marked done" keeps what a done
+  heading hides. Bugs and paper cuts from daily use outrank every
+  round; "Beyond mutt" is frozen, picked up only on explicit request.
+- **Current plan: "Code health" (R108 to R115)**, from what the code
+  guide found. R108 done (2.23.1); R109, R110, R111 done (2.24.0);
+  R112 mostly done (2.24.0; open: the `AskKind` split into line and
+  key questions, and enums for the worst `bool` parameters); R113 (one
+  table per fact), R114 (threads that stop, hot paths) and R115 (errors
+  as values) proposed. Its "Decisions, made going in" hold for every
+  change in it: behaviour stays put (a refactor that changes a test's
+  expectation is wrong), no new dependencies, mechanical before
+  semantic.
+- `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or
+  setting is documented there.
+- `tests/e2e/run.py` - the end-to-end suite: the real terminal binary in
+  a pty, fake IMAP and SMTP servers in process.
+
+## Commands
+
+```sh
+just run [ARGS]            # the terminal front end from the checkout
+just gui [ARGS]            # the window
+just test                  # cargo test --workspace
+just lint                  # clippy -D warnings, rustfmt --check, rustdoc -D warnings
+just e2e                   # builds, then the whole e2e suite
+just e2e -j 1 urls signals # one at a time, only scenarios with these words in the name
+just check                 # test, lint, e2e: what CI runs on every push
+just publish               # the five crates to crates.io, core first
+```
+
+`run.py -j N` runs the scenarios N at once, each in a process of its
+own (the CPU count by default). Under that load a check made after a
+fixed wait fails now and then: wait for the screen with
+`r.expect("...")` (it forces a repaint when text is missing) or for
+a condition with `wait_for(...)`, rather than a fixed sleep. CI's clippy may be newer than the local
+one and flag what the local one did not.
+
+## How a change is made
+
+- **A test that fails first.** A bug fix starts with a test that fails
+  on the old code: a unit test where the logic lives (core, session,
+  rmut-front), a kittest for the window, an e2e scenario when the bug
+  shows on the terminal's screen. Run it against the unfixed code once.
+- **`just check` passes after every commit.**
+- **Test data is generic**: `jane@example.com`, `sam@example.com` and
+  the like, never a real address, name or message. The repo is public;
+  grep the diff before committing.
+- **Session tests that deliver mail and then poll** call `touch_dirs`
+  first (new-mail detection compares directory mtimes, and a file
+  written in the fixture's clock tick is invisible to it).
+- **mutt is the reference**, and "as mutt does" is checked in mutt's
+  source (quote the function), not remembered.
+- **The plan follows the code**: the item's `[ ]` becomes `[x]` with a
+  line on what was done and what was found on the way, in the commit
+  that does it or a `- PLAN.md: ...` commit right after; a finished
+  round's heading reads `(done, unreleased)` until a release names it.
+  Something found and not fixed goes into the plan as an item.
+- **No version bump per commit.** A release is one commit,
+  `released X.Y.Z: <what users get>`, that bumps `version` and the
+  three path dependencies' versions in the root `Cargo.toml` (plus
+  `Cargo.lock`), the `.TH` lines of both man pages, the rounds'
+  `(done, unreleased)` to `(done, X.Y.Z)`, and adds the
+  `## X.Y.Z (released YYYY-MM-DD)` notes to `docs/PLAN.md`, written for
+  users. Patch for fixes only, minor for new behaviour. Then tag
+  `vX.Y.Z`, push master and the tag (the release workflow builds the
+  tarball), and `just publish` from a clean checkout of the tag:
+  2.0.1 once went out from a checkout 14 commits behind.
+- **Commit messages**: one long line, `- <what changed>`, lowercase, in
+  plain words: what was wrong, why, what changed, what the tests hold,
+  and the plan round at the end, e.g. `(R112)`. Prefixes: `- bugfix:`
+  for a bug, `- testing:` for the test suites (`- testing: bugfix:`
+  for a flaky test), `- nitpick:` for trivial cleanups, `- PLAN.md:`
+  or `- plan:` for plan-only changes, `- docs:` for docs. No
+  Co-Authored-By or other attribution trailer: the message ends with
+  the message.
+
+## Code
+
+- Edition 2024, `rust-version` 1.95; lint policy lives in
+  `[workspace.lints]` in the root `Cargo.toml`, and every `unsafe`
+  block carries a `// SAFETY:` comment.
+- Dependencies stay light (regex-lite, rustls with ring, no async
+  runtime): background work is `std::thread` plus `mpsc`, polled from
+  the UI loop.
+- `rmut-core` and `rmut-session` own no screen: the session reports
+  through `Outcome`, `FrontOp` and the notice sink, and never writes to
+  the terminal. What both front ends do to the session lives once in
+  `rmut-front`; each front end keeps only drawing and I/O.
+- Errors: `anyhow` with `.context(..)` that keeps the cause in the
+  chain; never decide anything from an error's words (downcast to
+  `io::Error` and match its kind). Error text is lowercase, no final
+  period.
+- Input from outside (servers, messages, files) is hostile: no fixed
+  byte slices of network strings, bounded allocations, checked
+  arithmetic on sizes.
+- `match b { true => .., false => .. }` is house style; leave it.
