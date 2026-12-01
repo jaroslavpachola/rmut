@@ -3023,10 +3023,20 @@ tested there; each front end keeps drawing and I/O. The pattern is
 
 Goal: states the code forbids become states the compiler forbids.
 
-- [ ] `enum Quad { Yes, No, AskYes, AskNo }` in rmut-core's config,
+- [x] `enum Quad { Yes, No, AskYes, AskNo }` in rmut-core's config,
       `serde(rename_all = "kebab-case")` plus `FromStr` for `:set`.
       Replaces 8+ string sites in the session that disagree today
-      on an unknown value (`!= "ask-no"` vs `== "ask-yes"`)
+      on an unknown value (`!= "ask-no"` vs `== "ask-yes"`). Done for
+      the ten quadoptions (quit, postpone, recall, print, include,
+      abort_nosubject, delete, abort_noattach, fcc_attach,
+      forward_edit): read through `FromStr` (any case, and "ask" as
+      ask-yes), a `Slot::Quad` for `:set`/`:unset`/`:reset`/`?`, and
+      every reader a full match. A bad value is refused at `:set`,
+      and in the config file the file is, as for a bad boolean.
+      Found on the way: `set X=no` parses as `unset X`, which put a
+      quadoption back to its default (usually ask) instead of no, so
+      `:set quit=no` or a folder-hook's `set delete=no` did nothing.
+      `unset` on a quadoption is now no, as mutt's parse_set has it
 - [ ] `Account.auth` the same way (`auth_kind()` parses it at
       runtime now)
 - [ ] `Sig::Good { uid, caveat: Option<KeyState> }` instead of

@@ -41,10 +41,10 @@ impl Session {
         let attach_confirmed = mem::take(&mut self.attach_confirmed);
         if !attach_confirmed && self.attachment_forgotten(&raw, &compose_state) {
             self.draft = Some(compose_state);
-            match self.config.mail.abort_noattach.as_deref() {
+            match self.config.mail.abort_noattach {
                 // neomutt's "yes" aborts outright: attach the file,
                 // or take the word out of the body.
-                Some("yes") => {
+                Some(Quad::Yes) => {
                     self.error("no attachment: not sent (abort_noattach); a attaches one");
                     self.requests.push(Request::ShowDraft);
                     return None;
@@ -79,9 +79,9 @@ impl Session {
         // attachment for the answer to matter to.
         let keep_attachments = match self.fcc_attach_answer.take() {
             Some(answer) => answer,
-            None => match self.config.mail.fcc_attach.as_deref().unwrap_or("yes") {
-                "no" => false,
-                ask @ ("ask-yes" | "ask-no")
+            None => match self.config.mail.fcc_attach.unwrap_or(Quad::Yes) {
+                Quad::No => false,
+                ask @ (Quad::AskYes | Quad::AskNo)
                     if compose_state.attach.is_some()
                         || !compose::extract_attachments(&raw).1.is_empty() =>
                 {
@@ -89,7 +89,7 @@ impl Session {
                     return Some(Ask::Key {
                         label: "Save attachments in Fcc? (y/n): ".into(),
                         what: AskKind::FccAttach {
-                            default_yes: ask == "ask-yes",
+                            default_yes: ask == Quad::AskYes,
                         },
                     });
                 }

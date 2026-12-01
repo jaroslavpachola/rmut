@@ -313,6 +313,7 @@ fn one_set((name, value): (String, String)) -> Command {
 /// A settable option as a mutable handle into the live config.
 enum Slot<'a> {
     Text(&'a mut Option<String>),
+    Quad(&'a mut Option<crate::config::Quad>),
     Flag(&'a mut bool),
     FlagOpt(&'a mut Option<bool>),
     Num16(&'a mut u16),
@@ -378,9 +379,9 @@ fn slot<'a>(cfg: &'a mut Config, name: &str) -> Option<Slot<'a>> {
         "confirmappend" => Flag(&mut cfg.mail.confirmappend),
         "save_name" => Flag(&mut cfg.mail.save_name),
         "force_name" => Flag(&mut cfg.mail.force_name),
-        "quit" => Text(&mut cfg.mail.quit),
-        "postpone" => Text(&mut cfg.mail.postpone),
-        "recall" => Text(&mut cfg.mail.recall),
+        "quit" => Quad(&mut cfg.mail.quit),
+        "postpone" => Quad(&mut cfg.mail.postpone),
+        "recall" => Quad(&mut cfg.mail.recall),
         "askbcc" => Flag(&mut cfg.mail.ask_bcc),
         "attribution" => Text(&mut cfg.mail.attribution),
         "indent_string" => Text(&mut cfg.mail.indent_string),
@@ -388,11 +389,11 @@ fn slot<'a>(cfg: &'a mut Config, name: &str) -> Option<Slot<'a>> {
         "reply_regexp" => Text(&mut cfg.mail.reply_regexp),
         "simple_search" => Text(&mut cfg.mail.simple_search),
         "wrap_search" => FlagOpt(&mut cfg.mail.wrap_search),
-        "include" => Text(&mut cfg.mail.include),
+        "include" => Quad(&mut cfg.mail.include),
         "forward_quote" => Flag(&mut cfg.mail.forward_quote),
         "signature" => Text(&mut cfg.mail.signature),
         "sig_dashes" => FlagOpt(&mut cfg.mail.sig_dashes),
-        "abort_nosubject" => Text(&mut cfg.mail.abort_nosubject),
+        "abort_nosubject" => Quad(&mut cfg.mail.abort_nosubject),
         "abort_unmodified" => FlagOpt(&mut cfg.mail.abort_unmodified),
         "autoedit" => Flag(&mut cfg.mail.autoedit),
         "beep" => Flag(&mut cfg.ui.beep),
@@ -415,7 +416,7 @@ fn slot<'a>(cfg: &'a mut Config, name: &str) -> Option<Slot<'a>> {
         "shell" => Text(&mut cfg.mail.shell),
         "ispell" => Text(&mut cfg.mail.ispell),
         "tmpdir" => Text(&mut cfg.mail.tmpdir),
-        "print" => Text(&mut cfg.mail.print_confirm),
+        "print" => Quad(&mut cfg.mail.print_confirm),
         "reverse_realname" => FlagOpt(&mut cfg.identity.reverse_realname),
         "tilde" => Flag(&mut cfg.pager.tilde),
         "pager_stop" => Flag(&mut cfg.pager.pager_stop),
@@ -444,8 +445,8 @@ fn slot<'a>(cfg: &'a mut Config, name: &str) -> Option<Slot<'a>> {
         "undo_send" => NumU64(&mut cfg.mail.undo_send),
         "connect_timeout" => NumU64(&mut cfg.net.connect_timeout),
         "net_timeout" => NumU64(&mut cfg.net.timeout),
-        "delete" => Text(&mut cfg.mail.delete),
-        "abort_noattach" => Text(&mut cfg.mail.abort_noattach),
+        "delete" => Quad(&mut cfg.mail.delete),
+        "abort_noattach" => Quad(&mut cfg.mail.abort_noattach),
         "abort_noattach_regex" => Text(&mut cfg.mail.attach_keyword),
         "wrap" => NumI64Opt(&mut cfg.pager.wrap),
         // mutt's older name for use_envelope_from is envelope_from.
@@ -454,9 +455,9 @@ fn slot<'a>(cfg: &'a mut Config, name: &str) -> Option<Slot<'a>> {
         "dsn_notify" => Text(&mut cfg.mail.dsn_notify),
         "dsn_return" => Text(&mut cfg.mail.dsn_return),
         "reply_self" => Flag(&mut cfg.mail.reply_self),
-        "fcc_attach" => Text(&mut cfg.mail.fcc_attach),
+        "fcc_attach" => Quad(&mut cfg.mail.fcc_attach),
         "fcc_clear" => Flag(&mut cfg.mail.fcc_clear),
-        "forward_edit" => Text(&mut cfg.mail.forward_edit),
+        "forward_edit" => Quad(&mut cfg.mail.forward_edit),
         "mime_forward_rest" => FlagOpt(&mut cfg.mail.mime_forward_rest),
         "hyperlinks" => FlagOpt(&mut cfg.ui.hyperlinks),
         "markdown" => Flag(&mut cfg.mail.markdown),
@@ -642,6 +643,7 @@ fn set(cfg: &mut Config, name: &str, value: &str) -> Result<(), String> {
     };
     match slot(cfg, name).ok_or_else(|| unknown(name))? {
         Slot::Text(field) => *field = Some(value.to_string()),
+        Slot::Quad(field) => *field = Some(value.parse().map_err(|err| format!("{name} {err}"))?),
         Slot::Flag(field) => *field = is_yes(value),
         Slot::FlagOpt(field) => *field = Some(is_yes(value)),
         Slot::Num16(field) => *field = u16::try_from(num(value)?.max(0)).unwrap_or(u16::MAX),
@@ -653,27 +655,20 @@ fn set(cfg: &mut Config, name: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// `unset`: booleans go false, everything else goes back to rmut's
-/// built-in default (an unset field), which is what a muttrc-less
-/// session would have used.
+/// `unset`: booleans go false, quadoptions to no (as in mutt), and
+/// everything else back to rmut's built-in default (an unset field),
+/// which is what a muttrc-less session would have used.
 fn unset(cfg: &mut Config, name: &str) -> Result<(), String> {
     if name == "from" {
         cfg.identity.email = None;
         return Ok(());
     }
-    // A quadoption whose default is yes: unset means no, as in mutt,
-    // not back to the default.
-    let quad = match name {
-        "fcc_attach" => Some(&mut cfg.mail.fcc_attach),
-        "forward_edit" => Some(&mut cfg.mail.forward_edit),
-        _ => None,
-    };
-    if let Some(field) = quad {
-        *field = Some("no".into());
-        return Ok(());
-    }
     match slot(cfg, name).ok_or_else(|| unknown(name))? {
         Slot::Text(field) => *field = None,
+        // A quadoption unset is no, as in mutt (init.c, parse_set:
+        // `unset` sets MUTT_NO), not its default. `set x=no` arrives
+        // here as well.
+        Slot::Quad(field) => *field = Some(crate::config::Quad::No),
         Slot::Flag(field) => *field = false,
         Slot::FlagOpt(field) => *field = Some(false),
         Slot::Num16(field) => *field = 0,
@@ -699,6 +694,7 @@ fn reset(cfg: &mut Config, name: &str) -> Result<(), String> {
     // a time, so neither borrow outlives its use.
     enum Val {
         Text(Option<String>),
+        Quad(Option<crate::config::Quad>),
         Flag(bool),
         FlagOpt(Option<bool>),
         N16(u16),
@@ -709,6 +705,7 @@ fn reset(cfg: &mut Config, name: &str) -> Result<(), String> {
     }
     let value = match slot(&mut fresh, name).ok_or_else(|| unknown(name))? {
         Slot::Text(f) => Val::Text(f.clone()),
+        Slot::Quad(f) => Val::Quad(*f),
         Slot::Flag(f) => Val::Flag(*f),
         Slot::FlagOpt(f) => Val::FlagOpt(*f),
         Slot::Num16(f) => Val::N16(*f),
@@ -719,6 +716,7 @@ fn reset(cfg: &mut Config, name: &str) -> Result<(), String> {
     };
     match (slot(cfg, name).ok_or_else(|| unknown(name))?, value) {
         (Slot::Text(f), Val::Text(v)) => *f = v,
+        (Slot::Quad(f), Val::Quad(v)) => *f = v,
         (Slot::Flag(f), Val::Flag(v)) => *f = v,
         (Slot::FlagOpt(f), Val::FlagOpt(v)) => *f = v,
         (Slot::Num16(f), Val::N16(v)) => *f = v,
@@ -818,6 +816,10 @@ fn query(cfg: &mut Config, name: &str) -> Result<String, String> {
     }
     let text = match slot(cfg, name).ok_or_else(|| unknown(name))? {
         Slot::Text(field) => format!("{name}=\"{}\"", field.clone().unwrap_or_default()),
+        Slot::Quad(field) => format!(
+            "{name}=\"{}\"",
+            field.map(|q| q.as_str()).unwrap_or_default()
+        ),
         Slot::Flag(field) => flag_text(name, *field),
         Slot::FlagOpt(field) => flag_text(name, field.unwrap_or(false)),
         Slot::Num16(field) => format!("{name}={field}"),
@@ -979,6 +981,37 @@ mod tests {
         assert!(parse("alternates").is_err());
     }
 
+    /// A quadoption takes mutt's four spellings (and neomutt's "ask"),
+    /// in any case; anything else is refused where it is typed, and
+    /// in the config file the whole file is, as for a bad boolean.
+    #[test]
+    fn quadoptions_take_their_four_values_and_refuse_the_rest() {
+        use crate::config::Quad;
+        let mut cfg = Config::default();
+        let run = |cfg: &mut Config, line: &str| -> Result<(), String> {
+            for cmd in parse(line)? {
+                apply(cfg, &cmd)?;
+            }
+            Ok(())
+        };
+        run(&mut cfg, "set quit=no postpone=ASK-NO delete=ask").unwrap();
+        assert_eq!(cfg.mail.quit, Some(Quad::No));
+        assert_eq!(cfg.mail.postpone, Some(Quad::AskNo));
+        assert_eq!(cfg.mail.delete, Some(Quad::AskYes), "neomutt's ask");
+        let err = run(&mut cfg, "set quit=maybe").unwrap_err();
+        assert_eq!(err, "quit wants yes, no, ask-yes or ask-no, got \"maybe\"");
+        assert_eq!(cfg.mail.quit, Some(Quad::No), "unchanged");
+        assert_eq!(query(&mut cfg, "postpone").unwrap(), "postpone=\"ask-no\"");
+        run(&mut cfg, "unset postpone").unwrap();
+        assert_eq!(cfg.mail.postpone, Some(Quad::No), "unset is no, as in mutt");
+        run(&mut cfg, "reset postpone").unwrap();
+        assert_eq!(cfg.mail.postpone, None, "reset is the default");
+        let parsed: Result<Config, _> = toml::from_str("[mail]\nquit = \" Ask-Yes \"\n");
+        assert_eq!(parsed.unwrap().mail.quit, Some(Quad::AskYes));
+        let refused = toml::from_str::<Config>("[mail]\nprint_confirm = \"sometimes\"\n");
+        assert!(refused.unwrap_err().to_string().contains("ask-no"));
+    }
+
     #[test]
     fn envelope_options_at_the_prompt() {
         let mut cfg = Config::default();
@@ -997,8 +1030,11 @@ mod tests {
         }
         let mail = &cfg.mail;
         assert!(mail.use_envelope_from && mail.reply_self && mail.fcc_clear);
-        assert_eq!(mail.fcc_attach.as_deref(), Some("no"));
-        assert_eq!(mail.forward_edit.as_deref(), Some("no"));
+        assert_eq!(mail.fcc_attach.map(crate::config::Quad::as_str), Some("no"));
+        assert_eq!(
+            mail.forward_edit.map(crate::config::Quad::as_str),
+            Some("no")
+        );
         assert_eq!(mail.mime_forward_rest, Some(false));
         let envelope = mail.envelope("jane@example.com");
         assert_eq!(envelope.sender.as_deref(), Some("bounces@example.com"));

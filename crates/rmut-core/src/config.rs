@@ -200,6 +200,65 @@ pub struct IdentityRule {
     pub email: Option<String>,
 }
 
+/// A mutt quadoption: do it, don't, or ask first with Enter taking
+/// yes or no. Read from "yes", "no", "ask-yes" and "ask-no", in any
+/// case and with spaces around, and from "ask", neomutt's spelling
+/// of the asking kind, as "ask-yes". Anything else is refused: in the
+/// config file when it loads, at `:set` when it is typed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub enum Quad {
+    Yes,
+    No,
+    AskYes,
+    AskNo,
+}
+
+impl Quad {
+    /// Whether it asks rather than deciding.
+    pub fn asks(self) -> bool {
+        matches!(self, Quad::AskYes | Quad::AskNo)
+    }
+
+    /// mutt's own spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Quad::Yes => "yes",
+            Quad::No => "no",
+            Quad::AskYes => "ask-yes",
+            Quad::AskNo => "ask-no",
+        }
+    }
+}
+
+impl std::str::FromStr for Quad {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Quad, String> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "yes" => Ok(Quad::Yes),
+            "no" => Ok(Quad::No),
+            "ask-yes" | "ask" => Ok(Quad::AskYes),
+            "ask-no" => Ok(Quad::AskNo),
+            _ => Err(format!("wants yes, no, ask-yes or ask-no, got {text:?}")),
+        }
+    }
+}
+
+impl TryFrom<String> for Quad {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Quad, String> {
+        text.parse()
+    }
+}
+
+impl std::fmt::Display for Quad {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Mail {
@@ -274,16 +333,16 @@ pub struct Mail {
     pub fast_reply: bool,
     /// mutt's $quit: "ask-yes" (rmut's default; mutt's is "yes") and
     /// "ask-no" ask first, "yes" leaves at once, "no" refuses.
-    pub quit: Option<String>,
+    pub quit: Option<Quad>,
     /// mutt's $postpone: leaving a draft. "ask-yes" (the default) and
     /// "ask-no" ask whether to postpone (else discard); "yes"
     /// postpones without asking, "no" discards without asking.
-    pub postpone: Option<String>,
+    pub postpone: Option<Quad>,
     /// mutt's $recall: composing when postponed drafts exist. "no"
     /// never offers to recall (always a new message); "yes" recalls
     /// the newest without asking; "ask-yes" / "ask-no" (the default
     /// is to ask) offer the new/recall choice.
-    pub recall: Option<String>,
+    pub recall: Option<Quad>,
     /// mutt's $confirmappend: ask before adding messages to a mailbox
     /// that already exists. Off by default, where mutt asks: rmut has
     /// never asked, and a save is one keystroke either way.
@@ -331,7 +390,7 @@ pub struct Mail {
     /// mutt's $print: what `p` does. "ask-no" (the default) asks with
     /// Enter declining, "ask-yes" asks with Enter printing, "yes"
     /// prints without asking and "no" refuses to print at all.
-    pub print_confirm: Option<String>,
+    pub print_confirm: Option<Quad>,
     /// mutt's $alias_file: where aliases are read from and where
     /// create-alias appends. $RMUT_ALIASES, then
     /// ~/.config/rmut/aliases, when unset.
@@ -364,7 +423,7 @@ pub struct Mail {
     pub reply_regexp: Option<String>,
     /// mutt's $include: quote the original in a reply? "ask-yes" (the
     /// default) and "ask-no" ask, "yes" and "no" decide it.
-    pub include: Option<String>,
+    pub include: Option<Quad>,
     /// mutt's $forward_quote: the forwarded text inside the
     /// "----- Forwarded message" markers is quoted with
     /// $indent_string, the way a reply is.
@@ -389,7 +448,7 @@ pub struct Mail {
     /// "ask-yes" (the default) asks with Enter aborting, "ask-no"
     /// asks with Enter sending it on, "yes" aborts without asking,
     /// "no" never asks.
-    pub abort_nosubject: Option<String>,
+    pub abort_nosubject: Option<Quad>,
     /// mutt's $abort_unmodified: the first editor pass came back with
     /// the body untouched, so the draft is dropped. True unless set
     /// otherwise, as in mutt; only the first edit is checked.
@@ -440,12 +499,12 @@ pub struct Mail {
     /// messages marked for deletion. "ask" (the default) asks, with
     /// Enter taking the yes; "yes" purges them without asking; "no"
     /// never purges, so the marks stay for a later change of mind.
-    pub delete: Option<String>,
+    pub delete: Option<Quad>,
     /// neomutt's $abort_noattach: what to do when the body mentions
     /// an attachment and none is attached. "no" (the default) never
     /// checks, "ask" asks before sending, "yes" refuses the send.
     /// neomutt's ask-yes / ask-no both import as "ask".
-    pub abort_noattach: Option<String>,
+    pub abort_noattach: Option<Quad>,
     /// neomutt's $abort_noattach_regex: what counts as mentioning one.
     /// Case-insensitive; the default is
     /// `\b(attach|attached|attaching|attachment|attachments)\b`.
@@ -476,13 +535,13 @@ pub struct Mail {
     /// mutt's $fcc_attach (a quadoption, "yes" by default): whether
     /// the sent copy keeps the attachments. "no" keeps the text
     /// alone; "ask-yes" / "ask-no" ask at send time.
-    pub fcc_attach: Option<String>,
+    pub fcc_attach: Option<Quad>,
     /// mutt's $fcc_clear: the sent copy of a signed or encrypted
     /// message is kept in the clear.
     pub fcc_clear: bool,
     /// mutt's $forward_edit (a quadoption, "yes" by default): whether
     /// a forward opens the editor before the compose menu.
-    pub forward_edit: Option<String>,
+    pub forward_edit: Option<Quad>,
     /// mutt's $mime_forward_rest (on by default): forwarding a part
     /// that does not read as text from the attachment menu attaches
     /// it; off, such a part is not forwarded.

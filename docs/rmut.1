@@ -901,6 +901,7 @@ written back to the configuration file.
   :bind index \\Cd delete-message
   :macro pager S "s=archive<enter>"
   :reset pager_context     # back to the default; unset goes to nothing
+  :unset quit              # a quadoption unset is no, as in mutt
   :color index brightyellow default ~F
   :uncolor index ~F        # or uncolor index *, uncolor status, ...
   :mono index bold ~N      # an attribute for a colour pair; unmono undoes

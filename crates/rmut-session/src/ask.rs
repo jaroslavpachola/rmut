@@ -13,6 +13,7 @@
 //! end can do, because it owns the terminal, or the window, or in the
 //! case of a library caller nothing at all.
 
+use rmut_core::config::Quad;
 use std::path::PathBuf;
 
 use crate::{CopyForm, Msg, Security, Session, SortKey, mailbox_exists};
@@ -501,22 +502,17 @@ impl Session {
     /// default; the other three answer it for you.
     pub fn ask_print(&mut self, tagged: bool) -> Option<Ask> {
         self.visible.get(self.sel)?;
-        let quad = self
-            .config
-            .mail
-            .print_confirm
-            .clone()
-            .unwrap_or_else(|| "ask-no".into());
-        match quad.as_str() {
-            "no" => {
+        let quad = self.config.mail.print_confirm.unwrap_or(Quad::AskNo);
+        match quad {
+            Quad::No => {
                 self.error("printing is off ([mail] print_confirm)");
                 return None;
             }
-            "yes" => {
+            Quad::Yes => {
                 self.print_current(tagged);
                 return None;
             }
-            _ => {}
+            Quad::AskYes | Quad::AskNo => {}
         }
         let n = self.op_targets(tagged).len();
         Some(Ask::Key {
@@ -526,7 +522,7 @@ impl Session {
             },
             what: AskKind::PrintConfirm {
                 tagged,
-                default_yes: quad == "ask-yes",
+                default_yes: quad == Quad::AskYes,
             },
         })
     }
@@ -586,13 +582,13 @@ impl Session {
     /// stray q costs a whole session, and the window has a close
     /// button besides.
     pub fn leave(&mut self) -> Option<Ask> {
-        match self.quit_setting().as_str() {
-            "no" => {
+        match self.quit_setting() {
+            Quad::No => {
                 self.error("quitting is off ($quit = no)");
                 None
             }
-            "yes" => self.leave_now(),
-            quit => Some(self.quit_question(quit != "ask-no")),
+            Quad::Yes => self.leave_now(),
+            quit @ (Quad::AskYes | Quad::AskNo) => Some(self.quit_question(quit == Quad::AskYes)),
         }
     }
 
@@ -600,20 +596,18 @@ impl Session {
     /// question q asks, except that $quit = no cannot hold a window
     /// open against its own close button, so that asks too.
     pub fn leave_window(&mut self) -> Option<Ask> {
-        match self.quit_setting().as_str() {
-            "yes" => self.leave_now(),
-            quit => Some(self.quit_question(quit != "ask-no")),
+        // $quit = no asks too, with Enter leaving: a refusal here
+        // would hold the window open against its own close button.
+        match self.quit_setting() {
+            Quad::Yes => self.leave_now(),
+            quit @ (Quad::No | Quad::AskYes | Quad::AskNo) => {
+                Some(self.quit_question(quit != Quad::AskNo))
+            }
         }
     }
 
-    fn quit_setting(&self) -> String {
-        self.config
-            .mail
-            .quit
-            .as_deref()
-            .unwrap_or("ask-yes")
-            .trim()
-            .to_lowercase()
+    fn quit_setting(&self) -> Quad {
+        self.config.mail.quit.unwrap_or(Quad::AskYes)
     }
 
     /// "Quit rmut?", the default in brackets as mutt shows it, since
@@ -651,16 +645,15 @@ impl Session {
     /// or no; then there is nothing to ask and the work is already
     /// done, so this returns None.
     pub fn ask_purge(&mut self, quit: bool) -> Option<Ask> {
-        match self.config.mail.delete.as_deref() {
-            Some("yes") | Some("no") => {
-                let purge = self.config.mail.delete.as_deref() == Some("yes");
-                self.sync(purge);
+        match self.config.mail.delete {
+            Some(decided @ (Quad::Yes | Quad::No)) => {
+                self.sync(decided == Quad::Yes);
                 if quit {
                     self.requests.push(Request::Quit);
                 }
                 None
             }
-            _ => Some(Ask::Key {
+            None | Some(Quad::AskYes | Quad::AskNo) => Some(Ask::Key {
                 label: format!("Purge {} deleted message(s)? (y/n): ", self.deleted_count()),
                 what: AskKind::Purge { quit },
             }),
@@ -795,30 +788,21 @@ impl Session {
         self.draft()?;
         // mutt's $postpone: yes/no decide without asking, ask-yes /
         // ask-no ask with the matching default.
-        match self
-            .config
-            .mail
-            .postpone
-            .as_deref()
-            .unwrap_or("ask-yes")
-            .trim()
-            .to_lowercase()
-            .as_str()
-        {
-            "yes" => {
+        match self.config.mail.postpone.unwrap_or(Quad::AskYes) {
+            Quad::Yes => {
                 if let Some(draft) = self.take_draft() {
                     self.postpone_draft(draft);
                 }
                 None
             }
-            "no" => {
+            Quad::No => {
                 if let Some(draft) = self.take_draft() {
                     let _ = std::fs::remove_file(&draft.path);
                     self.note("message discarded");
                 }
                 None
             }
-            other => Some(postpone_question(other != "ask-no")),
+            ask @ (Quad::AskYes | Quad::AskNo) => Some(postpone_question(ask == Quad::AskYes)),
         }
     }
 

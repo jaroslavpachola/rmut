@@ -399,7 +399,7 @@ fn the_purge_question_is_asked_once_and_answered_with_a_key() {
 #[test]
 fn delete_yes_purges_without_asking() {
     let mut config = Config::default();
-    config.mail.delete = Some("yes".into());
+    config.mail.delete = Some("yes".parse().unwrap());
     let mut f = Fixture::with_config(&["one", "two"], config);
     let i = f.session.visible[0];
     f.session.msgs[i].env.file.flags.deleted = true;
@@ -736,7 +736,7 @@ fn an_empty_subject_raises_mutts_question_and_aborts_on_it() {
 fn abort_nosubject_can_ask_the_other_way_or_not_at_all() {
     // ask-no: the question still comes, but Enter keeps the draft.
     let mut config = reply_config();
-    config.mail.abort_nosubject = Some("ask-no".into());
+    config.mail.abort_nosubject = Some("ask-no".parse().unwrap());
     let mut f = Fixture::with_config(&["one"], config);
     let ask = f.session.start_compose(crate::ComposeKind::New);
     let ask = f.answer_line(ask, "someone@example.com");
@@ -755,7 +755,7 @@ fn abort_nosubject_can_ask_the_other_way_or_not_at_all() {
 
     // no: nothing is asked at all.
     let mut config = reply_config();
-    config.mail.abort_nosubject = Some("no".into());
+    config.mail.abort_nosubject = Some("no".parse().unwrap());
     let mut f = Fixture::with_config(&["one"], config);
     let ask = f.session.start_compose(crate::ComposeKind::New);
     let ask = f.answer_line(ask, "someone@example.com");
@@ -764,7 +764,7 @@ fn abort_nosubject_can_ask_the_other_way_or_not_at_all() {
 
     // yes: aborted without one.
     let mut config = reply_config();
-    config.mail.abort_nosubject = Some("yes".into());
+    config.mail.abort_nosubject = Some("yes".parse().unwrap());
     let mut f = Fixture::with_config(&["one"], config);
     let ask = f.session.start_compose(crate::ComposeKind::New);
     let ask = f.answer_line(ask, "someone@example.com");
@@ -921,7 +921,7 @@ fn the_print_question_takes_mutts_four_answers() {
     let config_with = |quad: Option<&str>| {
         let mut config = Config::default();
         config.mail.print = Some(command.clone());
-        config.mail.print_confirm = quad.map(str::to_string);
+        config.mail.print_confirm = quad.map(|q| q.parse().unwrap());
         config
     };
 
@@ -1005,7 +1005,7 @@ fn reverse_realname_off_keeps_the_configured_name() {
 #[test]
 fn the_attachment_reminder_reads_the_body_not_the_quotes() {
     let mut config = reply_config();
-    config.mail.abort_noattach = Some("ask".into());
+    config.mail.abort_noattach = Some("ask".parse().unwrap());
     let f = Fixture::with_config(&["one"], config);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("draft");
@@ -1174,7 +1174,7 @@ fn a_quoted_reply_uses_the_configured_attribution_and_indent() {
     let mut config = reply_config();
     config.mail.attribution = Some("%n wrote on %{%Y-%m-%d}:".into());
     config.mail.indent_string = Some("| ".into());
-    config.mail.include = Some("yes".into());
+    config.mail.include = Some("yes".parse().unwrap());
     let mut f = Fixture::with_config(&["Lunch on Friday?"], config);
     f.select("Lunch on Friday?");
     let ask = f.session.start_compose(crate::ComposeKind::Reply);
@@ -1191,7 +1191,7 @@ fn a_quoted_reply_uses_the_configured_attribution_and_indent() {
 #[test]
 fn include_no_leaves_the_original_out_without_asking() {
     let mut config = reply_config();
-    config.mail.include = Some("no".into());
+    config.mail.include = Some("no".parse().unwrap());
     let mut f = Fixture::with_config(&["Lunch on Friday?"], config);
     f.select("Lunch on Friday?");
     let ask = f.session.start_compose(crate::ComposeKind::Reply);
@@ -1205,7 +1205,7 @@ fn include_no_leaves_the_original_out_without_asking() {
 #[test]
 fn ask_no_makes_enter_mean_no() {
     let mut config = reply_config();
-    config.mail.include = Some("ask-no".into());
+    config.mail.include = Some("ask-no".parse().unwrap());
     let mut f = Fixture::with_config(&["Lunch on Friday?"], config);
     f.select("Lunch on Friday?");
     let ask = f.session.start_compose(crate::ComposeKind::Reply);
@@ -1312,7 +1312,7 @@ fn uncollapse_jump_lands_on_the_unread_one() {
 #[test]
 fn quit_no_refuses_and_ask_yes_asks_first() {
     let mut config = Config::default();
-    config.mail.quit = Some("no".into());
+    config.mail.quit = Some("no".parse().unwrap());
     let mut f = Fixture::with_config(&["one"], config);
     assert!(f.session.leave().is_none());
     assert_eq!(f.log.last_text(), "quitting is off ($quit = no)");
@@ -1350,7 +1350,7 @@ fn quit_no_refuses_and_ask_yes_asks_first() {
 
     // yes leaves at once, from q and from the close button alike.
     let mut config = Config::default();
-    config.mail.quit = Some("yes".into());
+    config.mail.quit = Some("yes".parse().unwrap());
     let mut f = Fixture::with_config(&["one"], config);
     assert!(f.session.leave().is_none());
     assert!(matches!(
@@ -1365,7 +1365,7 @@ fn quit_no_refuses_and_ask_yes_asks_first() {
 
     // ask-no shows its default.
     let mut config = Config::default();
-    config.mail.quit = Some("ask-no".into());
+    config.mail.quit = Some("ask-no".parse().unwrap());
     let mut f = Fixture::with_config(&["one"], config);
     let ask = f.session.leave();
     assert_eq!(ask_label(ask.as_ref().unwrap()), "Quit rmut? (yes/[no]): ");
@@ -1374,7 +1374,7 @@ fn quit_no_refuses_and_ask_yes_asks_first() {
 #[test]
 fn uppercase_answers_are_the_lowercase_ones() {
     let mut config = Config::default();
-    config.mail.quit = Some("ask-no".into());
+    config.mail.quit = Some("ask-no".parse().unwrap());
     let mut f = Fixture::with_config(&["one"], config);
     // N stays, as n does, rather than calling the question off.
     let ask = f.session.leave();
@@ -2028,7 +2028,7 @@ fn postpone_quadoption_decides_without_asking() {
     // Stage a draft the way the compose flow does, then leave it.
     let stage = |postpone: &str| -> Fixture {
         let mut config = reply_config();
-        config.mail.postpone = Some(postpone.into());
+        config.mail.postpone = Some(postpone.parse().unwrap());
         let mut f = Fixture::with_config(&["one"], config);
         let ask = f.session.start_compose(crate::ComposeKind::New);
         let ask = f.answer_line(ask, "someone@example.com");
@@ -3088,7 +3088,7 @@ fn forward_edit_can_skip_the_editor_or_ask_first() {
         f.answer_line(ask, "Fwd: Lunch")
     };
     let mut config = reply_config();
-    config.mail.forward_edit = Some("no".into());
+    config.mail.forward_edit = Some("no".parse().unwrap());
     let mut f = Fixture::with_config(&["Lunch on Friday?"], config);
     assert!(forward(&mut f).is_none());
     let requests: Vec<_> = std::iter::from_fn(|| f.session.take_request()).collect();
@@ -3109,7 +3109,7 @@ fn forward_edit_can_skip_the_editor_or_ask_first() {
 
     // ask-no: Enter skips the editor, y takes it.
     let mut config = reply_config();
-    config.mail.forward_edit = Some("ask-no".into());
+    config.mail.forward_edit = Some("ask-no".parse().unwrap());
     let mut f = Fixture::with_config(&["Lunch on Friday?"], config);
     let ask = forward(&mut f);
     assert_eq!(
@@ -3284,7 +3284,7 @@ fn a_message_not_in_ascii_goes_out_declared_and_encoded() {
 #[test]
 fn fcc_attach_no_keeps_the_text_alone() {
     let mut config = reply_config();
-    config.mail.fcc_attach = Some("no".into());
+    config.mail.fcc_attach = Some("no".parse().unwrap());
     let (mut f, out) = sending_fixture(config);
     assert!(f.session.send_draft().is_none());
     let sent = fs::read_to_string(out.path().join("sent")).unwrap();
@@ -3300,7 +3300,7 @@ fn fcc_attach_no_keeps_the_text_alone() {
 #[test]
 fn fcc_attach_ask_asks_and_the_answer_decides() {
     let mut config = reply_config();
-    config.mail.fcc_attach = Some("ask-yes".into());
+    config.mail.fcc_attach = Some("ask-yes".parse().unwrap());
     let (mut f, out) = sending_fixture(config);
     let ask = f.session.send_draft();
     assert_eq!(
@@ -3312,7 +3312,7 @@ fn fcc_attach_ask_asks_and_the_answer_decides() {
 
     // Enter takes the yes that ask-yes leans to.
     let mut config = reply_config();
-    config.mail.fcc_attach = Some("ask-yes".into());
+    config.mail.fcc_attach = Some("ask-yes".parse().unwrap());
     let (mut f, out) = sending_fixture(config);
     let ask = f.session.send_draft();
     assert!(f.answer_enter(ask).is_none());

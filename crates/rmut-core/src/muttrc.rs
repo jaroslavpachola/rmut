@@ -2809,14 +2809,20 @@ mod tests {
             "set abort_noattach_regex = \"\\\\<(attach|pripojen)\"\n",
         ));
         // ask-yes and ask-no are the same question to rmut.
-        assert_eq!(cfg.mail.abort_noattach.as_deref(), Some("ask"));
+        assert_eq!(
+            cfg.mail.abort_noattach.map(crate::config::Quad::as_str),
+            Some("ask-yes")
+        );
         assert_eq!(
             cfg.mail.attach_keyword.as_deref(),
             Some("\\b(attach|pripojen)")
         );
         assert!(toml.contains("abort_noattach"), "{toml}");
         let (cfg, _) = to_config("set abort_noattach = yes\n");
-        assert_eq!(cfg.mail.abort_noattach.as_deref(), Some("yes"));
+        assert_eq!(
+            cfg.mail.abort_noattach.map(crate::config::Quad::as_str),
+            Some("yes")
+        );
     }
 
     #[test]
@@ -3207,7 +3213,10 @@ mod tests {
         assert_eq!(cfg.mail.signature.as_deref(), Some("~/.signature"));
         assert_eq!(cfg.mail.sig_dashes, Some(false));
         assert!(cfg.mail.forward_quote);
-        assert_eq!(cfg.mail.abort_nosubject.as_deref(), Some("no"));
+        assert_eq!(
+            cfg.mail.abort_nosubject.map(crate::config::Quad::as_str),
+            Some("no")
+        );
         assert_eq!(cfg.mail.abort_unmodified, Some(false));
         assert!(toml.contains("signature = \"~/.signature\""), "{toml}");
     }
@@ -3249,7 +3258,10 @@ mod tests {
         assert_eq!(cfg.mail.mark_old, Some(false));
         assert!(cfg.ui.beep_new);
         assert_eq!(cfg.ui.wait_key, Some(false));
-        assert_eq!(cfg.mail.print_confirm.as_deref(), Some("ask-yes"));
+        assert_eq!(
+            cfg.mail.print_confirm.map(crate::config::Quad::as_str),
+            Some("ask-yes")
+        );
         assert_eq!(cfg.identity.reverse_realname, Some(false));
         assert!(toml.contains("beep_new = true"), "{toml}");
 
@@ -3334,7 +3346,10 @@ mod tests {
         );
         assert_eq!(cfg.mail.indent_string.as_deref(), Some("| "));
         assert_eq!(cfg.mail.forward_format.as_deref(), Some("Fwd: %s"));
-        assert_eq!(cfg.mail.include.as_deref(), Some("no"));
+        assert_eq!(
+            cfg.mail.include.map(crate::config::Quad::as_str),
+            Some("no")
+        );
         assert!(cfg.mail.ask_cc && cfg.mail.ask_bcc);
         // A quadoption rmut cannot make sense of is reported, not
         // guessed at.
@@ -3539,8 +3554,15 @@ mod tests {
     #[test]
     fn postpone_and_recall_quadoptions_carry_over() {
         let (cfg, toml) = to_config(concat!("set postpone = no\n", "set recall = yes\n",));
-        assert_eq!(cfg.mail.postpone.as_deref(), Some("no"), "{toml}");
-        assert_eq!(cfg.mail.recall.as_deref(), Some("yes"));
+        assert_eq!(
+            cfg.mail.postpone.map(crate::config::Quad::as_str),
+            Some("no"),
+            "{toml}"
+        );
+        assert_eq!(
+            cfg.mail.recall.map(crate::config::Quad::as_str),
+            Some("yes")
+        );
         // The defaults (postpone ask-yes, recall ask) are satisfied,
         // not carried.
         let (cfg, _) = to_config(concat!("set postpone = ask-yes\n", "set recall = ask-no\n",));
@@ -3586,8 +3608,14 @@ mod tests {
         assert_eq!(mail.dsn_notify.as_deref(), Some("failure,delay"));
         assert_eq!(mail.dsn_return.as_deref(), Some("hdrs"));
         assert!(mail.reply_self && mail.fcc_clear);
-        assert_eq!(mail.fcc_attach.as_deref(), Some("ask-no"));
-        assert_eq!(mail.forward_edit.as_deref(), Some("no"));
+        assert_eq!(
+            mail.fcc_attach.map(crate::config::Quad::as_str),
+            Some("ask-no")
+        );
+        assert_eq!(
+            mail.forward_edit.map(crate::config::Quad::as_str),
+            Some("no")
+        );
         assert_eq!(mail.mime_forward_rest, Some(false));
         let import = import("set forward_edit = maybe\n", Path::new("/nonexistent"));
         assert!(

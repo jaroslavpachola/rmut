@@ -9,6 +9,7 @@
 use std::path::Path;
 
 use anyhow::Result;
+use rmut_core::config::Quad;
 use rmut_core::{alias, compose, message};
 
 use crate::{
@@ -396,24 +397,18 @@ impl Session {
         if input.trim().is_empty() {
             // mutt's quadoption: the ask forms differ only in what
             // Enter takes, and the other two answer it themselves.
-            match self
-                .config
-                .mail
-                .abort_nosubject
-                .as_deref()
-                .unwrap_or("ask-yes")
-            {
-                "no" => return self.subject_ready(String::new()),
-                "yes" => {
+            match self.config.mail.abort_nosubject.unwrap_or(Quad::AskYes) {
+                Quad::No => return self.subject_ready(String::new()),
+                Quad::Yes => {
                     self.cancel_setup();
                     self.error("aborted (no subject)");
                     return None;
                 }
-                quad => {
+                quad @ (Quad::AskYes | Quad::AskNo) => {
                     return Some(Ask::Key {
                         label: "No subject, abort? (y/n): ".into(),
                         what: AskKind::NoSubject {
-                            default_yes: quad != "ask-no",
+                            default_yes: quad == Quad::AskYes,
                         },
                     });
                 }
@@ -437,17 +432,17 @@ impl Session {
         if is_reply {
             // mutt's $include: "yes" and "no" decide it, the two
             // ask forms ask, and Enter takes the one they name.
-            match self.config.mail.include.as_deref().unwrap_or("ask-yes") {
-                "yes" => return self.finish_compose_setup(&subject, true),
-                "no" => return self.finish_compose_setup(&subject, false),
-                include => {
+            match self.config.mail.include.unwrap_or(Quad::AskYes) {
+                Quad::Yes => return self.finish_compose_setup(&subject, true),
+                Quad::No => return self.finish_compose_setup(&subject, false),
+                include @ (Quad::AskYes | Quad::AskNo) => {
                     if let Some(setup) = &mut self.setup {
                         setup.subject = Some(subject);
                     }
                     return Some(Ask::Key {
                         label: "Include message in reply? (y/n): ".into(),
                         what: AskKind::IncludeReply {
-                            default_yes: include != "ask-no",
+                            default_yes: include == Quad::AskYes,
                         },
                     });
                 }
@@ -636,22 +631,22 @@ impl Session {
                 // edit_headers always edits, as in mutt.
                 let forward_edit = match setup.kind {
                     ComposeKind::Forward if !(self.config.mail.autoedit && self.edit_headers()) => {
-                        self.config.mail.forward_edit.as_deref().unwrap_or("yes")
+                        self.config.mail.forward_edit.unwrap_or(Quad::Yes)
                     }
-                    _ => "yes",
+                    _ => Quad::Yes,
                 };
                 match forward_edit {
-                    "no" => self.skip_editor(draft),
-                    ask @ ("ask-yes" | "ask-no") => {
+                    Quad::No => self.skip_editor(draft),
+                    ask @ (Quad::AskYes | Quad::AskNo) => {
                         self.parked_forward = Some(draft);
                         return Some(Ask::Key {
                             label: "Edit forwarded message? (y/n): ".into(),
                             what: AskKind::ForwardEdit {
-                                default_yes: ask == "ask-yes",
+                                default_yes: ask == Quad::AskYes,
                             },
                         });
                     }
-                    _ => self.requests.push(Request::Editor(draft)),
+                    Quad::Yes => self.requests.push(Request::Editor(draft)),
                 }
             }
             Err(err) => self.error(format!("cannot write draft: {err:#}")),

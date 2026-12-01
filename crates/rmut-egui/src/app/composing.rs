@@ -14,18 +14,14 @@ impl Gui {
                 .config
                 .mail
                 .recall
-                .as_deref()
-                .unwrap_or("ask-yes")
-                .trim()
-                .to_lowercase()
-                .as_str()
+                .unwrap_or(rmut_core::config::Quad::AskYes)
             {
-                "no" => {}
-                "yes" => {
+                rmut_core::config::Quad::No => {}
+                rmut_core::config::Quad::Yes => {
                     self.recall_postponed();
                     return;
                 }
-                _ => {
+                rmut_core::config::Quad::AskYes | rmut_core::config::Quad::AskNo => {
                     self.prompt = Some(Prompt::Key {
                         label: "(n)ew message or (r)ecall postponed? ".into(),
                         kind: KeyKind::Recall,

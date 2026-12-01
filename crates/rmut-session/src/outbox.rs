@@ -264,7 +264,7 @@ impl Session {
     /// signature do not count, so a reply to "see attached" and a
     /// signature naming one are not false alarms.
     pub fn attachment_forgotten(&self, raw: &str, compose: &Compose) -> bool {
-        if self.config.mail.abort_noattach.as_deref().unwrap_or("no") == "no" {
+        if self.config.mail.abort_noattach.unwrap_or(Quad::No) == Quad::No {
             return false;
         }
         if compose.attach.is_some() || !compose::extract_attachments(raw).1.is_empty() {
