@@ -3703,12 +3703,18 @@ impl Gui {
             let text = n.text();
             if self.last_notified != text {
                 self.last_notified = text.clone();
-                let _ = std::process::Command::new("notify-send")
+                // Waited for on a thread of its own: a dropped `Child`
+                // is neither waited for nor killed, and would stay a
+                // zombie until the window closed.
+                if let Ok(mut child) = std::process::Command::new("notify-send")
                     .arg("rmut")
                     .arg(&text)
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null())
-                    .spawn();
+                    .spawn()
+                {
+                    std::thread::spawn(move || child.wait());
+                }
             }
         }
         // While the keymap owns the keyboard, egui must not run its

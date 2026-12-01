@@ -2839,7 +2839,7 @@ Goal: the bugs the guide found, each with a test that fails first.
       actions are bound to one key, which wins changes from run to
       run. Walk the names sorted, and warn "x and y both bound to K;
       y wins"
-- [ ] notify-send: each notification's `Child` is dropped unreaped,
+- [x] notify-send: each notification's `Child` is dropped unreaped,
       one zombie per notice until exit. Reap it on a thread the way
       `lib.rs` already does (`thread::spawn(move || child.wait())`)
 - [ ] `Imap` drop: closes the job channel and joins without cutting
