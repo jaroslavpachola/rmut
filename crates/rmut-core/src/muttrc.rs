@@ -2938,7 +2938,7 @@ mod tests {
         ));
         let account = cfg.account("mutt").unwrap();
         // The last-seen mechanism wins; both directives name OAuth.
-        assert_eq!(account.auth.as_deref(), Some("xoauth2"));
+        assert_eq!(account.auth, Some(crate::config::AuthKind::XOAuth2));
         assert_eq!(account.token_command.as_deref(), Some("oauth2ms"));
         // The stored password is not emitted alongside OAuth.
         assert!(account.password.is_none());

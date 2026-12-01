@@ -1451,7 +1451,7 @@ pub fn account_password(account: &Account) -> Result<String> {
 /// behind the window, or the terminal), and a wait with no name on
 /// it reads as a hang.
 fn account_password_saying(account: &Account, say: &mut dyn FnMut(&str)) -> Result<String> {
-    if !matches!(account.auth_kind()?, rmut_core::config::AuthKind::Password) {
+    if account.auth_kind() != rmut_core::config::AuthKind::Password {
         if account.token_command.is_some() {
             say(&format!("{}: running token_command...", account.name));
         }

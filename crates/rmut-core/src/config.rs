@@ -920,7 +920,7 @@ pub struct Account {
     /// "password" (default), "xoauth2", or "oauthbearer". The OAuth
     /// mechanisms authenticate with an access token from
     /// `token_command` instead of a password.
-    pub auth: Option<String>,
+    pub auth: Option<AuthKind>,
     /// Shell command whose first stdout line is a *fresh* OAuth access
     /// token (refresh is its business: oauth2ms, mutt_oauth2.py, ...).
     /// Run for every connection; tokens expire, so it is never cached.
@@ -1012,8 +1012,11 @@ fn default_sent_folder() -> String {
     "Sent".into()
 }
 
-/// How an account authenticates, from its `auth` key.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// How an account authenticates, from its `auth` key: "password",
+/// "xoauth2" or "oauthbearer". Anything else is refused when the
+/// config loads.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum AuthKind {
     Password,
     XOAuth2,
@@ -1111,19 +1114,16 @@ impl Account {
         first_line_of(command, "password command", &self.name)
     }
 
-    pub fn auth_kind(&self) -> Result<AuthKind> {
-        match self.auth.as_deref() {
-            None | Some("password") => Ok(AuthKind::Password),
-            Some("xoauth2") => Ok(AuthKind::XOAuth2),
-            Some("oauthbearer") => Ok(AuthKind::OAuthBearer),
-            Some(other) => anyhow::bail!("unknown auth {other:?} for account {}", self.name),
-        }
+    /// How this account logs in: a password unless `auth` says
+    /// otherwise.
+    pub fn auth_kind(&self) -> AuthKind {
+        self.auth.unwrap_or(AuthKind::Password)
     }
 
     /// The credential matching `auth_kind`: the password, or a fresh
     /// access token from `token_command`.
     pub fn secret(&self) -> Result<String> {
-        match self.auth_kind()? {
+        match self.auth_kind() {
             AuthKind::Password => self.password(),
             _ => {
                 let command = self.token_command.as_deref().with_context(|| {
@@ -1646,16 +1646,16 @@ mod tests {
     #[test]
     fn auth_kinds_and_token_command() {
         let acct = test_account();
-        assert_eq!(acct.auth_kind().unwrap(), AuthKind::Password);
+        assert_eq!(acct.auth_kind(), AuthKind::Password);
         let oauth = Account {
-            auth: Some("oauthbearer".into()),
+            auth: Some(AuthKind::OAuthBearer),
             token_command: Some("printf 'tok123\\nrest\\n'".into()),
             ..test_account()
         };
-        assert_eq!(oauth.auth_kind().unwrap(), AuthKind::OAuthBearer);
+        assert_eq!(oauth.auth_kind(), AuthKind::OAuthBearer);
         assert_eq!(oauth.secret().unwrap(), "tok123");
         let no_command = Account {
-            auth: Some("xoauth2".into()),
+            auth: Some(AuthKind::XOAuth2),
             ..test_account()
         };
         assert!(
@@ -1665,14 +1665,30 @@ mod tests {
                 .to_string()
                 .contains("no token_command")
         );
-        let bad = Account {
-            auth: Some("kerberos".into()),
-            ..test_account()
+        // The names as the config file spells them; anything else is
+        // refused when it loads, not at the first connection.
+        let account = |auth: &str| {
+            toml::from_str::<Config>(&format!(
+                "[[accounts]]\nname = \"t\"\nuser = \"jane\"\nauth = \"{auth}\"\n"
+            ))
         };
-        assert!(bad.auth_kind().is_err());
+        assert_eq!(
+            account("xoauth2").unwrap().accounts[0].auth,
+            Some(AuthKind::XOAuth2)
+        );
+        assert_eq!(
+            account("password").unwrap().accounts[0].auth,
+            Some(AuthKind::Password)
+        );
+        assert!(
+            account("kerberos")
+                .unwrap_err()
+                .to_string()
+                .contains("oauthbearer")
+        );
         // "password" is an explicit spelling of the default.
         let explicit = Account {
-            auth: Some("password".into()),
+            auth: Some(AuthKind::Password),
             password: Some("pw".into()),
             ..test_account()
         };

@@ -208,7 +208,7 @@ pub fn is_partial(path: &Path) -> bool {
 /// Log the client in the way the account's `auth` asks for: LOGIN
 /// with the password, or SASL AUTHENTICATE with an OAuth token.
 fn login(client: &mut Client, account: &Account, secret: &str) -> Result<()> {
-    match account.auth_kind()? {
+    match account.auth_kind() {
         AuthKind::Password => client.login(&account.user, secret),
         kind => {
             let host = account.imap_host.as_deref().unwrap_or_default();
@@ -1380,7 +1380,7 @@ mod tests {
         let (port, handle) = testserver::imap(script);
         let ((), _tmp) = in_cache(|base| {
             let acct = Account {
-                auth: Some("xoauth2".into()),
+                auth: Some(crate::config::AuthKind::XOAuth2),
                 ..account(port)
             };
             let remote = open(base, &acct, "INBOX", "tok", Box::new(|_| {})).unwrap();

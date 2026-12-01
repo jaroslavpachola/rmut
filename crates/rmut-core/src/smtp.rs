@@ -134,7 +134,7 @@ fn ehlo(conn: &mut Conn) -> Result<String> {
 /// access token in `secret`.
 fn authenticate(conn: &mut Conn, caps: &str, account: &Account, secret: &str) -> Result<()> {
     let user = &account.user;
-    match account.auth_kind()? {
+    match account.auth_kind() {
         AuthKind::Password => {}
         kind => {
             let host = account.smtp_host.as_deref().unwrap_or_default();
@@ -338,7 +338,7 @@ mod tests {
             Expect::new("QUIT", "221 bye\r\n".into()),
         ]);
         let account = crate::config::Account {
-            auth: Some("xoauth2".into()),
+            auth: Some(crate::config::AuthKind::XOAuth2),
             ..oauth_test_account(port)
         };
         send(

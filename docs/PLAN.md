@@ -3037,8 +3037,10 @@ Goal: states the code forbids become states the compiler forbids.
       quadoption back to its default (usually ask) instead of no, so
       `:set quit=no` or a folder-hook's `set delete=no` did nothing.
       `unset` on a quadoption is now no, as mutt's parse_set has it
-- [ ] `Account.auth` the same way (`auth_kind()` parses it at
-      runtime now)
+- [x] `Account.auth` the same way (`auth_kind()` parses it at
+      runtime now). Done: `Option<AuthKind>` read by serde, so a
+      misspelt mechanism is refused at load instead of at the first
+      connection, and `auth_kind()` can no longer fail
 - [ ] `Sig::Good { uid, caveat: Option<KeyState> }` instead of
       "(expired key)" / "(revoked key)" appended to the uid
 - [ ] Session: `enum Backend { Maildir, Mbox(Mbox), Imap { imap,
