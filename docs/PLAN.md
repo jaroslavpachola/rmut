@@ -2954,8 +2954,12 @@ lines.
       as a pure move: the same lines, give or take headers and two
       signatures rustfmt re-wrapped. The free helpers stayed (their
       public paths are rmut_session::name)
-- [ ] rmut app.rs into `app/{pager,attach,compose,prompt,folders,
-      external}.rs`, one `impl App` each
+- [x] rmut app.rs into `app/{pager,attach,compose,prompt,folders,
+      external}.rs`, one `impl App` each. Done: 3886 -> 1249 lines,
+      plus `query` (query menu, URLs, clipboard) and `commands` (the
+      `:` line); `composing`, not `compose`, which app.rs imports.
+      Moved private methods are pub(super), their old reach exactly.
+      The empty `mod tests {}` went
 - [ ] rmut-egui app.rs the same way (`editor`, `compose`, `pager`,
       `prompt`, `prefs`); paint.rs's 700-line `draw` into one
       `draw_<mode>` per arm, like `draw_index` and `draw_pager`
