@@ -2816,7 +2816,7 @@ Decisions, made going in:
 - **Releases:** R108 is 2.23.1. The refactor rounds go out as patch
   releases when they land, since no behaviour changes.
 
-## R108: the defects (proposed, 2.23.1)
+## R108: the defects (done, unreleased; 2.23.1 when released)
 
 Goal: the bugs the guide found, each with a test that fails first.
 
