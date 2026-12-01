@@ -55,8 +55,9 @@ impl Notice {
 /// however it likes.
 pub trait NoticeSink: Send {
     fn notice(&mut self, notice: Notice);
-    /// The last notice, or nothing since the last `clear`.
-    fn latest(&self) -> Option<&Notice>;
+    /// The last notice, or nothing since the last `clear`. A copy, so
+    /// a sink behind a lock can answer it.
+    fn latest(&self) -> Option<Notice>;
     /// Forget it: a new key means the old message has been read.
     fn clear(&mut self);
     /// Ring the bell: mutt's $beep on an error, $beep_new on new
@@ -102,10 +103,8 @@ impl NoticeSink for Log {
         self.0.lock().unwrap().push(notice);
     }
 
-    fn latest(&self) -> Option<&Notice> {
-        // A lock cannot hand out a plain reference; a caller that
-        // wants the last notice asks for its text.
-        None
+    fn latest(&self) -> Option<Notice> {
+        self.0.lock().unwrap().last().cloned()
     }
 
     fn clear(&mut self) {

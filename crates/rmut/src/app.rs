@@ -269,11 +269,8 @@ impl NoticeSink for MessageLine {
         let _ = out.flush();
     }
 
-    fn latest(&self) -> Option<&Notice> {
-        // A lock cannot hand out a plain reference; the app reads
-        // its own handle through `App::notice` instead, and the
-        // session only ever writes through this one.
-        None
+    fn latest(&self) -> Option<Notice> {
+        self.0.lock().unwrap().latest.clone()
     }
 
     fn clear(&mut self) {

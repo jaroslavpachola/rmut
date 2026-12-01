@@ -3068,8 +3068,16 @@ Goal: states the code forbids become states the compiler forbids.
       skip_deleted)`, `thread_mark`, `ask_copy_decode`,
       `switch_mailbox(.., read_only)`, `body_entity(.., flowed,
       markdown)` take small enums
-- [ ] `NoticeSink::latest` returns `Option<Notice>`, so the
-      mutex-backed sinks can answer instead of returning `None`
+- [x] `NoticeSink::latest` returns `Option<Notice>`, so the
+      mutex-backed sinks can answer instead of returning `None`. More
+      than a smell: every real sink answered None, so the session's
+      five "has anything been said" checks were always "no": a
+      failing hook's error lost its "folder-hook:" name, fetch-mail
+      wrote "checked for new mail" over the arrival it had just
+      announced, other mailboxes' "new mail in" did the same to the
+      open one's, the $undo_send countdown overwrote an error every
+      tick, and errors from mail sent on the way out were never
+      collected for the exit report. Tests for the first two
 
 ## R113: one table per fact (proposed)
 

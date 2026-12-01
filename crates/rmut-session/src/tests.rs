@@ -557,6 +557,23 @@ fn a_folder_hook_sets_what_it_names_for_this_mailbox() {
     assert_eq!(f.subjects(), ["alpha", "beta"], "the hook re-sorted");
 }
 
+/// A hook whose command fails says which hook it was, so a bad line
+/// in the config can be found: the session reads its own last notice
+/// back to add the name.
+#[test]
+fn a_failing_hook_names_itself() {
+    let mut config = Config::default();
+    config.folder_hooks.push(rmut_core::config::FolderHook {
+        folder: "*".into(),
+        command: "set nosuchoption=1".into(),
+    });
+    let mut f = Fixture::with_config(&["one"], config);
+    f.session.run_folder_hooks();
+    let said = f.log.last_text();
+    assert!(said.starts_with("folder-hook: "), "{said}");
+    assert!(said.contains("nosuchoption"), "{said}");
+}
+
 #[test]
 fn a_message_hook_is_undone_when_it_stops_matching() {
     let mut config = Config::default();
@@ -583,7 +600,7 @@ fn an_error_rings_the_sinks_bell_while_beep_is_set() {
     struct Bells(std::sync::Arc<std::sync::atomic::AtomicUsize>);
     impl rmut_core::notice::NoticeSink for Bells {
         fn notice(&mut self, _: Notice) {}
-        fn latest(&self) -> Option<&Notice> {
+        fn latest(&self) -> Option<Notice> {
             None
         }
         fn clear(&mut self) {}
@@ -865,6 +882,27 @@ fn abort_unmodified_off_keeps_the_untouched_draft() {
     let draft = draft_from_requests(&mut f.session);
     f.session.set_draft(draft);
     assert!(f.session.draft().is_some());
+}
+
+/// fetch-mail that finds something leaves the arrival's announcement
+/// on the message line; "checked for new mail" is only for a fetch
+/// that found nothing.
+#[test]
+fn fetch_mail_keeps_the_new_mail_line() {
+    let mut f = Fixture::new(&["read"]);
+    fs::write(
+        f._dir.path().join("new").join("1234.rmut"),
+        "From: sam@example.com\nSubject: fresh\n\nbody\n",
+    )
+    .unwrap();
+    touch_dirs(f._dir.path());
+    f.run("fetch-mail");
+    assert!(f.log.last_text().contains("new"), "{}", f.log.last_text());
+    assert_ne!(f.log.last_text(), "checked for new mail");
+    // The next key clears the line, as a front end does.
+    f.session.clear_notice();
+    f.run("fetch-mail");
+    assert_eq!(f.log.last_text(), "checked for new mail");
 }
 
 #[test]

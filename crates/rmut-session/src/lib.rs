@@ -712,7 +712,7 @@ struct Silence;
 impl NoticeSink for Silence {
     fn notice(&mut self, _notice: Notice) {}
 
-    fn latest(&self) -> Option<&Notice> {
+    fn latest(&self) -> Option<Notice> {
         None
     }
 
@@ -1457,7 +1457,7 @@ impl Session {
 
     /// The last thing said, for the message line and for the callers
     /// that only speak up when nothing else has.
-    pub fn notice(&self) -> Option<&Notice> {
+    pub fn notice(&self) -> Option<Notice> {
         self.notices.latest()
     }
 }

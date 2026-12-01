@@ -256,8 +256,8 @@ impl NoticeSink for MessageLine {
         self.0.lock().unwrap().latest = Some(notice);
     }
 
-    fn latest(&self) -> Option<&Notice> {
-        None
+    fn latest(&self) -> Option<Notice> {
+        self.0.lock().unwrap().latest.clone()
     }
 
     fn clear(&mut self) {
