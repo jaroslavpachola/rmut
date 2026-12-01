@@ -455,12 +455,9 @@ pub struct Session {
     /// What this mailbox is called: the path for local maildirs, the
     /// `imap:account/folder` spec for remote ones.
     pub title: String,
-    /// Set when `dir` is the cache maildir of an IMAP folder: the
-    /// connection, on a thread of its own, and the facts about the
-    /// folder that need no asking.
-    imap: Option<Imap>,
-    /// Set when `dir` mirrors an mbox file; sync writes back into it.
-    pub mbox: Option<mbox::Mbox>,
+    /// What lies under `dir`: a maildir of the user's own, or the
+    /// mirror of an mbox file or an IMAP folder.
+    backend: Backend,
     pub msgs: Vec<Msg>,
     /// Indices into `msgs` after applying limit and thread folding.
     pub visible: Vec<usize>,
@@ -510,10 +507,6 @@ pub struct Session {
     pub subscribed_only: bool,
     /// A LIST is on its way, so asking again waits for it.
     listing: bool,
-    /// Background IDLE watcher for the open IMAP folder.
-    pub idle: Option<remote::IdleWatch>,
-    /// Background header mirror for the tail of a huge IMAP folder.
-    backfill: Option<remote::Backfill>,
     /// New-mail counts of the other configured mailboxes at the last
     /// poll, to notice growth (mutt's `mailboxes` awareness).
     mailbox_new: HashMap<String, usize>,
@@ -627,6 +620,50 @@ pub struct Session {
     /// Where outcomes go. Nothing is kept until a front end installs
     /// a sink, so a session used as a library is silent by default.
     notices: Box<dyn NoticeSink>,
+}
+
+/// What lies under the maildir a session reads.
+enum Backend {
+    /// A maildir of the user's own.
+    Maildir,
+    /// The mirror of an mbox file; sync writes back into it.
+    Mbox(mbox::Mbox),
+    /// The cache maildir of an IMAP folder: the connection on a thread
+    /// of its own, the IDLE watcher on a second one, and the header
+    /// mirror for the tail of a huge folder.
+    Imap {
+        imap: Box<Imap>,
+        idle: Option<remote::IdleWatch>,
+        backfill: Option<remote::Backfill>,
+    },
+}
+
+impl Session {
+    /// The IMAP connection, when the mailbox is an IMAP folder.
+    fn imap(&self) -> Option<&Imap> {
+        match &self.backend {
+            Backend::Imap { imap, .. } => Some(imap.as_ref()),
+            Backend::Maildir | Backend::Mbox(_) => None,
+        }
+    }
+
+    fn imap_mut(&mut self) -> Option<&mut Imap> {
+        match &mut self.backend {
+            Backend::Imap { imap, .. } => Some(imap.as_mut()),
+            Backend::Maildir | Backend::Mbox(_) => None,
+        }
+    }
+
+    /// Whether the mailbox is an mbox file, read through its mirror.
+    pub fn is_mbox(&self) -> bool {
+        matches!(self.backend, Backend::Mbox(_))
+    }
+
+    /// Whether `dir` mirrors something else (an mbox file, an IMAP
+    /// folder) rather than being the user's own maildir.
+    fn is_mirror(&self) -> bool {
+        !matches!(self.backend, Backend::Maildir)
+    }
 }
 
 /// One message's place in its thread: how deep, under which root,
@@ -745,8 +782,7 @@ impl Session {
         let mut session = Session {
             dir: dir.to_path_buf(),
             title: dir.display().to_string(),
-            imap: None,
-            mbox: None,
+            backend: Backend::Maildir,
             msgs,
             visible,
             sel,
@@ -768,8 +804,6 @@ impl Session {
             server_subscribed: None,
             subscribed_only: config.mail.imap_list_subscribed,
             listing: false,
-            idle: None,
-            backfill: None,
             mailbox_new: HashMap::new(),
             error_history: std::collections::VecDeque::new(),
             mailbox_announced: HashSet::new(),
@@ -886,8 +920,11 @@ impl Session {
         session.title = remote.spec.clone();
         // IDLE on a second connection; NOOP polling stays as
         // the fallback when the server doesn't support it.
-        session.idle = Some(remote::idle_watch(account, &remote.mailbox, password));
-        session.imap = Some(Imap::new(remote));
+        session.backend = Backend::Imap {
+            idle: Some(remote::idle_watch(account, &remote.mailbox, password)),
+            imap: Box::new(Imap::new(remote)),
+            backfill: None,
+        };
         Ok((session, warnings))
     }
 
@@ -898,7 +935,7 @@ impl Session {
         let cache = mbox.cache.clone();
         let (mut session, warnings) = Session::open(&cache, config)?;
         session.title = path.display().to_string();
-        session.mbox = Some(mbox);
+        session.backend = Backend::Mbox(mbox);
         Ok((session, warnings))
     }
 
@@ -997,8 +1034,7 @@ impl Session {
             return;
         };
         let same_account = self
-            .imap
-            .as_ref()
+            .imap()
             .is_some_and(|imap| imap.facts.account.name == account);
         if !same_account {
             self.open_in_background(spec, read_only);
@@ -1029,21 +1065,26 @@ impl Session {
     /// The connection has SELECTed the new folder and mirrored it:
     /// build the session over its cache and take the connection along.
     fn switched(&mut self, read_only: bool) {
-        let Some(imap) = self.imap.take() else {
+        if !matches!(self.backend, Backend::Imap { .. }) {
+            return;
+        }
+        // The connection moves to the new session; the old IDLE
+        // watcher and backfill stop with the old folder.
+        let Backend::Imap { imap, .. } = mem::replace(&mut self.backend, Backend::Maildir) else {
             return;
         };
         match Session::open(&imap.facts.cache.clone(), self.config.clone()) {
             Ok((mut next, warnings)) => {
                 next.title = imap.facts.spec.clone();
                 // A second connection for IDLE, as the first open makes.
-                if let Ok(password) = account_password(&imap.facts.account) {
-                    next.idle = Some(remote::idle_watch(
-                        &imap.facts.account,
-                        &imap.facts.mailbox,
-                        &password,
-                    ));
-                }
-                next.imap = Some(imap);
+                let idle = account_password(&imap.facts.account).ok().map(|password| {
+                    remote::idle_watch(&imap.facts.account, &imap.facts.mailbox, &password)
+                });
+                next.backend = Backend::Imap {
+                    imap,
+                    idle,
+                    backfill: None,
+                };
                 // The copies kept in the background ride the same
                 // connection; they are not the old mailbox's business.
                 next.deferred = mem::take(&mut self.deferred)
@@ -1351,7 +1392,7 @@ impl Session {
         patterns: &[Pattern],
         redo: Box<dyn FnOnce(&mut Session) + Send>,
     ) -> bool {
-        if self.imap.is_none() {
+        if self.imap().is_none() {
             return true;
         }
         let Some(term) = pattern::body_terms(patterns).into_iter().find(|term| {

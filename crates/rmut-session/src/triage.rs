@@ -474,7 +474,7 @@ impl Session {
         let mut labelled = 0;
         let mut skipped = 0;
         for (word, list) in &labels {
-            if self.imap.is_some() || self.mbox.is_some() {
+            if self.is_mirror() {
                 skipped += list.len();
                 continue;
             }

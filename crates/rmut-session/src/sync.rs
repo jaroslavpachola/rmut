@@ -19,7 +19,7 @@ impl Session {
             .filter(|m| m.env.file.flags.deleted && !m.purge)
             .map(|m| m.env.file.path.clone())
             .collect();
-        match (remote::parse_spec(trash), &mut self.imap) {
+        match (remote::parse_spec(trash), self.imap_mut()) {
             (Some((account, folder)), Some(imap)) if imap.facts.account.name == account => imap
                 .blocking(Job::CopyToFolder {
                     paths: deleted,
@@ -66,7 +66,7 @@ impl Session {
             self.error(format!("trash failed: {err:#}; nothing purged"));
             return;
         }
-        if self.imap.is_some() {
+        if self.imap().is_some() {
             let mut deletes: Vec<PathBuf> = Vec::new();
             let mut flags: Vec<(PathBuf, maildir::Flags)> = Vec::new();
             for m in &self.msgs {
@@ -100,7 +100,7 @@ impl Session {
     /// marked or changed meanwhile must stay pending, or the server
     /// never hears of it.
     pub(crate) fn finish_sync(&mut self, purge: bool, sent: Option<&Sent>) {
-        if let Some(mbox) = &mut self.mbox {
+        if let Backend::Mbox(mbox) = &mut self.backend {
             // The wanted end state per message id; untouched messages
             // keep whatever the file already says.
             let mut state: HashMap<String, Option<(maildir::Flags, bool)>> = HashMap::new();
@@ -139,7 +139,7 @@ impl Session {
         // mutt's $maildir_trash: a purge writes the T flag and keeps
         // the message, still marked, instead of unlinking it. Only a
         // real maildir: the server purges IMAP, the mirror mbox.
-        let trash = self.config.mail.maildir_trash && self.imap.is_none() && self.mbox.is_none();
+        let trash = self.config.mail.maildir_trash && !self.is_mirror();
         self.msgs.retain_mut(|m| {
             let path = &m.env.file.path;
             if let Some(sent) = sent {

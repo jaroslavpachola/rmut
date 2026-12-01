@@ -13,7 +13,7 @@ impl Session {
         // One connection, one conversation: whatever the tick has in
         // flight is collected first, so the answer waited for is this
         // job's own.
-        match &self.imap {
+        match self.imap() {
             Some(imap) => {
                 let Some(flags) = self
                     .visible
@@ -85,7 +85,7 @@ impl Session {
     /// body comes through here first; a header-only file read as the
     /// message gives an empty body, and a reply quoting nothing.
     pub(crate) fn fetch_body(&mut self, path: &Path) -> Result<()> {
-        if self.imap.is_none() || !remote::is_partial(path) {
+        if self.imap().is_none() || !remote::is_partial(path) {
             return Ok(());
         }
         // One connection, one conversation: whatever the tick has in
@@ -95,7 +95,7 @@ impl Session {
         if !remote::is_partial(path) {
             return Ok(());
         }
-        if let Some(imap) = &mut self.imap {
+        if let Backend::Imap { imap, .. } = &mut self.backend {
             imap.blocking(Job::FetchBodies(vec![path.to_path_buf()]))
                 .context("cannot fetch message")?;
         }

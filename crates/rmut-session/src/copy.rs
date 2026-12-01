@@ -33,8 +33,7 @@ impl Session {
         // connection's thread, the rest of the save when it answers.
         if let Some((account, folder)) = remote::parse_spec(input)
             && self
-                .imap
-                .as_ref()
+                .imap()
                 .is_some_and(|imap| imap.facts.account.name == account)
         {
             let target = format!("imap:{account}/{folder}");

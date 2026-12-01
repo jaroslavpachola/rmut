@@ -14,8 +14,8 @@ use std::path::PathBuf;
 use anyhow::{Result, anyhow};
 use rmut_core::{message, pattern, remote};
 
-use crate::Session;
 use crate::worker::Job;
+use crate::{Backend, Session};
 
 /// One exported message.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -87,7 +87,7 @@ impl Session {
         // and leaves the rest to a background backfill, which the TUI
         // runs and this never does: fetch them here, or the export
         // would end at the window without a word.
-        if let Some(imap) = &mut self.imap {
+        if let Backend::Imap { imap, .. } = &mut self.backend {
             let uids = imap.take_backfill();
             if !uids.is_empty() {
                 imap.blocking(Job::FetchHeaders(uids))
@@ -146,8 +146,7 @@ impl Session {
             return Ok(());
         }
         let imap = self
-            .imap
-            .as_mut()
+            .imap_mut()
             .ok_or_else(|| anyhow!("{} message(s) have no body", missing.len()))?;
         imap.blocking(Job::FetchBodies(missing))
             .map_err(|err| anyhow!("cannot fetch the messages: {err:#}"))?;
@@ -180,7 +179,7 @@ impl Session {
             message_id: env.msg_id.clone(),
             mailbox: self.title.clone(),
             file: path.clone(),
-            uid: self.imap.as_ref().and_then(|_| remote::uid_of(path)),
+            uid: self.imap().and_then(|_| remote::uid_of(path)),
             date: message::first_header(path, "Date"),
             timestamp: env.date,
             from: env.from_full.clone(),

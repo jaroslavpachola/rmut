@@ -69,7 +69,7 @@ impl Session {
     /// The browser's `T` (mutt's toggle-subscribed): every folder of
     /// the account, or only the subscribed ones.
     pub fn toggle_subscribed_only(&mut self) {
-        if self.imap.is_none() {
+        if self.imap().is_none() {
             self.error("only an IMAP account has subscriptions");
             return;
         }
@@ -133,7 +133,7 @@ impl Session {
         // Whatever it does, the folder list is not the one the server
         // last gave: the next browser asks again.
         self.server_folders = None;
-        match &mut self.imap {
+        match self.imap_mut() {
             Some(imap) if imap.facts.account.name == account => imap
                 .blocking(Job::Manage(action))
                 .map(drop)
@@ -167,7 +167,7 @@ impl Session {
                 (m.clone(), count)
             })
             .collect();
-        match &self.imap {
+        match self.imap() {
             Some(imap) => {
                 let account = imap.facts.account.name.clone();
                 // Subscribed only: what LSUB named, and INBOX, which
@@ -226,7 +226,7 @@ impl Session {
     /// opening: it shows the last list at once, and the fresh one
     /// follows with [`Request::FoldersChanged`].
     pub fn refresh_folders(&mut self) {
-        if self.imap.is_none() || self.listing {
+        if self.imap().is_none() || self.listing {
             return;
         }
         self.listing = true;
@@ -267,7 +267,7 @@ impl Session {
     /// Ask the server for the unread counts of the configured folders
     /// of the open account. They land on a later poll.
     pub(crate) fn refresh_unseen(&mut self) -> bool {
-        let Some(imap) = &self.imap else {
+        let Backend::Imap { imap, .. } = &self.backend else {
             return false;
         };
         let account = imap.facts.account.name.clone();

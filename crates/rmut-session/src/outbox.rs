@@ -160,7 +160,7 @@ impl Session {
                         note += &format!(", Fcc to {fcc} failed");
                     }
                 } else {
-                    match &mut self.imap {
+                    match self.imap_mut() {
                         // Fcc goes to the account's Sent folder on the
                         // server.
                         // The server's copy is kept in the background:

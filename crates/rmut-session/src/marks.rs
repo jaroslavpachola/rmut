@@ -162,7 +162,7 @@ impl Session {
         self.settle();
         let path = self.msgs.get(i)?.env.file.path.clone();
         if remote::is_partial(&path)
-            && let Some(imap) = &mut self.imap
+            && let Backend::Imap { imap, .. } = &mut self.backend
             && let Err(err) = imap.blocking(Job::FetchBodies(vec![path.clone()]))
         {
             self.error(format!("cannot fetch message: {err:#}"));

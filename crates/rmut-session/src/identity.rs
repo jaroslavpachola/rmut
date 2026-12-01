@@ -11,7 +11,7 @@ impl Session {
         self.config.identity_for(
             &self.title,
             rcpts,
-            self.imap.as_ref().map(|imap| &imap.facts.account),
+            self.imap().map(|imap| &imap.facts.account),
         )
     }
 
@@ -288,7 +288,7 @@ impl Session {
         {
             return mailbox;
         }
-        match &self.imap {
+        match self.imap() {
             Some(imap) => format!(
                 "imap:{}/{}",
                 imap.facts.account.name, imap.facts.account.sent_folder

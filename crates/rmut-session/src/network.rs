@@ -97,7 +97,10 @@ impl Session {
         if self.pending.is_some() {
             return;
         }
-        let backfilling = self.backfill.as_ref().is_some_and(|b| !b.done());
+        let backfilling = matches!(
+            &self.backend,
+            Backend::Imap { backfill: Some(b), .. } if !b.done()
+        );
         // While the backfill streams headers in, skip the server
         // check, since a full reconcile would refetch its tail
         // synchronously; the rescan below integrates the files.
@@ -111,7 +114,7 @@ impl Session {
     /// mailboxes' counts, and this mailbox's own rescan.
     pub(crate) fn check_local_mail(&mut self) {
         self.maybe_backfill();
-        if let Some(mbox) = &mut self.mbox {
+        if let Backend::Mbox(mbox) = &mut self.backend {
             // Re-mirror when the file changed; same rescan pickup.
             if let Err(err) = mbox.refresh() {
                 self.error(format!("mbox: {err:#}"));
@@ -123,7 +126,7 @@ impl Session {
         // mutt's $check_new: off, a local maildir is not rescanned
         // while open; what the server says still lands (IMAP is
         // unaffected, as in mutt).
-        let check_new = self.config.mail.check_new.unwrap_or(true) || self.imap.is_some();
+        let check_new = self.config.mail.check_new.unwrap_or(true) || self.imap().is_some();
         if check_new && dir_mtimes(&self.dir) != self.dir_mtimes {
             self.rescan();
         }
@@ -139,14 +142,14 @@ impl Session {
     /// time round its loop; it costs nothing when nothing is running.
     pub fn poll_network(&mut self) {
         self.poll_opening();
-        if let Some(line) = self.imap.as_mut().and_then(Imap::take_progress) {
+        if let Some(line) = self.imap_mut().and_then(Imap::take_progress) {
             // After an abort the line is stale news, and picking it
             // up would take the abort's own note off the screen.
             if !self.aborted {
                 self.note_progress(format!("{line} (Ctrl+G aborts)"));
             }
         }
-        let Some(done) = self.imap.as_mut().and_then(Imap::collect) else {
+        let Some(done) = self.imap_mut().and_then(Imap::collect) else {
             return;
         };
         // The progress line has served its purpose; whatever the
@@ -209,7 +212,7 @@ impl Session {
         if self.opening.is_some() {
             return Some("opening the folder");
         }
-        self.imap.as_ref().and_then(Imap::busy)
+        self.imap().and_then(Imap::busy)
     }
 
     /// mutt's Ctrl+G: give up on whatever the connection is doing.
@@ -226,7 +229,7 @@ impl Session {
             self.progress_noted = false;
             return;
         }
-        if let Some(imap) = &self.imap {
+        if let Backend::Imap { imap, .. } = &self.backend {
             imap.abort();
         }
         self.note(format!("aborted: {what}"));
@@ -247,14 +250,14 @@ impl Session {
     /// With a job already in flight this one waits its turn, since
     /// the answers come back in order and each belongs to its own.
     pub(crate) fn start(&mut self, job: Job, pending: Pending) -> bool {
-        if self.imap.is_none() {
+        if self.imap().is_none() {
             return false;
         }
         if self.pending.is_some() {
             self.deferred.push_back(Deferred::Job(job, pending));
             return true;
         }
-        let Some(imap) = &mut self.imap else {
+        let Backend::Imap { imap, .. } = &mut self.backend else {
             return false;
         };
         let what = job.what();
@@ -289,7 +292,7 @@ impl Session {
     /// when there is no connection to send it to. `hold`: the user is
     /// waiting on it (see [`Session::holding`]).
     pub(crate) fn send_then(&mut self, job: Job, hold: bool, then: Then) {
-        if self.imap.is_none() {
+        if self.imap().is_none() {
             then(self, Err(anyhow::anyhow!("not connected")));
             return;
         }
@@ -302,7 +305,9 @@ impl Session {
     /// job starts with the connection to itself.
     pub(crate) fn settle(&mut self) {
         while let Some(pending) = self.pending.take() {
-            let Some(imap) = &mut self.imap else { break };
+            let Backend::Imap { imap, .. } = &mut self.backend else {
+                break;
+            };
             let done = imap.wait();
             if mem::take(&mut self.progress_noted) {
                 self.clear_notice();
@@ -376,7 +381,7 @@ impl Session {
     /// on disk and the caller can carry on; false when the fetch went
     /// off, and the operation will be run again when it lands.
     pub(crate) fn have_bodies(&mut self, paths: &[PathBuf], again: Again) -> bool {
-        if self.imap.is_none() {
+        if self.imap().is_none() {
             return true;
         }
         let missing: Vec<PathBuf> = paths
@@ -409,7 +414,7 @@ impl Session {
     /// Whether the open IMAP folder's IDLE watcher has seen a change
     /// since it was last asked.
     pub fn idle_kick(&self) -> bool {
-        self.idle.as_ref().is_some_and(|w| w.take_changed())
+        matches!(&self.backend, Backend::Imap { idle: Some(w), .. } if w.take_changed())
     }
 
     /// Watch the other configured local mailboxes for growth in their
@@ -449,13 +454,13 @@ impl Session {
     /// Spawn (or finish) the background mirror for a huge folder's
     /// leftover headers; the poll rescan integrates them as they land.
     pub fn maybe_backfill(&mut self) {
-        if self.backfill.as_ref().is_some_and(|b| !b.done()) {
-            return;
-        }
-        self.backfill = None;
-        let Some(imap) = &mut self.imap else {
+        let Backend::Imap { imap, backfill, .. } = &mut self.backend else {
             return;
         };
+        if backfill.as_ref().is_some_and(|b| !b.done()) {
+            return;
+        }
+        *backfill = None;
         if imap.facts.pending_backfill.is_empty() {
             return;
         }
@@ -465,7 +470,7 @@ impl Session {
             return;
         };
         let count = uids.len();
-        self.backfill = Some(remote::backfill(
+        *backfill = Some(remote::backfill(
             &facts.account,
             &facts.mailbox,
             &password,

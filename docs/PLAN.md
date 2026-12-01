@@ -3045,14 +3045,19 @@ Goal: states the code forbids become states the compiler forbids.
       "(expired key)" / "(revoked key)" appended to the uid. Done as
       `Sig::Good { uid, key: KeyState::{Valid, Expired, Revoked} }`;
       the pager's wording is unchanged
-- [ ] Session: `enum Backend { Maildir, Mbox(Mbox), Imap { imap,
+- [x] Session: `enum Backend { Maildir, Mbox(Mbox), Imap { imap,
       idle, backfill } }` for the two `Option`s that must not both be
       `Some`; `Vec<ThreadInfo>` for the six parallel `thread_*`
       vectors; a named struct for `opened`'s 4-tuple. Done so far:
       `Decrypted` for the tuple; `Vec<ThreadInfo>` (depth, root,
       pseudo, parent, children, members) built in one place, read
       through `depth_of`/`root_of`/`parent_of`, which also ends the
-      workspace's last `#[allow]`
+      workspace's last `#[allow]`. And `Backend { Maildir, Mbox(..),
+      Imap { imap, idle, backfill } }` for the four fields: the IDLE
+      watcher and the backfill can only exist beside a connection now
+      (a failed folder switch used to leave the watcher running with
+      none). Public API: `Session::mbox` and `Session::idle` are gone;
+      `is_mbox()` is what the fronts asked
 - [ ] `AskKind` split into line and key questions, each matched
       exhaustively; `answer`'s closing `_ => None` goes
 - [ ] Window: `enum Editor { Terminal(Child), Nvim(Embedded) }` in one

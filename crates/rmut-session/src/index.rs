@@ -378,7 +378,7 @@ impl Session {
             self.error("thread operations need thread sort (o t)");
             return false;
         }
-        if self.imap.is_some() || self.mbox.is_some() {
+        if self.is_mirror() {
             self.error("rewriting a message's threading is for local maildirs only");
             return false;
         }
@@ -577,7 +577,7 @@ impl Session {
             if self.deny_readonly() {
                 return false;
             }
-            if self.imap.is_some() || self.mbox.is_some() {
+            if self.is_mirror() {
                 self.error("deleting attachments is for local maildirs only");
                 return false;
             }
@@ -677,7 +677,7 @@ impl Session {
         if self.deny_readonly() {
             return false;
         }
-        if self.imap.is_some() || self.mbox.is_some() {
+        if self.is_mirror() {
             self.error("editing a label is for local maildirs only");
             return false;
         }

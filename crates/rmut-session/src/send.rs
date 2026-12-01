@@ -12,7 +12,7 @@ impl Session {
         if std::env::var("RMUT_SENDMAIL").is_ok() || self.config.mail.sendmail.is_some() {
             return None;
         }
-        if let Some(imap) = &self.imap
+        if let Backend::Imap { imap, .. } = &self.backend
             && imap.facts.account.smtp_host.is_some()
         {
             return Some(imap.facts.account.clone());
@@ -597,11 +597,7 @@ impl Session {
         };
         match remote::parse_spec(mailbox) {
             Some((account, folder)) => {
-                if !self
-                    .imap
-                    .as_ref()
-                    .is_some_and(|i| i.facts.account.name == account)
-                {
+                if !self.imap().is_some_and(|i| i.facts.account.name == account) {
                     self.error("write-fcc to IMAP needs a folder of the open account");
                     return;
                 }

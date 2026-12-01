@@ -44,7 +44,7 @@ impl App {
         if self.session.deny_readonly() {
             return;
         }
-        if self.session.mbox.is_some() {
+        if self.session.is_mbox() {
             self.error("editing in place is not supported for mbox spools");
             return;
         }
