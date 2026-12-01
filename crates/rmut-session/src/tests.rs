@@ -3030,8 +3030,8 @@ fn save_advances_like_delete() {
 #[test]
 fn mark_all_read_is_one_undo_step() {
     let mut f = Fixture::new(&["one", "two", "three"]);
-    for i in 0..3 {
-        f.session.msgs[i].env.file.flags.seen = false;
+    for msg in &mut f.session.msgs {
+        msg.env.file.flags.seen = false;
     }
     f.session.msgs[1].env.file.is_new = true;
     f.session.run_function(Function::MarkAllRead, false, 10);
