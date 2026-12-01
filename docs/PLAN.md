@@ -2892,12 +2892,16 @@ dependency cleanups.
       `rust-version` set to the toolchain in use. Set to 1.95
       instead, egui 0.36's own minimum, with the workspace checked on
       it; the table's first lint is `undocumented_unsafe_blocks`
-- [ ] The terminal's `run_pager_action` gets
+- [x] The terminal's `run_pager_action` gets
       `#[deny(clippy::wildcard_enum_match_arm)]` like the window's;
       its two `_ => {}` arms become explicit (scroll actions in one
-      helper returning whether it handled the action)
-- [ ] The window's two `#[allow(wildcard_enum_match_arm)]`: split the
+      helper returning whether it handled the action). Done as a
+      local `Motion` enum: the first match maps the scroll and layout
+      actions onto it, the second matches it whole
+- [x] The window's two `#[allow(wildcard_enum_match_arm)]`: split the
       Undelete | Flag | ToggleNew arm into three arms over one helper
+      (`rmut_front::pager::change_selected`, which the terminal's
+      pager calls too)
 - [x] unsafe: `libc::isatty` → `std::io::IsTerminal` (3 sites in
       main.rs); `libc::flock` → `File::lock` / `try_lock` (mbox.rs);
       `// SAFETY:` on what remains (signals.rs), and `sigaction`'s

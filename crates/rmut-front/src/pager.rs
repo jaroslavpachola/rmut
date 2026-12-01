@@ -108,6 +108,25 @@ pub fn view_urls(view: &MessageView) -> Vec<String> {
     out
 }
 
+/// The pager's u, F and N on the message it shows: refused when the
+/// mailbox is read-only, otherwise one undo step named `what`, the
+/// change, and the message marked for the next sync. Both front ends'
+/// pagers call it.
+pub fn change_selected(
+    session: &mut rmut_session::Session,
+    what: &str,
+    change: impl FnOnce(&mut rmut_core::maildir::MailFile),
+) {
+    if session.deny_readonly() {
+        return;
+    }
+    if let Some(&i) = session.visible.get(session.sel) {
+        session.push_undo(what, &[i]);
+        change(&mut session.msgs[i].env.file);
+        session.msgs[i].dirty = true;
+    }
+}
+
 /// The body as text to paste: the lines the pager shows, unwrapped,
 /// without its own `[-- ... --]` notices (attachment announcements,
 /// PGP verdicts) and the blank line each leaves behind.

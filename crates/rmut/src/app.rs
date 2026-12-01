@@ -1632,12 +1632,33 @@ impl App {
     }
 
     /// One pager action, however it arrived (key, macro, or `:exec`).
+    /// Every `PagerAction` has an arm, and the lint keeps it so: a new
+    /// one fails this build until the terminal says what it does, as
+    /// the window's does.
+    #[deny(clippy::wildcard_enum_match_arm)]
     fn run_pager_action(&mut self, action: PagerAction, width: usize, page: usize) {
+        /// What is left once the actions that do something else have
+        /// returned: moving through the message or changing its
+        /// layout, both of which need the page's geometry.
+        #[derive(PartialEq)]
+        enum Motion {
+            Headers,
+            Down,
+            Up,
+            PageDown,
+            PageUp,
+            HalfDown,
+            HalfUp,
+            Top,
+            Bottom,
+            ToggleQuoted,
+            SkipQuoted,
+        }
         if action.acts_on_message() && self.part_pager() {
             self.error("Not available in this menu.");
             return;
         }
-        match action {
+        let motion = match action {
             PagerAction::Back => {
                 // A part view returns to its attachment menu.
                 if let Mode::Pager(p) = &mut self.mode
@@ -1694,28 +1715,23 @@ impl App {
                 }
                 return;
             }
-            PagerAction::Undelete | PagerAction::Flag | PagerAction::ToggleNew => {
-                if self.session.deny_readonly() {
-                    return;
-                }
-                if let Some(&i) = self.session.visible.get(self.session.sel) {
-                    let what = match action {
-                        PagerAction::Undelete => "undelete",
-                        PagerAction::Flag => "flag",
-                        _ => "toggle read",
-                    };
-                    self.session.push_undo(what, &[i]);
-                    let file = &mut self.session.msgs[i].env.file;
-                    match action {
-                        PagerAction::Undelete => file.flags.deleted = false,
-                        PagerAction::Flag => file.flags.flagged = !file.flags.flagged,
-                        _ => {
-                            file.flags.seen = !file.flags.seen;
-                            file.is_new = false;
-                        }
-                    }
-                    self.session.msgs[i].dirty = true;
-                }
+            PagerAction::Undelete => {
+                rmut_front::pager::change_selected(&mut self.session, "undelete", |file| {
+                    file.flags.deleted = false;
+                });
+                return;
+            }
+            PagerAction::Flag => {
+                rmut_front::pager::change_selected(&mut self.session, "flag", |file| {
+                    file.flags.flagged = !file.flags.flagged;
+                });
+                return;
+            }
+            PagerAction::ToggleNew => {
+                rmut_front::pager::change_selected(&mut self.session, "toggle read", |file| {
+                    file.flags.seen = !file.flags.seen;
+                    file.is_new = false;
+                });
                 return;
             }
             PagerAction::Tag => {
@@ -1757,6 +1773,7 @@ impl App {
                         "search highlighting on"
                     });
                 }
+                return;
             }
             PagerAction::SearchNext => {
                 self.pager_search_step(true);
@@ -1884,8 +1901,18 @@ impl App {
                 self.start_what_key();
                 return;
             }
-            _ => {}
-        }
+            PagerAction::Headers => Motion::Headers,
+            PagerAction::Down => Motion::Down,
+            PagerAction::Up => Motion::Up,
+            PagerAction::PageDown => Motion::PageDown,
+            PagerAction::PageUp => Motion::PageUp,
+            PagerAction::HalfDown => Motion::HalfDown,
+            PagerAction::HalfUp => Motion::HalfUp,
+            PagerAction::Top => Motion::Top,
+            PagerAction::Bottom => Motion::Bottom,
+            PagerAction::ToggleQuoted => Motion::ToggleQuoted,
+            PagerAction::SkipQuoted => Motion::SkipQuoted,
+        };
         // The mini-index (pager.index_lines) shrinks the pager
         // viewport; pager.context keeps overlap when paging.
         let page = page
@@ -1911,7 +1938,7 @@ impl App {
         // mutt's $pager_stop = no: paging past the end opens the next
         // message, except in a part view, which returns to its
         // attachment menu like mutt.
-        if action == PagerAction::PageDown && pager.scroll >= max_scroll {
+        if motion == Motion::PageDown && pager.scroll >= max_scroll {
             if let Some(menu) = pager.back.take() {
                 self.mode = *menu;
                 return;
@@ -1930,26 +1957,22 @@ impl App {
             }
             return;
         }
-        match action {
-            PagerAction::Headers => {
+        match motion {
+            Motion::Headers => {
                 pager.full_headers = !pager.full_headers;
                 pager.scroll = 0;
             }
             // max(scroll): a search may have over-scrolled past
             // max_scroll; stay put rather than jump back up.
-            PagerAction::Down => {
-                pager.scroll = (pager.scroll + 1).min(max_scroll.max(pager.scroll))
-            }
-            PagerAction::Up => pager.scroll = pager.scroll.saturating_sub(1),
-            PagerAction::PageDown => pager.scroll = (pager.scroll + step).min(max_scroll),
-            PagerAction::PageUp => pager.scroll = pager.scroll.saturating_sub(step),
-            PagerAction::HalfDown => {
-                pager.scroll = (pager.scroll + (page / 2).max(1)).min(max_scroll)
-            }
-            PagerAction::HalfUp => pager.scroll = pager.scroll.saturating_sub((page / 2).max(1)),
-            PagerAction::Top => pager.scroll = 0,
-            PagerAction::Bottom => pager.scroll = max_scroll,
-            PagerAction::ToggleQuoted => {
+            Motion::Down => pager.scroll = (pager.scroll + 1).min(max_scroll.max(pager.scroll)),
+            Motion::Up => pager.scroll = pager.scroll.saturating_sub(1),
+            Motion::PageDown => pager.scroll = (pager.scroll + step).min(max_scroll),
+            Motion::PageUp => pager.scroll = pager.scroll.saturating_sub(step),
+            Motion::HalfDown => pager.scroll = (pager.scroll + (page / 2).max(1)).min(max_scroll),
+            Motion::HalfUp => pager.scroll = pager.scroll.saturating_sub((page / 2).max(1)),
+            Motion::Top => pager.scroll = 0,
+            Motion::Bottom => pager.scroll = max_scroll,
+            Motion::ToggleQuoted => {
                 pager.hide_quoted = !pager.hide_quoted;
                 // The row count changed: keep the scroll in range.
                 let lines = pager
@@ -1967,7 +1990,7 @@ impl App {
                     .len();
                 pager.scroll = pager.scroll.min(lines.saturating_sub(page));
             }
-            PagerAction::SkipQuoted => {
+            Motion::SkipQuoted => {
                 let rows = pager.rows.rows(
                     &pager.view,
                     width,
@@ -1994,7 +2017,6 @@ impl App {
                     self.error("No more quoted text.");
                 }
             }
-            _ => {}
         }
     }
 

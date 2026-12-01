@@ -3423,32 +3423,21 @@ impl Gui {
                     None => self.mode = Mode::Index,
                 }
             }
-            PagerAction::Undelete | PagerAction::Flag | PagerAction::ToggleNew => {
-                if self.session.deny_readonly() {
-                    return;
-                }
-                if let Some(&i) = self.session.visible.get(self.session.sel) {
-                    // Three actions reach here, so the wildcards below
-                    // stand for toggle-new alone.
-                    #[allow(clippy::wildcard_enum_match_arm)]
-                    let what = match action {
-                        PagerAction::Undelete => "undelete",
-                        PagerAction::Flag => "flag",
-                        _ => "toggle read",
-                    };
-                    self.session.push_undo(what, &[i]);
-                    let file = &mut self.session.msgs[i].env.file;
-                    #[allow(clippy::wildcard_enum_match_arm)]
-                    match action {
-                        PagerAction::Undelete => file.flags.deleted = false,
-                        PagerAction::Flag => file.flags.flagged = !file.flags.flagged,
-                        _ => {
-                            file.flags.seen = !file.flags.seen;
-                            file.is_new = false;
-                        }
-                    }
-                    self.session.msgs[i].dirty = true;
-                }
+            PagerAction::Undelete => {
+                rmut_front::pager::change_selected(&mut self.session, "undelete", |file| {
+                    file.flags.deleted = false;
+                });
+            }
+            PagerAction::Flag => {
+                rmut_front::pager::change_selected(&mut self.session, "flag", |file| {
+                    file.flags.flagged = !file.flags.flagged;
+                });
+            }
+            PagerAction::ToggleNew => {
+                rmut_front::pager::change_selected(&mut self.session, "toggle read", |file| {
+                    file.flags.seen = !file.flags.seen;
+                    file.is_new = false;
+                });
             }
             PagerAction::Tag => {
                 if let Some(&i) = self.session.visible.get(self.session.sel) {
