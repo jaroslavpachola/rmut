@@ -58,7 +58,7 @@ impl Gui {
         cmd.arg("sh").arg("-c").arg(script).arg("rmut-egui");
         cmd.args(args);
         match cmd.spawn() {
-            Ok(child) => self.editing = Some((child, what)),
+            Ok(child) => self.editor = Some((Editor::Terminal(child), what)),
             Err(err) => self.error(format!("cannot run {term}: {err}")),
         }
     }
@@ -174,7 +174,7 @@ impl Gui {
             }
         }) {
             Ok(nvim) => {
-                self.nvim = Some((nvim, what));
+                self.editor = Some((Editor::Nvim(nvim), what));
                 self.mode = Mode::NvimEdit;
             }
             Err(err) => {

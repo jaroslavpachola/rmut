@@ -3060,10 +3060,16 @@ Goal: states the code forbids become states the compiler forbids.
       `is_mbox()` is what the fronts asked
 - [ ] `AskKind` split into line and key questions, each matched
       exhaustively; `answer`'s closing `_ => None` goes
-- [ ] Window: `enum Editor { Terminal(Child), Nvim(Embedded) }` in one
+- [x] Window: `enum Editor { Terminal(Child), Nvim(Embedded) }` in one
       `Option<(Editor, PendingEdit)>`; `about` / `prefs` / `what_key`
       as `Option<Overlay>`. Terminal: the five `pending_*` fields as
-      `Option<TerminalJob>`
+      `Option<TerminalJob>` Done
+      for the editor: one `editor: Option<(Editor, PendingEdit)>`
+      replaces `editing` and `nvim`, its exit polled in one match, and
+      a window test now runs an external editor through a stand-in
+      terminal to the compose menu. The overlays and the terminal's
+      `pending_*` stay as they are: each is read in one place, and
+      the precedence the if-ladders give is the behaviour wanted
 - [ ] Bool parameters at the worst call sites: `step_message(forward,
       skip_deleted)`, `thread_mark`, `ask_copy_decode`,
       `switch_mailbox(.., read_only)`, `body_entity(.., flowed,

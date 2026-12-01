@@ -578,6 +578,64 @@ fn each_terminal_gets_its_own_calling_convention() {
     assert_eq!(terminal_invocation("x-terminal-emulator"), ["-e"]);
 }
 
+/// $EDITOR in the terminal: the window waits while it runs (keys say
+/// so rather than act), and its exit carries the compose flow on to
+/// the compose menu, the draft as the editor left it.
+#[test]
+fn an_external_editor_hands_the_draft_back_when_it_closes() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    write_message(dir.path(), 0, "one");
+    // A terminal emulator that runs its command in place, and an
+    // editor that types a line.
+    let script = |name: &str, body: &str| {
+        let path = dir.path().join(name);
+        fs::write(&path, body).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    };
+    let term = script(
+        "term.sh",
+        "#!/bin/sh\n[ \"$1\" = -e ] && shift\nexec \"$@\"\n",
+    );
+    let editor = script("ed.sh", "#!/bin/sh\necho 'typed in the editor' >> \"$1\"\n");
+    let config: Config = toml::from_str(&format!(
+        "[mail]\neditor = \"{}\"\n[gui]\nterminal = \"{}\"\n",
+        editor.display(),
+        term.display()
+    ))
+    .unwrap();
+    let (session, _) = Session::open(dir.path(), config).unwrap();
+    let mut gui = Gui::new(session, Vec::new(), false);
+    press(&mut gui, "m");
+    press(&mut gui, "jane@example.com");
+    key(&mut gui, KeyCode::Enter);
+    press(&mut gui, "hello");
+    key(&mut gui, KeyCode::Enter);
+    assert!(gui.editor.is_some(), "the editor runs in the terminal");
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while harness.state().editor.is_some() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the editor never closed"
+        );
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let gui = harness.state();
+    assert!(
+        matches!(gui.mode, Mode::Compose { .. }),
+        "on to the compose menu"
+    );
+    let draft = gui.session.draft().expect("the draft is back");
+    let text = fs::read_to_string(&draft.path).unwrap();
+    assert!(text.contains("typed in the editor"), "{text}");
+}
+
 #[test]
 fn the_builtin_editor_carries_the_compose_flow() {
     let dir = tempfile::tempdir().unwrap();

@@ -497,7 +497,7 @@ fn draw_help(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
 
 /// Embedded Neovim's grid, cell by cell, with its cursor.
 fn draw_nvim(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size: f32) {
-    let Some((nvim, _)) = gui.nvim.as_mut() else {
+    let Some((crate::app::Editor::Nvim(nvim), _)) = gui.editor.as_mut() else {
         return;
     };
     nvim.resize(width, rows);

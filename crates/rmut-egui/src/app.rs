@@ -30,6 +30,15 @@ use rmut_session::{
     Session, SidebarOp, Wants, write_draft,
 };
 
+/// A program the window waits on while a draft or a command is in
+/// its hands.
+pub(crate) enum Editor {
+    /// $EDITOR or a `!` command, in the terminal emulator.
+    Terminal(std::process::Child),
+    /// Neovim embedded in the window.
+    Nvim(crate::nvim::Embedded),
+}
+
 pub struct Pager {
     pub view: rmut_core::message::MessageView,
     pub scroll: usize,
@@ -324,9 +333,9 @@ pub struct Gui {
     /// How long the visible list was at the last draw, so an arrival
     /// below a view already showing the tail scrolls into sight.
     pub index_len: usize,
-    /// A terminal child ($EDITOR, `!`) and what it was doing; keys
-    /// wait until it closes.
-    editing: Option<(std::process::Child, PendingEdit)>,
+    /// The editor or terminal program the window waits on, and the
+    /// flow its exit resumes. One at a time.
+    pub(crate) editor: Option<(Editor, PendingEdit)>,
     /// Mailcap viewers on their way: a windowed one runs bare, a
     /// `needsterminal` one in the terminal, and neither holds the
     /// window's keys - mutt blocks on the viewer only because it
@@ -348,8 +357,6 @@ pub struct Gui {
     /// This frame brought Ctrl+C (egui's Copy event, not a key): the
     /// pager's selected page goes to the clipboard.
     pub copy_event: bool,
-    /// The embedded nvim and the flow its exit resumes.
-    pub nvim: Option<(crate::nvim::Embedded, PendingEdit)>,
     /// The egui context, for waking the frame loop from threads.
     pub ctx: Option<eframe::egui::Context>,
     last_poll: Instant,
@@ -419,7 +426,7 @@ impl Gui {
             chooser: None,
             triage_waiting: None,
             last_zoom: saved_zoom().unwrap_or(1.0),
-            editing: None,
+            editor: None,
             viewers: Vec::new(),
             last_notified: String::new(),
             index_len: 0,
@@ -428,7 +435,6 @@ impl Gui {
             pager_images: None,
             pager_drew_images: false,
             copy_event: false,
-            nvim: None,
             ctx: None,
             last_poll: Instant::now(),
             quit: false,
@@ -845,7 +851,7 @@ impl Gui {
         }
         match &self.mode {
             Mode::NvimEdit => {
-                if let Some((nvim, _)) = &mut self.nvim
+                if let Some((Editor::Nvim(nvim), _)) = &mut self.editor
                     && let Some(keys) = crate::nvim::notation(&key)
                 {
                     nvim.input(&keys);
@@ -1103,29 +1109,31 @@ impl Gui {
         // Embedded nvim: apply whatever it drew, and when it quits
         // (:wq, :q!) the flow continues as an editor exit does.
         self.ctx = Some(ctx.clone());
-        if let Some((nvim, _)) = &mut self.nvim {
-            nvim.pump();
-            if nvim.finished {
-                let (mut nvim, what) = self.nvim.take().unwrap();
-                let success = nvim.exited_cleanly();
-                drop(nvim);
-                self.mode = Mode::Index;
-                self.editor_done(what, success);
+        // The terminal child ($EDITOR, `!`): when it closes, its flow
+        // continues; while it runs, this window only waits.
+        let exited = match &mut self.editor {
+            Some((Editor::Nvim(nvim), _)) => {
+                nvim.pump();
+                nvim.finished.then(|| Ok(nvim.exited_cleanly()))
             }
-        }
-        // The terminal child ($EDITOR, `!`): when it closes, its
-        // flow continues; while it runs, this window only waits.
-        if let Some((child, _)) = &mut self.editing {
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    let (_, what) = self.editing.take().unwrap();
-                    self.editor_done(what, status.success());
-                }
-                Ok(None) => {}
-                Err(err) => {
-                    self.editing = None;
-                    self.error(format!("lost the editor: {err}"));
-                }
+            Some((Editor::Terminal(child), _)) => match child.try_wait() {
+                Ok(Some(status)) => Some(Ok(status.success())),
+                Ok(None) => None,
+                Err(err) => Some(Err(err)),
+            },
+            None => None,
+        };
+        if let Some(exit) = exited
+            && let Some((editor, what)) = self.editor.take()
+        {
+            if matches!(editor, Editor::Nvim(_)) {
+                self.mode = Mode::Index;
+            }
+            // Dropping an embedded nvim reaps its process.
+            drop(editor);
+            match exit {
+                Ok(success) => self.editor_done(what, success),
+                Err(err) => self.error(format!("lost the editor: {err}")),
             }
         }
         self.poll_viewers();
@@ -1214,7 +1222,7 @@ impl Gui {
             });
         }
         if !keys.is_empty() {
-            if let Some((_, what)) = &self.editing {
+            if let Some((Editor::Terminal(_), what)) = &self.editor {
                 self.note(match what {
                     PendingEdit::Shell(_) => "running in the terminal; close it to continue",
                     _ => "editing in the terminal; close it to continue",
@@ -1224,7 +1232,7 @@ impl Gui {
                 self.handle_keys(keys);
             }
         }
-        if self.editing.is_some() {
+        if matches!(self.editor, Some((Editor::Terminal(_), _))) {
             // Wake soon to notice the editor closing.
             ctx.request_repaint_after(Duration::from_millis(200));
         } else if !self.viewers.is_empty() {
