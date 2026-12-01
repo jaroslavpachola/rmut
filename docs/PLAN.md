@@ -2983,12 +2983,15 @@ Goal: what both front ends do to the session lives once in rmut-front,
 tested there; each front end keeps drawing and I/O. The pattern is
 `copy.rs` and `triage.rs`, already shared.
 
-- [ ] Pager actions that change messages (Delete, Undelete, Flag,
+- [x] Pager actions that change messages (Delete, Undelete, Flag,
       ToggleNew, Tag, and the step to the next message after them) as
       one `rmut_front::pager::apply(session, action, in_part_view) ->
-      PagerEffect`; both `run_pager_action`s call it
-- [ ] Scroll arithmetic (Down, Up, HalfDown, HalfUp, Top, Bottom)
-      as one function over `(scroll, page, max)`
+      PagerEffect`; both `run_pager_action`s call it. The part-view
+      refusal moved into it, and the steps (j/k, and paging past the
+      end) share `pager::step`
+- [x] Scroll arithmetic (Down, Up, HalfDown, HalfUp, Top, Bottom)
+      as one function over `(scroll, page, max)`: `pager::scrolled`
+      over a `Scroll` motion, PageDown and PageUp included
 - [ ] Moved whole: `editor_command(config)` (the
       $VISUAL/$EDITOR/vi lookup, 4 copies; done as
       `Mail::editor_command`), `compose_header_lines`

@@ -1,6 +1,8 @@
 //! The pager: its keys, the actions they run, inline images, and
 //! search within a message.
 
+use rmut_front::pager::{PagerEffect, Scroll, scrolled};
+
 use super::*;
 
 impl Gui {
@@ -14,6 +16,17 @@ impl Gui {
             return;
         };
         self.run_pager_action(action);
+    }
+
+    /// The screen's half of a pager action on a message: open what
+    /// is selected now, go back to the index, or say what stopped it.
+    fn follow(&mut self, effect: PagerEffect) {
+        match effect {
+            PagerEffect::Open => self.open_selected(),
+            PagerEffect::Index => self.mode = Mode::Index,
+            PagerEffect::Error(text) => self.error(text),
+            PagerEffect::Stay => {}
+        }
     }
 
     /// The k-th image part of the open message, decoded once per
@@ -132,10 +145,6 @@ impl Gui {
     /// action by hand.
     #[deny(clippy::wildcard_enum_match_arm)]
     pub(super) fn run_pager_action(&mut self, action: PagerAction) {
-        if action.acts_on_message() && matches!(&self.mode, Mode::Pager(p) if p.back.is_some()) {
-            self.error("Not available in this menu.");
-            return;
-        }
         let page = self.pager_page();
         let step = page
             .saturating_sub(self.session.config.pager.context)
@@ -145,6 +154,8 @@ impl Gui {
             return;
         };
         let max_scroll = total.saturating_sub(page);
+        let at = pager.scroll;
+        let to = |how| scrolled(how, at, page, step, max_scroll);
         match action {
             PagerAction::Back => {
                 let back = pager.back.take();
@@ -153,15 +164,11 @@ impl Gui {
                     None => Mode::Index,
                 };
             }
-            // max(scroll): a search may have over-scrolled past
-            // max_scroll; stay put rather than jump back up.
-            PagerAction::Down => {
-                pager.scroll = (pager.scroll + 1).min(max_scroll.max(pager.scroll));
-            }
-            PagerAction::Up => pager.scroll = pager.scroll.saturating_sub(1),
+            PagerAction::Down => pager.scroll = to(Scroll::Down),
+            PagerAction::Up => pager.scroll = to(Scroll::Up),
             PagerAction::PageDown => {
                 if pager.scroll < max_scroll {
-                    pager.scroll = (pager.scroll + step).min(max_scroll);
+                    pager.scroll = to(Scroll::PageDown);
                 } else if let Some(menu) = pager.back.take() {
                     // A part view: mutt returns to the attachment
                     // menu rather than reading on into the next
@@ -172,23 +179,15 @@ impl Gui {
                 } else {
                     // mutt's default: paging past the end reads on,
                     // falling through to next-undeleted.
-                    match self.session.step_message(true, true) {
-                        Some(pos) => {
-                            self.session.sel = pos;
-                            self.open_selected();
-                        }
-                        None => self.error("last message"),
-                    }
+                    let effect = rmut_front::pager::step(&mut self.session, true, true);
+                    self.follow(effect);
                 }
             }
-            PagerAction::PageUp => pager.scroll = pager.scroll.saturating_sub(step),
-            // max(1): a one-row page still moves.
-            PagerAction::HalfDown => {
-                pager.scroll = (pager.scroll + (page / 2).max(1)).min(max_scroll)
-            }
-            PagerAction::HalfUp => pager.scroll = pager.scroll.saturating_sub((page / 2).max(1)),
-            PagerAction::Top => pager.scroll = 0,
-            PagerAction::Bottom => pager.scroll = max_scroll,
+            PagerAction::PageUp => pager.scroll = to(Scroll::PageUp),
+            PagerAction::HalfDown => pager.scroll = to(Scroll::HalfDown),
+            PagerAction::HalfUp => pager.scroll = to(Scroll::HalfUp),
+            PagerAction::Top => pager.scroll = to(Scroll::Top),
+            PagerAction::Bottom => pager.scroll = to(Scroll::Bottom),
             PagerAction::ToggleQuoted => {
                 pager.hide_quoted = !pager.hide_quoted;
                 pager.scroll = 0;
@@ -197,28 +196,20 @@ impl Gui {
                 pager.full_headers = !pager.full_headers;
                 pager.scroll = 0;
             }
-            PagerAction::NextMsg | PagerAction::NextUndeleted => {
-                match self
-                    .session
-                    .step_message(true, action == PagerAction::NextUndeleted)
+            PagerAction::NextMsg
+            | PagerAction::NextUndeleted
+            | PagerAction::PrevMsg
+            | PagerAction::PrevUndeleted
+            | PagerAction::Delete
+            | PagerAction::Undelete
+            | PagerAction::Flag
+            | PagerAction::ToggleNew
+            | PagerAction::Tag => {
+                let in_part_view = pager.back.is_some();
+                if let Some(effect) =
+                    rmut_front::pager::apply(&mut self.session, action, in_part_view)
                 {
-                    Some(pos) => {
-                        self.session.sel = pos;
-                        self.open_selected();
-                    }
-                    None => self.error("last message"),
-                }
-            }
-            PagerAction::PrevMsg | PagerAction::PrevUndeleted => {
-                match self
-                    .session
-                    .step_message(false, action == PagerAction::PrevUndeleted)
-                {
-                    Some(pos) => {
-                        self.session.sel = pos;
-                        self.open_selected();
-                    }
-                    None => self.error("first message"),
+                    self.follow(effect);
                 }
             }
             PagerAction::Redraw => {}
@@ -256,47 +247,6 @@ impl Gui {
                 }
             }
             PagerAction::SkipQuoted => self.not_yet("skip-quoted"),
-            PagerAction::Delete => {
-                if self.session.deny_readonly() {
-                    return;
-                }
-                if let Some(&i) = self.session.visible.get(self.session.sel) {
-                    self.session.push_undo("delete", &[i]);
-                    self.session.msgs[i].env.file.flags.deleted = true;
-                    self.session.msgs[i].dirty = true;
-                }
-                // mutt's $resolve: advance to the next undeleted, or
-                // fall out to the index from the last message.
-                match self.session.step_message(true, true) {
-                    Some(pos) => {
-                        self.session.sel = pos;
-                        self.open_selected();
-                    }
-                    None => self.mode = Mode::Index,
-                }
-            }
-            PagerAction::Undelete => {
-                rmut_front::pager::change_selected(&mut self.session, "undelete", |file| {
-                    file.flags.deleted = false;
-                });
-            }
-            PagerAction::Flag => {
-                rmut_front::pager::change_selected(&mut self.session, "flag", |file| {
-                    file.flags.flagged = !file.flags.flagged;
-                });
-            }
-            PagerAction::ToggleNew => {
-                rmut_front::pager::change_selected(&mut self.session, "toggle read", |file| {
-                    file.flags.seen = !file.flags.seen;
-                    file.is_new = false;
-                });
-            }
-            PagerAction::Tag => {
-                if let Some(&i) = self.session.visible.get(self.session.sel) {
-                    self.session.push_undo("tag", &[i]);
-                    self.session.msgs[i].env.tagged = !self.session.msgs[i].env.tagged;
-                }
-            }
             PagerAction::Undo => {
                 // A message still inside its $undo_send window is the
                 // most recent thing done, so it is what undo takes

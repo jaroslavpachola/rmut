@@ -4,6 +4,8 @@
 
 use rmut_core::message::MessageView;
 
+use crate::keymap::PagerAction;
+
 pub fn humanize_size(bytes: u64) -> String {
     match bytes {
         0..=999 => format!("{bytes}"),
@@ -108,22 +110,140 @@ pub fn view_urls(view: &MessageView) -> Vec<String> {
     out
 }
 
-/// The pager's u, F and N on the message it shows: refused when the
-/// mailbox is read-only, otherwise one undo step named `what`, the
-/// change, and the message marked for the next sync. Both front ends'
-/// pagers call it.
-pub fn change_selected(
+/// What a front end does after [`apply`]: the session has changed
+/// already, and only the screen is left to follow.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PagerEffect {
+    /// Show the message now selected.
+    Open,
+    /// Back to the index: the last message was deleted.
+    Index,
+    /// Say this on the message line, and stay.
+    Error(&'static str),
+    /// Stay: the change is made, or was refused and said.
+    Stay,
+}
+
+/// The pager's actions on the message it shows: stepping to the next
+/// or previous one, delete (and on to the next undeleted, mutt's
+/// $resolve), undelete, flag, toggle-new and tag. A pager over one
+/// attachment part refuses them all, as mutt's does. None for any
+/// other action, which the front end handles itself.
+pub fn apply(
+    session: &mut rmut_session::Session,
+    action: PagerAction,
+    in_part_view: bool,
+) -> Option<PagerEffect> {
+    use PagerAction::*;
+    if !action.acts_on_message() {
+        return None;
+    }
+    if in_part_view {
+        return Some(PagerEffect::Error("Not available in this menu."));
+    }
+    Some(match action {
+        NextMsg | NextUndeleted => step(session, true, action == NextUndeleted),
+        PrevMsg | PrevUndeleted => step(session, false, action == PrevUndeleted),
+        Delete => {
+            if session.deny_readonly() {
+                return Some(PagerEffect::Stay);
+            }
+            if let Some(&i) = session.visible.get(session.sel) {
+                session.push_undo("delete", &[i]);
+                session.msgs[i].env.file.flags.deleted = true;
+                session.msgs[i].dirty = true;
+            }
+            // mutt's $resolve: on to the next undeleted, or out to the
+            // index from the last message.
+            match session.step_message(true, true) {
+                Some(pos) => {
+                    session.sel = pos;
+                    PagerEffect::Open
+                }
+                None => PagerEffect::Index,
+            }
+        }
+        Undelete => change_selected(session, "undelete", |file| file.flags.deleted = false),
+        Flag => change_selected(session, "flag", |file| {
+            file.flags.flagged = !file.flags.flagged;
+        }),
+        ToggleNew => change_selected(session, "toggle read", |file| {
+            file.flags.seen = !file.flags.seen;
+            file.is_new = false;
+        }),
+        Tag => {
+            if let Some(&i) = session.visible.get(session.sel) {
+                session.push_undo("tag", &[i]);
+                session.msgs[i].env.tagged = !session.msgs[i].env.tagged;
+            }
+            PagerEffect::Stay
+        }
+        // acts_on_message() said yes, so the action is one of the
+        // above; a new one there without an arm here lands on this.
+        _ => PagerEffect::Stay,
+    })
+}
+
+/// To the next (`forward`) or previous message, the selection moved;
+/// the end of the list said instead.
+pub fn step(session: &mut rmut_session::Session, forward: bool, skip_deleted: bool) -> PagerEffect {
+    match session.step_message(forward, skip_deleted) {
+        Some(pos) => {
+            session.sel = pos;
+            PagerEffect::Open
+        }
+        None if forward => PagerEffect::Error("last message"),
+        None => PagerEffect::Error("first message"),
+    }
+}
+
+/// u, F and N on the message shown: refused when the mailbox is
+/// read-only, otherwise one undo step named `what`, the change, and
+/// the message marked for the next sync.
+fn change_selected(
     session: &mut rmut_session::Session,
     what: &str,
     change: impl FnOnce(&mut rmut_core::maildir::MailFile),
-) {
+) -> PagerEffect {
     if session.deny_readonly() {
-        return;
+        return PagerEffect::Stay;
     }
     if let Some(&i) = session.visible.get(session.sel) {
         session.push_undo(what, &[i]);
         change(&mut session.msgs[i].env.file);
         session.msgs[i].dirty = true;
+    }
+    PagerEffect::Stay
+}
+
+/// A motion within the message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scroll {
+    Down,
+    Up,
+    PageDown,
+    PageUp,
+    HalfDown,
+    HalfUp,
+    Top,
+    Bottom,
+}
+
+/// Where the scroll lands after `motion`: `page` rows on screen,
+/// `step` of them paged at once ($pager_context kept back), `max` the
+/// start of the last full page. A search may leave the scroll past
+/// `max`; a line down from there stays put rather than jumping back.
+pub fn scrolled(motion: Scroll, scroll: usize, page: usize, step: usize, max: usize) -> usize {
+    let half = (page / 2).max(1);
+    match motion {
+        Scroll::Down => (scroll + 1).min(max.max(scroll)),
+        Scroll::Up => scroll.saturating_sub(1),
+        Scroll::PageDown => (scroll + step).min(max),
+        Scroll::PageUp => scroll.saturating_sub(step),
+        Scroll::HalfDown => (scroll + half).min(max),
+        Scroll::HalfUp => scroll.saturating_sub(half),
+        Scroll::Top => 0,
+        Scroll::Bottom => max,
     }
 }
 
@@ -517,8 +637,127 @@ pub fn search_lines<S: AsRef<str>>(
 #[cfg(test)]
 mod tests {
     use super::{
-        Menu, PagerStyle, RowKind, humanize_size, pager_rows, quote_depth, recenter, wrap_line_with,
+        Menu, PagerEffect, PagerStyle, RowKind, Scroll, apply, humanize_size, pager_rows,
+        quote_depth, recenter, scrolled, wrap_line_with,
     };
+    use crate::keymap::PagerAction;
+    use rmut_session::Session;
+
+    /// A maildir of `n` messages a day apart, opened; the directory lives as long as the session needs it.
+    fn session(n: usize) -> (tempfile::TempDir, Session) {
+        let dir = tempfile::tempdir().unwrap();
+        for sub in ["cur", "new", "tmp"] {
+            std::fs::create_dir_all(dir.path().join(sub)).unwrap();
+        }
+        for i in 0..n {
+            let text = format!(
+                "From: jane@example.com\nTo: sam@example.com\nSubject: m{i}\n\
+                 Date: Mon, {} Mar 2024 10:00:00 +0000\nMessage-ID: <m{i}@example.com>\n\n\
+                 body {i}\n",
+                10 + i
+            );
+            std::fs::write(dir.path().join("cur").join(format!("{i:04}.x:2,S")), text).unwrap();
+        }
+        let (session, _) = Session::open(dir.path(), rmut_core::config::Config::default()).unwrap();
+        (dir, session)
+    }
+
+    fn flags(session: &Session) -> (bool, bool, bool) {
+        let m = &session.msgs[session.visible[session.sel]];
+        (
+            m.env.file.flags.deleted,
+            m.env.file.flags.flagged,
+            m.env.tagged,
+        )
+    }
+
+    /// The scroll arithmetic both pagers share: clamps at the ends,
+    /// a half page of a one-row page still moves, and a line down
+    /// from past the last page (where a search can leave it) stays.
+    #[test]
+    fn scrolling_lands_where_mutt_lands() {
+        let (page, step, max) = (10, 8, 30);
+        let at = |how, scroll| scrolled(how, scroll, page, step, max);
+        assert_eq!(at(Scroll::Down, 5), 6);
+        assert_eq!(at(Scroll::Down, 30), 30);
+        assert_eq!(at(Scroll::Down, 34), 34, "over-scrolled: stays");
+        assert_eq!(at(Scroll::Up, 0), 0);
+        assert_eq!(at(Scroll::PageDown, 25), 30);
+        assert_eq!(at(Scroll::PageUp, 5), 0);
+        assert_eq!(at(Scroll::HalfDown, 0), 5);
+        assert_eq!(at(Scroll::HalfUp, 7), 2);
+        assert_eq!(at(Scroll::Top, 17), 0);
+        assert_eq!(at(Scroll::Bottom, 3), 30);
+        assert_eq!(
+            scrolled(Scroll::HalfDown, 0, 1, 1, 9),
+            1,
+            "a one-row page moves"
+        );
+    }
+
+    /// The message actions: a part view refuses every one of them,
+    /// delete moves on (and out to the index from the last), the
+    /// steps say where the list ends, and other actions are not
+    /// apply's to handle.
+    #[test]
+    fn the_pager_acts_on_its_message_as_mutt_does() {
+        let (_dir, mut s) = session(3);
+        // The open puts the cursor on the newest; start from the top.
+        s.sel = 0;
+        for &action in PagerAction::all() {
+            let refused = apply(&mut s, action, true);
+            match action.acts_on_message() {
+                true => assert_eq!(
+                    refused,
+                    Some(PagerEffect::Error("Not available in this menu.")),
+                    "{action:?}"
+                ),
+                false => assert_eq!(refused, None, "{action:?}"),
+            }
+        }
+        assert_eq!(
+            flags(&s),
+            (false, false, false),
+            "a part view changed nothing"
+        );
+        assert_eq!(
+            apply(&mut s, PagerAction::PrevMsg, false),
+            Some(PagerEffect::Error("first message"))
+        );
+        assert_eq!(
+            apply(&mut s, PagerAction::Flag, false),
+            Some(PagerEffect::Stay)
+        );
+        assert_eq!(
+            apply(&mut s, PagerAction::Tag, false),
+            Some(PagerEffect::Stay)
+        );
+        assert_eq!(flags(&s), (false, true, true));
+        assert_eq!(
+            apply(&mut s, PagerAction::Delete, false),
+            Some(PagerEffect::Open)
+        );
+        assert_eq!(s.sel, 1, "on to the next undeleted");
+        assert!(s.msgs[s.visible[0]].env.file.flags.deleted);
+        assert_eq!(
+            apply(&mut s, PagerAction::NextMsg, false),
+            Some(PagerEffect::Open)
+        );
+        assert_eq!(
+            apply(&mut s, PagerAction::NextMsg, false),
+            Some(PagerEffect::Error("last message"))
+        );
+        assert_eq!(
+            apply(&mut s, PagerAction::Delete, false),
+            Some(PagerEffect::Index)
+        );
+        s.read_only = true;
+        assert_eq!(
+            apply(&mut s, PagerAction::Undelete, false),
+            Some(PagerEffect::Stay)
+        );
+        assert!(flags(&s).0, "read-only: still deleted");
+    }
     use rmut_core::message::MessageView;
     use rmut_session::default_quote_re;
 

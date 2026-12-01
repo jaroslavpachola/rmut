@@ -316,7 +316,7 @@ impl PagerAction {
         }
     }
 
-    fn all() -> &'static [PagerAction] {
+    pub(crate) fn all() -> &'static [PagerAction] {
         use PagerAction::*;
         &[
             Back,

@@ -1,6 +1,8 @@
 //! The pager: its keys, the actions they run, and search within a
 //! message.
 
+use rmut_front::pager::{PagerEffect, Scroll, scrolled};
+
 use super::*;
 
 impl App {
@@ -35,20 +37,9 @@ impl App {
         #[derive(PartialEq)]
         enum Motion {
             Headers,
-            Down,
-            Up,
-            PageDown,
-            PageUp,
-            HalfDown,
-            HalfUp,
-            Top,
-            Bottom,
+            Scroll(Scroll),
             ToggleQuoted,
             SkipQuoted,
-        }
-        if action.acts_on_message() && self.part_pager() {
-            self.error("Not available in this menu.");
-            return;
         }
         let motion = match action {
             PagerAction::Back => {
@@ -62,74 +53,20 @@ impl App {
                 }
                 return;
             }
-            PagerAction::NextMsg | PagerAction::NextUndeleted => {
-                match self
-                    .session
-                    .step_message(true, action == PagerAction::NextUndeleted)
+            PagerAction::NextMsg
+            | PagerAction::NextUndeleted
+            | PagerAction::PrevMsg
+            | PagerAction::PrevUndeleted
+            | PagerAction::Delete
+            | PagerAction::Undelete
+            | PagerAction::Flag
+            | PagerAction::ToggleNew
+            | PagerAction::Tag => {
+                let in_part_view = self.part_pager();
+                if let Some(effect) =
+                    rmut_front::pager::apply(&mut self.session, action, in_part_view)
                 {
-                    Some(pos) => {
-                        self.session.sel = pos;
-                        self.open_selected();
-                    }
-                    None => self.error("last message"),
-                }
-                return;
-            }
-            PagerAction::PrevMsg | PagerAction::PrevUndeleted => {
-                match self
-                    .session
-                    .step_message(false, action == PagerAction::PrevUndeleted)
-                {
-                    Some(pos) => {
-                        self.session.sel = pos;
-                        self.open_selected();
-                    }
-                    None => self.error("first message"),
-                }
-                return;
-            }
-            PagerAction::Delete => {
-                if self.session.deny_readonly() {
-                    return;
-                }
-                if let Some(&i) = self.session.visible.get(self.session.sel) {
-                    self.session.push_undo("delete", &[i]);
-                    self.session.msgs[i].env.file.flags.deleted = true;
-                    self.session.msgs[i].dirty = true;
-                }
-                // mutt's $resolve: advance to the next undeleted.
-                match self.session.step_message(true, true) {
-                    Some(pos) => {
-                        self.session.sel = pos;
-                        self.open_selected();
-                    }
-                    None => self.mode = Mode::Index,
-                }
-                return;
-            }
-            PagerAction::Undelete => {
-                rmut_front::pager::change_selected(&mut self.session, "undelete", |file| {
-                    file.flags.deleted = false;
-                });
-                return;
-            }
-            PagerAction::Flag => {
-                rmut_front::pager::change_selected(&mut self.session, "flag", |file| {
-                    file.flags.flagged = !file.flags.flagged;
-                });
-                return;
-            }
-            PagerAction::ToggleNew => {
-                rmut_front::pager::change_selected(&mut self.session, "toggle read", |file| {
-                    file.flags.seen = !file.flags.seen;
-                    file.is_new = false;
-                });
-                return;
-            }
-            PagerAction::Tag => {
-                if let Some(&i) = self.session.visible.get(self.session.sel) {
-                    self.session.push_undo("tag", &[i]);
-                    self.session.msgs[i].env.tagged = !self.session.msgs[i].env.tagged;
+                    self.follow(effect);
                 }
                 return;
             }
@@ -294,14 +231,14 @@ impl App {
                 return;
             }
             PagerAction::Headers => Motion::Headers,
-            PagerAction::Down => Motion::Down,
-            PagerAction::Up => Motion::Up,
-            PagerAction::PageDown => Motion::PageDown,
-            PagerAction::PageUp => Motion::PageUp,
-            PagerAction::HalfDown => Motion::HalfDown,
-            PagerAction::HalfUp => Motion::HalfUp,
-            PagerAction::Top => Motion::Top,
-            PagerAction::Bottom => Motion::Bottom,
+            PagerAction::Down => Motion::Scroll(Scroll::Down),
+            PagerAction::Up => Motion::Scroll(Scroll::Up),
+            PagerAction::PageDown => Motion::Scroll(Scroll::PageDown),
+            PagerAction::PageUp => Motion::Scroll(Scroll::PageUp),
+            PagerAction::HalfDown => Motion::Scroll(Scroll::HalfDown),
+            PagerAction::HalfUp => Motion::Scroll(Scroll::HalfUp),
+            PagerAction::Top => Motion::Scroll(Scroll::Top),
+            PagerAction::Bottom => Motion::Scroll(Scroll::Bottom),
             PagerAction::ToggleQuoted => Motion::ToggleQuoted,
             PagerAction::SkipQuoted => Motion::SkipQuoted,
         };
@@ -330,7 +267,7 @@ impl App {
         // mutt's $pager_stop = no: paging past the end opens the next
         // message, except in a part view, which returns to its
         // attachment menu like mutt.
-        if motion == Motion::PageDown && pager.scroll >= max_scroll {
+        if motion == Motion::Scroll(Scroll::PageDown) && pager.scroll >= max_scroll {
             if let Some(menu) = pager.back.take() {
                 self.mode = *menu;
                 return;
@@ -340,13 +277,8 @@ impl App {
                 return;
             }
             // mutt falls through to next-undeleted here.
-            match self.session.step_message(true, true) {
-                Some(pos) => {
-                    self.session.sel = pos;
-                    self.open_selected();
-                }
-                None => self.error("last message"),
-            }
+            let effect = rmut_front::pager::step(&mut self.session, true, true);
+            self.follow(effect);
             return;
         }
         match motion {
@@ -354,16 +286,9 @@ impl App {
                 pager.full_headers = !pager.full_headers;
                 pager.scroll = 0;
             }
-            // max(scroll): a search may have over-scrolled past
-            // max_scroll; stay put rather than jump back up.
-            Motion::Down => pager.scroll = (pager.scroll + 1).min(max_scroll.max(pager.scroll)),
-            Motion::Up => pager.scroll = pager.scroll.saturating_sub(1),
-            Motion::PageDown => pager.scroll = (pager.scroll + step).min(max_scroll),
-            Motion::PageUp => pager.scroll = pager.scroll.saturating_sub(step),
-            Motion::HalfDown => pager.scroll = (pager.scroll + (page / 2).max(1)).min(max_scroll),
-            Motion::HalfUp => pager.scroll = pager.scroll.saturating_sub((page / 2).max(1)),
-            Motion::Top => pager.scroll = 0,
-            Motion::Bottom => pager.scroll = max_scroll,
+            Motion::Scroll(how) => {
+                pager.scroll = scrolled(how, pager.scroll, page, step, max_scroll)
+            }
             Motion::ToggleQuoted => {
                 pager.hide_quoted = !pager.hide_quoted;
                 // The row count changed: keep the scroll in range.
@@ -409,6 +334,17 @@ impl App {
                     self.error("No more quoted text.");
                 }
             }
+        }
+    }
+
+    /// The screen's half of a pager action on a message: open what
+    /// is selected now, go back to the index, or say what stopped it.
+    fn follow(&mut self, effect: PagerEffect) {
+        match effect {
+            PagerEffect::Open => self.open_selected(),
+            PagerEffect::Index => self.mode = Mode::Index,
+            PagerEffect::Error(text) => self.error(text),
+            PagerEffect::Stay => {}
         }
     }
 
