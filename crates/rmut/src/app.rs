@@ -238,8 +238,6 @@ impl Prompt {
 #[derive(Default)]
 struct Line {
     latest: Option<Notice>,
-    /// mutt's $beep: ring the terminal bell on an error.
-    beep: bool,
 }
 
 /// A handle on it, so the app and the session it drives write to the
@@ -249,15 +247,16 @@ struct MessageLine(std::sync::Arc<std::sync::Mutex<Line>>);
 
 impl NoticeSink for MessageLine {
     fn notice(&mut self, notice: Notice) {
-        let mut line = self.0.lock().unwrap();
-        // The bell belongs to the front end, not to the notice.
-        if notice.is_error() && line.beep {
-            use std::io::Write as _;
-            let mut out = std::io::stdout();
-            let _ = out.write_all(b"\x07");
-            let _ = out.flush();
-        }
-        line.latest = Some(notice);
+        self.0.lock().unwrap().latest = Some(notice);
+    }
+
+    /// The terminal's bell, rung when the session says ($beep,
+    /// $beep_new, read as they stand now).
+    fn bell(&mut self) {
+        use std::io::Write as _;
+        let mut out = std::io::stdout();
+        let _ = out.write_all(b"\x07");
+        let _ = out.flush();
     }
 
     fn latest(&self) -> Option<&Notice> {
@@ -442,7 +441,6 @@ impl App {
         all.append(&mut warnings);
         let sidebar_visible = session.config.sidebar.visible;
         let notices = MessageLine::default();
-        notices.0.lock().unwrap().beep = session.config.ui.beep;
         let mut app = App {
             session,
             index_offset: 0,

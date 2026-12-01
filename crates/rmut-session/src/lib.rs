@@ -5918,14 +5918,13 @@ impl Session {
             }
         }
         // mutt's $beep_new rings for an arrival the same way $beep
-        // rings for a complaint, and is off by default.
+        // rings for a complaint, and is off by default. The ringing
+        // is the sink's: a terminal has a bell, a window and a script
+        // writing to stdout do not.
         if (notice.is_error() && self.config.ui.beep)
             || (notice.is_new_mail() && self.config.ui.beep_new)
         {
-            use std::io::Write as _;
-            let mut out = std::io::stdout();
-            let _ = out.write_all(b"\x07");
-            let _ = out.flush();
+            self.notices.bell();
         }
         self.notices.notice(notice);
         self.spoken = true;

@@ -2851,9 +2851,14 @@ Goal: the bugs the guide found, each with a test that fails first.
       `password_command` for one account at once, which would be two
       passphrase prompts. A wait behind another account's prompt is
       the price; a lock per account would remove it if it ever shows
-- [ ] BEL: `notify` writes `\x07` to stdout from the session, under
-      the window too. Make it `Request::Bell`, rung by the terminal
-      and ignored by the window (or the desktop bell later)
+- [x] BEL: `notify` writes `\x07` to stdout from the session, under
+      the window too (and into a script's stdout). Now
+      `NoticeSink::bell()`, silent by default, rung by the terminal's
+      sink. (Not `Request::Bell`: $beep is on by default, so every
+      error would queue a request, and batch mode drains none.) Found
+      on the way: the terminal's sink rang on errors as well, from a
+      copy of $beep taken at startup, so an error rang twice and
+      `:set beep=no` never silenced it
 - [ ] `is_connection_error` matches the text "server closed the
       connection". Return `io::Error` with kind `UnexpectedEof` from
       `fill()` so the existing `downcast_ref` catches it

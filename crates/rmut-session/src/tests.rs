@@ -574,6 +574,36 @@ fn a_message_hook_is_undone_when_it_stops_matching() {
     assert!(f.session.config.ui.beep, "and was put back");
 }
 
+/// $beep rings the sink's bell on an error, as the setting stands at
+/// the time (a `:set` mid-session counts), once, and nothing is
+/// written to stdout behind the front end's back.
+#[test]
+fn an_error_rings_the_sinks_bell_while_beep_is_set() {
+    #[derive(Clone, Default)]
+    struct Bells(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    impl rmut_core::notice::NoticeSink for Bells {
+        fn notice(&mut self, _: Notice) {}
+        fn latest(&self) -> Option<&Notice> {
+            None
+        }
+        fn clear(&mut self) {}
+        fn bell(&mut self) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    let rung = |bells: &Bells| bells.0.load(std::sync::atomic::Ordering::SeqCst);
+    let mut f = Fixture::new(&["one"]);
+    let bells = Bells::default();
+    f.session.install_notices(Box::new(bells.clone()));
+    f.session.error("no such thing");
+    assert_eq!(rung(&bells), 1, "beep is on by default");
+    f.session.note("all fine");
+    assert_eq!(rung(&bells), 1, "a note does not ring");
+    f.session.run_command_line("set beep=no");
+    f.session.error("no such thing");
+    assert_eq!(rung(&bells), 1, "set beep=no silences it at once");
+}
+
 #[test]
 fn a_command_the_session_does_not_own_comes_back_as_a_request() {
     let mut f = Fixture::new(&["one"]);

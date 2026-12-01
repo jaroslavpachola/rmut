@@ -59,6 +59,10 @@ pub trait NoticeSink: Send {
     fn latest(&self) -> Option<&Notice>;
     /// Forget it: a new key means the old message has been read.
     fn clear(&mut self);
+    /// Ring the bell: mutt's $beep on an error, $beep_new on new
+    /// mail. The session decides when; a sink with no bell to ring (a
+    /// window, a script writing to stdout) keeps quiet.
+    fn bell(&mut self) {}
 }
 
 /// The sink a test wants: every notice, in order, behind a handle, so
