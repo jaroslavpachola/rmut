@@ -5119,6 +5119,51 @@ imap_tls = false
     r.close()
 
 
+def scenario_switch_away_from_a_slow_fetch(tmp):
+    """R108: changing mailbox while the server dawdles over a fetch
+    cuts the connection short instead of waiting the fetch out: the
+    old connection's thread is joined after its socket goes down."""
+    imap = FakeImap()
+    imap.add(1, {"\\Seen"}, IMAP_MSG.format(
+        sender="one@remote.example", subject="slow one",
+        date="Mon, 6 Jul 2026 10:00:00 +0200", mid="s1", body="the slow body"))
+    imap.start()
+    local = make_maildir(tmp, "local")
+    write_msgs(local, ["jane"])
+    cfg = os.path.join(tmp, "switch-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f"""
+[identity]
+email = "alex@example.com"
+[mail]
+poll_seconds = 600
+[[accounts]]
+name = "slow"
+user = "jane"
+password = "x"
+imap_host = "127.0.0.1"
+imap_port = {imap.port}
+imap_tls = false
+""")
+    env = base_env(tmp, {
+        "RMUT_CONFIG": cfg,
+        "XDG_CACHE_HOME": os.path.join(tmp, "cache"),
+    })
+    r = Rmut("imap:slow", env)
+    r.expect("imap:slow/INBOX", "Msgs:1", "slow one")
+    imap.body_delay = 20
+    r.keys(b"\r")
+    r.expect("fetching the message", "Ctrl+G aborts")
+    r.keys(b"c")
+    r.expect("Open mailbox (Tab completes):")
+    r.keys(f"{local}\r".encode())
+    # Well inside the 20 s the fetch would take.
+    r.expect("Lunch on Friday?", timeout=5.0)
+    imap.body_delay = 0
+    r.keys(b"qy")
+    r.close()
+
+
 
 def scenario_imap_utf7_folders(tmp):
     """2.16.8: IMAP folder names in modified UTF-7 show as text in the
@@ -6273,6 +6318,7 @@ SCENARIOS = [
     scenario_attach_mailcap,
     scenario_network_timeouts,
     scenario_network_abort,
+    scenario_switch_away_from_a_slow_fetch,
     scenario_network_open,
     scenario_reply_text,
     scenario_reading_habits,

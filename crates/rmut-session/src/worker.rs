@@ -277,7 +277,12 @@ impl Imap {
 impl Drop for Imap {
     fn drop(&mut self) {
         // Closing the channel ends the loop after whatever it is in
-        // the middle of; the LOGOUT is the connection's own Drop.
+        // the middle of; the LOGOUT is the connection's own Drop. A
+        // job still running is cut short first (as Ctrl+G would), so
+        // the join below does not wait a slow server out on the
+        // thread that draws the screen. An idle connection is left
+        // whole, for its LOGOUT.
+        self.abort();
         let (jobs, _) = channel();
         let _ = std::mem::replace(&mut self.jobs, jobs);
         if let Some(thread) = self.thread.take() {

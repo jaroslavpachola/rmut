@@ -2842,7 +2842,7 @@ Goal: the bugs the guide found, each with a test that fails first.
 - [x] notify-send: each notification's `Child` is dropped unreaped,
       one zombie per notice until exit. Reap it on a thread the way
       `lib.rs` already does (`thread::spawn(move || child.wait())`)
-- [ ] `Imap` drop: closes the job channel and joins without cutting
+- [x] `Imap` drop: closes the job channel and joins without cutting
       the socket, so switching mailboxes mid-job blocks the UI until
       the I/O timeout. `cutoff.cut()` before the join
 - [ ] Password cache: `CACHE` stays locked while `password_command`
