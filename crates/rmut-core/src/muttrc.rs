@@ -2532,8 +2532,10 @@ fn url_mailbox(url: &str) -> String {
     }
 }
 
+/// A TOML string for `value`. The toml crate's own quoting, which
+/// escapes control characters as well as `\` and `"`.
 fn quote(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+    toml::Value::String(value.to_string()).to_string()
 }
 
 /// mutt key syntax → rmut key syntax (None: no equivalent).
@@ -3462,6 +3464,14 @@ mod tests {
     fn status_chars_carries_over() {
         let (cfg, toml) = to_config("set status_chars = \"-*%A\"\n");
         assert_eq!(cfg.ui.status_chars.as_deref(), Some("-*%A"), "{toml}");
+    }
+
+    /// A value holding control characters (a tab, an escape) still
+    /// makes valid TOML: TOML strings may not carry them raw.
+    #[test]
+    fn control_characters_in_a_value_are_escaped() {
+        let (cfg, toml) = to_config("set status_chars = \"-*\t%\u{1b}\"\n");
+        assert_eq!(cfg.ui.status_chars.as_deref(), Some("-*\t%\u{1b}"), "{toml}");
     }
 
     #[test]

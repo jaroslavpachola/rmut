@@ -2832,7 +2832,7 @@ Goal: the bugs the guide found, each with a test that fails first.
       available in this menu."; a kittest each. HalfDown and Down
       clamps made to match the terminal. R111 then removes the copy
       this fixes
-- [ ] muttrc import: `quote()` escapes only `\` and `"`; a control
+- [x] muttrc import: `quote()` escapes only `\` and `"`; a control
       character in a value writes an invalid config.toml. Quote with
       `toml::Value::String(..).to_string()`; test with a tab and ESC
 - [ ] Keymap overrides: `with_config` walks a `HashMap`, so when two
