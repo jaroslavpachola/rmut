@@ -163,11 +163,11 @@ impl Session {
     pub fn readable(&mut self, path: &Path) -> Result<Vec<u8>> {
         self.fetch_body(path)?;
         let stamp = std::fs::metadata(path).map(|m| (m.len(), m.modified().ok()));
-        if let (Some((key, len, mtime, bytes)), Ok(stamp)) = (&self.opened, &stamp)
-            && *key == mail_key(path)
-            && (*len, *mtime) == *stamp
+        if let (Some(kept), Ok(stamp)) = (&self.opened, &stamp)
+            && kept.key == mail_key(path)
+            && (kept.size, kept.mtime) == *stamp
         {
-            return Ok(bytes.clone());
+            return Ok(kept.bytes.clone());
         }
         let raw = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
         let bytes = match pgp::view(&self.config.pgp, &raw) {
@@ -189,9 +189,12 @@ impl Session {
     }
 
     pub(crate) fn keep_opened(&mut self, path: &Path, bytes: Vec<u8>) {
-        self.opened = std::fs::metadata(path)
-            .ok()
-            .map(|m| (mail_key(path), m.len(), m.modified().ok(), bytes));
+        self.opened = std::fs::metadata(path).ok().map(|m| Decrypted {
+            key: mail_key(path),
+            size: m.len(),
+            mtime: m.modified().ok(),
+            bytes,
+        });
     }
 
     /// What a decrypted message tells the rest of rmut: its body, for

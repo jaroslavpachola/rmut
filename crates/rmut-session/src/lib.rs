@@ -555,11 +555,10 @@ pub struct Session {
     /// ignore/unignore/hdr_order and the `[filters]` table: how a
     /// message's parts turn into the text a reader sees.
     pub display: message::Display,
-    /// The last message opened by PGP, as it reads decrypted: its
-    /// mail_key, size and mtime, then the bytes. Replies, forwards and
-    /// the attachment menu read it from here instead of asking gpg
-    /// again. Kept in memory only.
-    opened: Option<(String, u64, Option<SystemTime>, Vec<u8>)>,
+    /// The last message opened by PGP, as it reads decrypted. Replies,
+    /// forwards and the attachment menu read it from here instead of
+    /// asking gpg again. Kept in memory only.
+    opened: Option<Decrypted>,
     /// Parts marked in the attachment menu for deletion (mutt's
     /// delete-entry): the message and the leaf indices.
     part_marks: Option<(PathBuf, std::collections::BTreeSet<usize>)>,
@@ -638,6 +637,16 @@ pub struct Session {
     /// Where outcomes go. Nothing is kept until a front end installs
     /// a sink, so a session used as a library is silent by default.
     notices: Box<dyn NoticeSink>,
+}
+
+/// A message as it reads decrypted, and which file it was: the file
+/// is known by its mail_key, size and mtime, so a changed one is
+/// opened again rather than read stale.
+struct Decrypted {
+    key: String,
+    size: u64,
+    mtime: Option<SystemTime>,
+    bytes: Vec<u8>,
 }
 
 /// The sink a session starts with: nothing said, nothing kept.
