@@ -110,7 +110,7 @@ pub enum Mode {
         target: EditTarget,
     },
     /// Embedded Neovim (`[gui] editor = "nvim"`): the grid lives in
-    /// [`Editor::Nvim`], every key goes to it, :wq brings the flow back.
+    /// the window's embedded editor, every key goes to it, :wq brings the flow back.
     NvimEdit,
     /// mutt's file browser, opened from a file prompt: the prompt
     /// waits in here and comes back unless a pick answers it, and
