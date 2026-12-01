@@ -3471,7 +3471,11 @@ mod tests {
     #[test]
     fn control_characters_in_a_value_are_escaped() {
         let (cfg, toml) = to_config("set status_chars = \"-*\t%\u{1b}\"\n");
-        assert_eq!(cfg.ui.status_chars.as_deref(), Some("-*\t%\u{1b}"), "{toml}");
+        assert_eq!(
+            cfg.ui.status_chars.as_deref(),
+            Some("-*\t%\u{1b}"),
+            "{toml}"
+        );
     }
 
     #[test]
