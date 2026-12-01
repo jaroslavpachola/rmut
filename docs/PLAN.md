@@ -2881,6 +2881,12 @@ Goal: the bugs the guide found, each with a test that fails first.
 Goal: the checks that stop the next drift, and the small unsafe and
 dependency cleanups.
 
+- [x] e2e in parallel: `run.py -j N` (and `just e2e -j N`) runs the
+      scenarios N at once, each in a process of its own, the CPU count
+      by default, with a 300 s limit per scenario. 102 scenarios: about
+      4 min one after another, 34 s at -j 8, 22 s at -j 16, all green
+      on repeated runs. `just check` and CI get it as they are
+
 - [ ] `[workspace.lints]` holding the policy in one place, `[lints]
       workspace = true` in each crate; `resolver = "3"`;
       `rust-version` set to the toolchain in use

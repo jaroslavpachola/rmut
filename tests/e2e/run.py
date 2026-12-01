@@ -5,6 +5,11 @@ screens and on-disk maildir state.
 Screen matching note: ratatui redraws only changed cells, so captured
 output loses spaces between unchanged regions. All assertions therefore
 match against whitespace-squashed, ANSI-stripped text.
+
+run.py [-j N] [NAME...]: the scenarios run N at once, each in a
+process of its own (the CPU count by default; they mostly wait on a
+screen: 34 s for the suite at -j 8, against 4 min); -j 1
+runs them one after another in this process.
 """
 
 import base64
@@ -6360,33 +6365,105 @@ SCENARIOS = [
 
 
 
+def run_one(scenario):
+    """One scenario in a temp dir of its own: (passed, report line).
+    Whatever rmut it started is closed and reaped however it ended."""
+    tmp = tempfile.mkdtemp(prefix="rmut-e2e-")
+    try:
+        scenario(tmp)
+        return True, f"PASS {scenario.__name__}"
+    except Exception as exc:  # noqa: BLE001 - report and continue
+        return False, f"FAIL {scenario.__name__}: {exc}"
+    finally:
+        while Rmut.live:
+            Rmut.live.pop().close()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# A scenario that has not finished in this long is stuck, not slow:
+# the longest takes well under a minute on its own.
+SCENARIO_TIMEOUT = 300
+
+
+def run_child(name):
+    """A scenario in a process of its own, for -j: nothing it leaves
+    behind (Rmut.live, a fake server's thread, a signal handler) can
+    reach the next one, and a hang costs its own slot only."""
+    try:
+        out = subprocess.run(
+            [sys.executable, os.path.abspath(__file__), "--one", name],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=SCENARIO_TIMEOUT, text=True,
+        ).stdout.strip()
+    except subprocess.TimeoutExpired:
+        return False, f"FAIL {name}: no result after {SCENARIO_TIMEOUT}s"
+    lines = out.splitlines()
+    last = lines[-1] if lines else ""
+    if last.startswith("PASS "):
+        return True, last
+    if last.startswith("FAIL "):
+        return False, out
+    return False, f"FAIL {name}: no result line\n{out}"
+
+
 def main():
     if not os.path.exists(RMUT):
         print(f"missing {RMUT}; run `cargo build` first", file=sys.stderr)
         return 1
+    args = sys.argv[1:]
+    # --one NAME: the child half of -j, one scenario by its exact name.
+    if args[:1] == ["--one"]:
+        by_name = {s.__name__: s for s in SCENARIOS}
+        passed, line = run_one(by_name[args[1]])
+        print(line)
+        return 0 if passed else 1
+    # -j N / -jN / --jobs N: scenarios at once, each in a process of
+    # its own; the CPU count by default, -j 1 runs them in order in
+    # this process, as before.
+    jobs = os.cpu_count() or 1
+    words = []
+    it = iter(args)
+    for arg in it:
+        if arg in ("-j", "--jobs"):
+            jobs = int(next(it))
+        elif arg.startswith("-j"):
+            jobs = int(arg[2:])
+        else:
+            words.append(arg)
+    jobs = max(jobs, 1)
     # run.py [NAME...]: only the scenarios whose name holds one of the
     # words (scenario_urls, or just urls); all of them without any.
-    words = sys.argv[1:]
     scenarios = [s for s in SCENARIOS
                  if not words or any(w in s.__name__ for w in words)]
     if not scenarios:
         print(f"no scenario matches {' '.join(words)}", file=sys.stderr)
         return 1
-    failed = 0
-    for scenario in scenarios:
-        tmp = tempfile.mkdtemp(prefix="rmut-e2e-")
-        try:
-            scenario(tmp)
-            print(f"PASS {scenario.__name__}")
-        except Exception as exc:  # noqa: BLE001 - report and continue
-            failed += 1
-            print(f"FAIL {scenario.__name__}: {exc}")
-        finally:
-            while Rmut.live:
-                Rmut.live.pop().close()
-            shutil.rmtree(tmp, ignore_errors=True)
-    print(f"{len(scenarios) - failed}/{len(scenarios)} scenarios passed")
-    return 1 if failed else 0
+    started = time.time()
+    failures = []
+    if jobs == 1 or len(scenarios) == 1:
+        for scenario in scenarios:
+            passed, line = run_one(scenario)
+            print(line, flush=True)
+            if not passed:
+                failures.append(line)
+    else:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            running = [pool.submit(run_child, s.__name__) for s in scenarios]
+            for done in as_completed(running):
+                passed, line = done.result()
+                print(line, flush=True)
+                if not passed:
+                    failures.append(line)
+    print(f"{len(scenarios) - len(failures)}/{len(scenarios)} scenarios passed"
+          f" in {time.time() - started:.0f}s (-j {jobs})")
+    # Finishing order is not the list's: the failures again, together,
+    # so they are not lost among the passes.
+    if failures and jobs > 1:
+        print("failed:")
+        for line in failures:
+            print(f"  {line.splitlines()[0]}")
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

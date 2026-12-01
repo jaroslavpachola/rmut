@@ -17,7 +17,8 @@ lint:
 fmt:
     cargo fmt --all
 
-# just e2e urls signals: only the scenarios with those words in the name
+# just e2e urls signals: only the scenarios with those words in the name;
+# -j N runs N at once (the CPU count by default), -j 1 one after another
 e2e *NAMES:
     cargo build
     python3 tests/e2e/run.py {{NAMES}}
