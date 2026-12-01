@@ -2845,8 +2845,12 @@ Goal: the bugs the guide found, each with a test that fails first.
 - [x] `Imap` drop: closes the job channel and joins without cutting
       the socket, so switching mailboxes mid-job blocks the UI until
       the I/O timeout. `cutoff.cut()` before the join
-- [ ] Password cache: `CACHE` stays locked while `password_command`
-      runs. Release the lock around the command
+- [x] Password cache: `CACHE` stays locked while `password_command`
+      runs. Kept as it is: the lock is what stops two threads (the
+      open, the IDLE watcher, the backfill) from running
+      `password_command` for one account at once, which would be two
+      passphrase prompts. A wait behind another account's prompt is
+      the price; a lock per account would remove it if it ever shows
 - [ ] BEL: `notify` writes `\x07` to stdout from the session, under
       the window too. Make it `Request::Bell`, rung by the terminal
       and ignored by the window (or the desktop bell later)
