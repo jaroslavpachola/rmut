@@ -23,7 +23,7 @@ use rmut_core::{alias, command, compose, maildir, message};
 use rmut_front::{EscPrefix, KeyCode, KeyEvent, KeyModifiers};
 use rmut_session::{
     Answer, Ask, AskKind, Compose, ComposeKind, FrontOp, Function, Key, Outcome, PageSpot, Request,
-    Session, SidebarOp, Wants, default_from, draft_full, expand_tilde, pipe_to, write_draft,
+    Session, SidebarOp, Wants, draft_full, expand_tilde, pipe_to, write_draft,
 };
 
 use rmut_front::editor::{Complete, Edit, History, LineEdit, byte_at};

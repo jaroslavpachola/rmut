@@ -28,7 +28,7 @@ use rmut_front::{
 };
 use rmut_session::{
     Answer, Ask, AskKind, Compose, ComposeKind, FrontOp, Function, Key, Outcome, PageSpot, Request,
-    Session, SidebarOp, Wants, default_from, draft_full, header_value, write_draft,
+    Session, SidebarOp, Wants, draft_full, write_draft,
 };
 
 pub struct Pager {

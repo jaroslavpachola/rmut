@@ -2992,7 +2992,9 @@ tested there; each front end keeps drawing and I/O. The pattern is
 - [ ] Moved whole: `editor_command(config)` (the
       $VISUAL/$EDITOR/vi lookup, 4 copies; done as
       `Mail::editor_command`), `compose_header_lines`
-      and `compose_entries`, `view_compose_entry_with`,
+      and `compose_entries` (done: `rmut_front::compose::{header_lines,
+      entries}`; `file_tab_complete` stays, it is front state over the
+      shared `files::tab` already), `view_compose_entry_with`,
       `file_tab_complete`, `pager_search_step`, `bind_command`
 - [x] Terminal init/restore around child programs (5 pairs, each
       `ratatui::init()` stacking another panic hook) as one
