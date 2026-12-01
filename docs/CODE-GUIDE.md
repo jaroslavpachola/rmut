@@ -1,6 +1,6 @@
 # rmut code guide: Rust through a real mail client
 
-Written against rmut 2.23.0 (commit `5274839`); R108 to R112 have since fixed much of what it lists, and `docs/PLAN.md` (Code health) says which.
+Written against rmut 2.23.0 (tag `v2.23.0`); R108 to R112 have since fixed much of what it lists, and `docs/PLAN.md` (Code health) says which.
 
 ## How to read this guide
 
@@ -8,7 +8,7 @@ This guide teaches Rust by walking through rmut: about 57,000 lines of edition-2
 
 It is written for someone who knows another language and has read the first half of *The Rust Programming Language*. You do not need to know mail. The few mail terms that matter are a **maildir** (one file per message), an **mbox** (one file holding many), **IMAP** (mail on a server), and **MIME parts** (the body and attachments inside a message).
 
-Read the guide with the repo open. Line numbers are as of release 2.23.0 (commit `5274839`) and will drift, so search for the quoted code if a line has moved.
+Read the guide with the repo open. Line numbers are as of release 2.23.0 (tag `v2.23.0`) and will drift, so search for the quoted code if a line has moved.
 
 ### The workspace
 
