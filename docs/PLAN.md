@@ -2835,7 +2835,7 @@ Goal: the bugs the guide found, each with a test that fails first.
 - [x] muttrc import: `quote()` escapes only `\` and `"`; a control
       character in a value writes an invalid config.toml. Quote with
       `toml::Value::String(..).to_string()`; test with a tab and ESC
-- [ ] Keymap overrides: `with_config` walks a `HashMap`, so when two
+- [x] Keymap overrides: `with_config` walks a `HashMap`, so when two
       actions are bound to one key, which wins changes from run to
       run. Walk the names sorted, and warn "x and y both bound to K;
       y wins"

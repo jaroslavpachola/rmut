@@ -423,6 +423,45 @@ pub struct Keymap {
     pub macros_pager: Vec<(KeyPattern, Vec<KeyEvent>, String)>,
 }
 
+/// A config table in name order. A HashMap's own order changes from
+/// run to run, and where two entries meet on one key the order is
+/// what decides.
+fn sorted(table: &HashMap<String, String>) -> Vec<(&String, &String)> {
+    let mut entries: Vec<_> = table.iter().collect();
+    entries.sort();
+    entries
+}
+
+/// One menu's defaults with the config's `[keys.<menu>]` laid over
+/// them: an action keeps one key, a key one action. Two actions named
+/// onto one key: the later name wins, and the clash is a warning.
+fn overrides<A: Copy + PartialEq>(
+    mut map: Vec<(KeyPattern, A)>,
+    over: &HashMap<String, String>,
+    menu: &str,
+    from_name: impl Fn(&str) -> Option<A>,
+    warnings: &mut Vec<String>,
+) -> Vec<(KeyPattern, A)> {
+    let mut named: Vec<(KeyPattern, &str)> = Vec::new();
+    for (action_name, key_str) in sorted(over) {
+        let (Some(action), Some(key)) = (from_name(action_name), parse_key(key_str)) else {
+            warnings.push(format!("bad {menu} binding {action_name} = {key_str:?}"));
+            continue;
+        };
+        if let Some((_, earlier)) = named.iter().find(|(k, _)| *k == key) {
+            warnings.push(format!(
+                "{menu}: {earlier} and {action_name} are both bound to {key_str:?}; \
+                 {action_name} wins"
+            ));
+        }
+        named.retain(|(k, _)| *k != key);
+        named.push((key, action_name));
+        map.retain(|(k, a)| *a != action && *k != key);
+        map.push((key, action));
+    }
+    map
+}
+
 fn index_defaults() -> Vec<(KeyPattern, Function)> {
     use Function::*;
     use KeyCode as K;
@@ -631,30 +670,23 @@ impl Keymap {
         macros_pager: &HashMap<String, String>,
     ) -> (Keymap, Vec<String>) {
         let mut warnings = Vec::new();
-        let mut index = index_defaults();
-        for (action_name, key_str) in index_over {
-            let (Some(action), Some(key)) = (Function::from_name(action_name), parse_key(key_str))
-            else {
-                warnings.push(format!("bad index binding {action_name} = {key_str:?}"));
-                continue;
-            };
-            index.retain(|(k, a)| *a != action && *k != key);
-            index.push((key, action));
-        }
-        let mut pager = pager_defaults();
-        for (action_name, key_str) in pager_over {
-            let (Some(action), Some(key)) =
-                (PagerAction::from_name(action_name), parse_key(key_str))
-            else {
-                warnings.push(format!("bad pager binding {action_name} = {key_str:?}"));
-                continue;
-            };
-            pager.retain(|(k, a)| *a != action && *k != key);
-            pager.push((key, action));
-        }
+        let index = overrides(
+            index_defaults(),
+            index_over,
+            "index",
+            Function::from_name,
+            &mut warnings,
+        );
+        let pager = overrides(
+            pager_defaults(),
+            pager_over,
+            "pager",
+            PagerAction::from_name,
+            &mut warnings,
+        );
         let mut macros = |table: &HashMap<String, String>, menu: &str| {
             let mut out = Vec::new();
-            for (key_str, seq_str) in table {
+            for (key_str, seq_str) in sorted(table) {
                 let (Some(key), Some(seq)) = (parse_key(key_str), parse_sequence(seq_str)) else {
                     warnings.push(format!("bad {menu} macro {key_str} = {seq_str:?}"));
                     continue;
@@ -835,6 +867,31 @@ mod tests {
         assert_eq!(warnings.len(), 1);
         let ev = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE);
         assert_eq!(map.lookup_index(&ev), Some(Function::Quit));
+    }
+
+    /// Two actions bound to one key: the same one wins on every run
+    /// (the later name), and the clash is said rather than settled by
+    /// a HashMap's per-process order.
+    #[test]
+    fn two_actions_on_one_key_settle_the_same_way_every_time() {
+        let x = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE);
+        for _ in 0..20 {
+            // A fresh map each time: a new random seed, a new order.
+            let over: HashMap<String, String> = [("quit", "x"), ("delete", "x"), ("flag", "x")]
+                .into_iter()
+                .map(|(a, k)| (a.to_string(), k.to_string()))
+                .collect();
+            let (map, warnings) =
+                Keymap::with_config(&over, &HashMap::new(), &HashMap::new(), &HashMap::new());
+            assert_eq!(map.lookup_index(&x), Some(Function::Quit));
+            assert_eq!(
+                warnings,
+                [
+                    "index: delete and flag are both bound to \"x\"; flag wins",
+                    "index: flag and quit are both bound to \"x\"; quit wins",
+                ]
+            );
+        }
     }
 
     #[test]
