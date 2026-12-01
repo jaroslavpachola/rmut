@@ -2816,7 +2816,7 @@ Decisions, made going in:
 - **Releases:** R108 is 2.23.1. The refactor rounds go out as patch
   releases when they land, since no behaviour changes.
 
-## R108: the defects (done, unreleased; 2.23.1 when released)
+## R108: the defects (done, 2.23.1)
 
 Goal: the bugs the guide found, each with a test that fails first.
 
@@ -3479,6 +3479,21 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.23.1 (released 2026-12-01)
+
+R108, the defects a read-through of the code found. A server reply
+cut through a character no longer panics the SMTP send, and a `~z`
+size past u64 is refused instead of overflowing. In the window, a
+pager over one attachment part refuses d, u, F, t, j and k as the
+terminal does, instead of acting on the message behind it. A muttrc
+value with a control character imports as valid TOML. Two actions
+remapped to one key settle the same way every run (the later name
+wins, with a warning). The bell rings once, in the terminal only, and
+`:set beep=no` silences it. Changing mailbox while a slow server is
+still sending a message cuts the fetch short instead of freezing the
+screen, and the window's new-mail notifications leave no zombie
+processes. The e2e suite runs in parallel: 4 minutes down to 34 s.
 
 ## 2.23.0 (released 2026-11-27)
 
