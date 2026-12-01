@@ -2862,12 +2862,19 @@ Goal: the bugs the guide found, each with a test that fails first.
 - [x] `is_connection_error` matches the text "server closed the
       connection". Return `io::Error` with kind `UnexpectedEof` from
       `fill()` so the existing `downcast_ref` catches it
-- [ ] Tests: chooser.rs sets `DBUS_SESSION_BUS_ADDRESS` with
+- [x] Tests: chooser.rs sets `DBUS_SESSION_BUS_ADDRESS` with
       `set_var` while other tests read the environment. Hand the
       address to the zbus builder instead, and kill the dbus-daemon
       from a guard's `Drop` so a failed assert does not leak it.
       `remote.rs`'s `with_cache_home` gets the explicit-path `_at`
-      treatment for the same reason
+      treatment for the same reason (`Remote::open_in`; the 14 IMAP
+      tests no longer queue on one lock: rmut-core's suite 2.3 s ->
+      0.5 s)
+- [ ] Left over, for R114: rmut-egui's mailcap tests still `set_var`
+      `MAILCAPS` (4 sites, under their own lock, racing the tests that
+      read the environment). The session finds mailcap files only
+      through the environment; a config or session field for the list
+      would let the tests hand it in
 
 ## R109: lints and hygiene (proposed)
 

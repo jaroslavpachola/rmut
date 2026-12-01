@@ -88,8 +88,13 @@ mod portal {
     /// predict from its handle_token, so the signal is subscribed to
     /// before the call is made and cannot be missed.
     pub fn open_files(title: &str) -> zbus::Result<Chosen> {
+        open_files_on(&Connection::session()?, title)
+    }
+
+    /// [`open_files`] over a given bus connection (a test's private
+    /// bus, rather than the one the environment names).
+    pub(super) fn open_files_on(conn: &Connection, title: &str) -> zbus::Result<Chosen> {
         static SERIAL: AtomicUsize = AtomicUsize::new(0);
-        let conn = Connection::session()?;
         let token = format!(
             "rmut_{}_{}",
             std::process::id(),
@@ -100,8 +105,8 @@ mod portal {
             .map(|n| n.trim_start_matches(':').replace('.', "_"))
             .unwrap_or_default();
         let expected = format!("{DESKTOP_PATH}/request/{sender}/{token}");
-        let mut responses = request(&conn, &expected)?.receive_signal("Response")?;
-        let chooser = Builder::<Proxy>::new(&conn)
+        let mut responses = request(conn, &expected)?.receive_signal("Response")?;
+        let chooser = Builder::<Proxy>::new(conn)
             .destination(DESKTOP)?
             .path(DESKTOP_PATH)?
             .interface("org.freedesktop.portal.FileChooser")?
@@ -117,7 +122,7 @@ mod portal {
         // A portal older than handle_token answers on a path of its
         // own choosing; listen there instead.
         if handle.as_str() != expected {
-            responses = request(&conn, handle.as_str())?.receive_signal("Response")?;
+            responses = request(conn, handle.as_str())?.receive_signal("Response")?;
         }
         let Some(message) = responses.next() else {
             return Err(zbus::Error::Failure("the portal never answered".into()));
@@ -191,14 +196,24 @@ mod tests {
             eprintln!("no dbus-daemon; skipped");
             return;
         };
+        // Killed and reaped however the test ends, a failed assert
+        // included.
+        struct Daemon(std::process::Child);
+        impl Drop for Daemon {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let stdout = daemon.stdout.take().unwrap();
+        let _daemon = Daemon(daemon);
         let mut address = String::new();
-        std::io::BufRead::read_line(
-            &mut std::io::BufReader::new(daemon.stdout.take().unwrap()),
-            &mut address,
-        )
-        .unwrap();
-        // This test is the only one in the crate that talks to a bus.
-        unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", address.trim()) };
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(stdout), &mut address).unwrap();
+        // Both ends get the private bus's address from here, not from
+        // DBUS_SESSION_BUS_ADDRESS: setting the environment races the
+        // tests that read it on other threads.
+        let address = address.trim().to_string();
+        let bus = || zbus::blocking::connection::Builder::address(address.as_str()).unwrap();
 
         struct Fake {
             answer: u32,
@@ -258,17 +273,18 @@ mod tests {
             ),
             (1, Chosen::Cancelled),
         ] {
-            let _portal = zbus::blocking::connection::Builder::session()
-                .unwrap()
+            let _portal = bus()
                 .name("org.freedesktop.portal.Desktop")
                 .unwrap()
                 .serve_at("/org/freedesktop/portal/desktop", Fake { answer })
                 .unwrap()
                 .build()
                 .unwrap();
-            assert_eq!(pick_files("Attach files"), Ok(want));
+            let client = bus().build().unwrap();
+            assert_eq!(
+                portal::open_files_on(&client, "Attach files").map_err(|e| e.to_string()),
+                Ok(want)
+            );
         }
-        let _ = daemon.kill();
-        let _ = daemon.wait();
     }
 }

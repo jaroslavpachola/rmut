@@ -50,6 +50,9 @@ pub struct Remote {
     /// another folder selected, so the next operation selects this
     /// one first.
     reselect: bool,
+    /// `$XDG_CACHE_HOME/rmut`, read once at open: the folder caches
+    /// go under it.
+    cache_base: PathBuf,
 }
 
 /// How many newest headers a first open fetches synchronously; the
@@ -160,8 +163,12 @@ pub fn data_base() -> PathBuf {
 /// the mailbox as the server spells it, so a cache made before rmut
 /// read those names as text is still the one found).
 pub fn cache_dir(account: &str, mailbox: &str) -> PathBuf {
-    cache_base()
-        .join("imap")
+    cache_dir_in(&cache_base(), account, mailbox)
+}
+
+/// [`cache_dir`] under a given base rather than the environment's.
+fn cache_dir_in(base: &Path, account: &str, mailbox: &str) -> PathBuf {
+    base.join("imap")
         .join(sanitize(account))
         .join(sanitize(&imap::encode_mailbox(mailbox)))
 }
@@ -228,7 +235,20 @@ impl Remote {
         account: &Account,
         mailbox: &str,
         password: &str,
+        progress: Progress,
+    ) -> Result<Remote> {
+        Remote::open_in(account, mailbox, password, progress, cache_base())
+    }
+
+    /// [`Remote::open`] with the caches under `cache_base` rather than
+    /// where the environment says: tests give each open a directory of
+    /// its own instead of setting `XDG_CACHE_HOME` under the others.
+    fn open_in(
+        account: &Account,
+        mailbox: &str,
+        password: &str,
         mut progress: Progress,
+        cache_base: PathBuf,
     ) -> Result<Remote> {
         if let Some(host) = account.imap_host.as_deref() {
             progress(&format!("connecting to {host}..."));
@@ -248,6 +268,7 @@ impl Remote {
             progress,
             cutoff,
             reselect: false,
+            cache_base,
         };
         remote.point_at(mailbox)?;
         Ok(remote)
@@ -304,7 +325,7 @@ impl Remote {
         (self.progress)(&format!("opening {mailbox}..."));
         let select = self.client.select(&mailbox)?;
         (self.progress)(&format!("{mailbox}: {} messages", select.exists));
-        let cache = cache_dir(&self.account.name, &mailbox);
+        let cache = cache_dir_in(&self.cache_base, &self.account.name, &mailbox);
         maildir::create(&cache)?;
         let uv_file = cache.join(".uidvalidity");
         let cached_uv: u32 = fs::read_to_string(&uv_file)
@@ -934,17 +955,24 @@ mod tests {
         ]
     }
 
-    fn with_cache_home<T>(f: impl FnOnce() -> T) -> (T, tempfile::TempDir) {
+    /// A fresh cache base per test, handed to the opens inside `f`
+    /// rather than set in the environment (which the other tests read,
+    /// on other threads).
+    fn in_cache<T>(f: impl FnOnce(&Path) -> T) -> (T, tempfile::TempDir) {
         let tmp = tempfile::tempdir().unwrap();
-        // Serialized by rust's test lock? No: tests run in parallel, so
-        // env vars are unsafe to share. Give each test its own subdir
-        // through a process-wide lock held for the whole closure.
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = LOCK.lock().unwrap();
-        unsafe { std::env::set_var("XDG_CACHE_HOME", tmp.path()) };
-        let out = f();
-        unsafe { std::env::remove_var("XDG_CACHE_HOME") };
+        let out = f(tmp.path());
         (out, tmp)
+    }
+
+    /// [`Remote::open`] with its caches under `base`.
+    fn open(
+        base: &Path,
+        account: &Account,
+        mailbox: &str,
+        password: &str,
+        progress: Progress,
+    ) -> Result<Remote> {
+        Remote::open_in(account, mailbox, password, progress, base.to_path_buf())
     }
 
     #[test]
@@ -991,8 +1019,8 @@ mod tests {
     #[test]
     fn open_mirrors_headers_into_cache() {
         let (port, handle) = testserver::imap(open_script());
-        let ((), _tmp) = with_cache_home(|| {
-            let remote = Remote::open(&account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+        let ((), _tmp) = in_cache(|base| {
+            let remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
             let files = maildir::scan(&remote.cache).unwrap();
             assert_eq!(files.len(), 2);
             let seen = files.iter().find(|f| uid_of(&f.path) == Some(10)).unwrap();
@@ -1026,8 +1054,8 @@ mod tests {
             fetch_reply(3, "\\Seen", "Subject: archived\r\n\r\n"),
         ));
         let (port, handle) = testserver::imap(script);
-        let ((), _tmp) = with_cache_home(|| {
-            let mut remote = Remote::open(&account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
             remote.switch("Archive").unwrap();
             assert_eq!(remote.spec, "imap:test/Archive");
             assert_eq!(remote.uidvalidity, 7);
@@ -1051,8 +1079,8 @@ mod tests {
             fetch_reply(12, "", "Subject: third\r\n\r\n"),
         ));
         let (port, handle) = testserver::imap(script);
-        let ((), _tmp) = with_cache_home(|| {
-            let mut remote = Remote::open(&account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
             let arrived = remote.refresh().unwrap();
             assert_eq!(arrived, 1);
             let files = maildir::scan(&remote.cache).unwrap();
@@ -1079,8 +1107,8 @@ mod tests {
             ),
         ));
         let (port, handle) = testserver::imap(script);
-        let ((), _tmp) = with_cache_home(|| {
-            let mut remote = Remote::open(&account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
             let files = maildir::scan(&remote.cache).unwrap();
             let file = files.iter().find(|f| uid_of(&f.path) == Some(10)).unwrap();
             remote.fetch_body(&file.path).unwrap();
@@ -1113,8 +1141,8 @@ mod tests {
             format!("* 1 FETCH (UID 10 BODY[] {{{}}}\r\n{})\r\n", one.len(), one),
         ));
         let (port, handle) = testserver::imap(script);
-        let ((), _tmp) = with_cache_home(|| {
-            let mut remote = Remote::open(&account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
             let mut paths: Vec<PathBuf> = maildir::scan(&remote.cache)
                 .unwrap()
                 .into_iter()
@@ -1144,8 +1172,8 @@ mod tests {
         script.push(Expect::new("EXPUNGE", String::new()));
         script.push(Expect::new("APPEND \"Sent\" (\\Seen)", String::new()));
         let (port, handle) = testserver::imap(script);
-        let ((), _tmp) = with_cache_home(|| {
-            let mut remote = Remote::open(&account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
             let flags = Flags {
                 seen: true,
                 flagged: true,
@@ -1182,8 +1210,8 @@ mod tests {
             "* 2 FETCH (UID 11 FLAGS ())\r\n".into(),
         ));
         let (port, handle) = testserver::imap(script);
-        let ((), _tmp) = with_cache_home(|| {
-            let mut remote = Remote::open(&account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
             assert_eq!(remote.check_new().unwrap(), 0);
         });
         handle.join().unwrap();
@@ -1206,8 +1234,8 @@ mod tests {
             fetch_reply(12, "", "Subject: surprise\r\n\r\n"),
         ));
         let (port, handle) = testserver::imap(script);
-        let ((), _tmp) = with_cache_home(|| {
-            let mut remote = Remote::open(&account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
             assert_eq!(remote.check_new().unwrap(), 1);
             let files = maildir::scan(&remote.cache).unwrap();
             assert_eq!(files.len(), 3);
@@ -1226,8 +1254,8 @@ mod tests {
             "* 2 EXISTS\r\n* OK [UIDVALIDITY 43] changed\r\n".into(),
         ));
         let (port, handle) = testserver::imap(script);
-        let ((), _tmp) = with_cache_home(|| {
-            let mut remote = Remote::open(&account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
             let err = remote.check_new().unwrap_err();
             assert!(
                 format!("{err:#}").contains("UIDVALIDITY changed"),
@@ -1245,8 +1273,8 @@ mod tests {
             "* SEARCH 10 11\r\n".into(),
         ));
         let (port, handle) = testserver::imap(script);
-        let ((), _tmp) = with_cache_home(|| {
-            let mut remote = Remote::open(&account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
             assert_eq!(remote.search_body("invoice").unwrap(), vec![10, 11]);
         });
         handle.join().unwrap();
@@ -1331,8 +1359,8 @@ mod tests {
             fetch_reply(12, "", "Subject: third\r\n\r\n"),
         ));
         let (port, handle) = testserver::imap(script);
-        let ((), _tmp) = with_cache_home(|| {
-            let mut remote = Remote::open(&account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
             assert_eq!(remote.check_new().unwrap(), 1);
             assert_eq!(remote.check_new().unwrap(), 0);
             let files = maildir::scan(&remote.cache).unwrap();
@@ -1350,12 +1378,12 @@ mod tests {
         ];
         script.extend(open_script().into_iter().skip(1)); // no LOGIN
         let (port, handle) = testserver::imap(script);
-        let ((), _tmp) = with_cache_home(|| {
+        let ((), _tmp) = in_cache(|base| {
             let acct = Account {
                 auth: Some("xoauth2".into()),
                 ..account(port)
             };
-            let remote = Remote::open(&acct, "INBOX", "tok", Box::new(|_| {})).unwrap();
+            let remote = open(base, &acct, "INBOX", "tok", Box::new(|_| {})).unwrap();
             assert_eq!(maildir::scan(&remote.cache).unwrap().len(), 2);
         });
         handle.join().unwrap();
@@ -1373,8 +1401,8 @@ mod tests {
             "* STATUS \"Archive\" (UNSEEN 5)\r\n".into(),
         ));
         let (port, handle) = testserver::imap(script);
-        let ((), _tmp) = with_cache_home(|| {
-            let mut remote = Remote::open(&account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
             let folders = remote.folders().unwrap();
             // INBOX (selected) counts its cache maildir: UID 11 is new.
             assert_eq!(folders, vec![("INBOX".into(), 1), ("Archive".into(), 5)]);
@@ -1425,13 +1453,13 @@ mod tests {
             fetch_reply(1, "", "Subject: fresh\r\n\r\n"),
         ));
         let (port, handle) = testserver::imap(script);
-        let ((), _tmp) = with_cache_home(|| {
+        let ((), _tmp) = in_cache(|base| {
             let acct = account(port);
             let cache = {
-                let first = Remote::open(&acct, "INBOX", "pw", Box::new(|_| {})).unwrap();
+                let first = open(base, &acct, "INBOX", "pw", Box::new(|_| {})).unwrap();
                 first.cache.clone()
             };
-            let _second = Remote::open(&acct, "INBOX", "pw", Box::new(|_| {})).unwrap();
+            let _second = open(base, &acct, "INBOX", "pw", Box::new(|_| {})).unwrap();
             let uids: Vec<_> = maildir::scan(&cache)
                 .unwrap()
                 .iter()
