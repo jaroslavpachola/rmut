@@ -15,8 +15,16 @@ use anyhow::{Context, Result, bail, ensure};
 /// wide, because the connections are made from threads (IDLE, the
 /// backfill) that have the account but not the config; the session
 /// sets them from the config at startup and after a `:set`.
-static CONNECT_SECS: AtomicU64 = AtomicU64::new(10);
-static IO_SECS: AtomicU64 = AtomicU64::new(30);
+static CONNECT_SECS: AtomicU64 = AtomicU64::new(DEFAULT_CONNECT_SECS);
+static IO_SECS: AtomicU64 = AtomicU64::new(DEFAULT_IO_SECS);
+
+/// The defaults, here once: the statics start from them, and
+/// `config::Net::default()` reads them, so a session that never set
+/// anything and a config that says nothing agree.
+pub const DEFAULT_CONNECT_SECS: u64 = 10;
+pub const DEFAULT_IO_SECS: u64 = 30;
+/// mutt's $ssl_usesystemcerts, on unless turned off.
+pub const DEFAULT_SYSTEM_CAS: bool = true;
 
 /// Anything shorter than this is not a timeout, it is a way to make
 /// slow servers unusable. IDLE also ticks on the io timeout, so it
@@ -232,7 +240,7 @@ fn connect_tcp(host: &str, port: u16) -> Result<TcpStream> {
 /// TLS handshake happens on connection threads that carry an account
 /// but not a config, exactly like the timeouts.
 static TRUST: Mutex<Trust> = Mutex::new(Trust {
-    system: true,
+    system: DEFAULT_SYSTEM_CAS,
     extra_pem: None,
     config: None,
 });

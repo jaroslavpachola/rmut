@@ -863,9 +863,9 @@ pub struct Net {
 impl Default for Net {
     fn default() -> Self {
         Net {
-            connect_timeout: 10,
-            timeout: 30,
-            system_cas: true,
+            connect_timeout: crate::net::DEFAULT_CONNECT_SECS,
+            timeout: crate::net::DEFAULT_IO_SECS,
+            system_cas: crate::net::DEFAULT_SYSTEM_CAS,
             certificate_file: None,
         }
     }

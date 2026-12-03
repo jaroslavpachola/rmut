@@ -8,6 +8,8 @@ mod external;
 mod folders;
 mod pager;
 mod prefs;
+#[cfg(test)]
+pub(crate) use prefs::prefs_toml;
 mod prompt;
 mod query;
 

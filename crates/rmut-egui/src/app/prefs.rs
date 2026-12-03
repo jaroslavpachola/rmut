@@ -2,7 +2,6 @@
 //! and saving it to gui.toml.
 
 use super::*;
-use std::fmt::Write as _;
 
 impl Gui {
     /// Apply the dialog to the running window: the config's `[gui]`
@@ -52,31 +51,7 @@ impl Gui {
             self.error("no config directory to save into");
             return;
         };
-        let gui = &self.session.config.gui;
-        let mut out = String::from(
-            "# written by rmut-egui's Preferences dialog; loaded over\n# the [gui] section of config.toml\n",
-        );
-        if let Some(size) = gui.size {
-            let _ = writeln!(out, "size = {size}");
-        }
-        if let Some(proportional) = gui.proportional {
-            let _ = writeln!(out, "proportional = {proportional}");
-        }
-        if let Some(inline_images) = gui.inline_images {
-            let _ = writeln!(out, "inline_images = {inline_images}");
-        }
-        for (key, value) in [
-            ("html", &gui.html),
-            ("editor", &gui.editor),
-            ("font", &gui.font),
-            ("terminal", &gui.terminal),
-            ("background", &gui.background),
-            ("foreground", &gui.foreground),
-        ] {
-            if let Some(value) = value {
-                let _ = writeln!(out, "{key} = {value:?}");
-            }
-        }
+        let out = prefs_toml(&self.session.config.gui);
         let result = path
             .parent()
             .map(std::fs::create_dir_all)
@@ -87,4 +62,41 @@ impl Gui {
             Err(err) => self.error(format!("cannot save: {err}")),
         }
     }
+}
+
+/// The Preferences dialog's file: its own settings only, the rest of
+/// `[gui]` staying config.toml's to say. Written through toml, so a
+/// value with a quote or a control character in it still loads.
+pub(crate) fn prefs_toml(gui: &rmut_core::config::Gui) -> String {
+    let mut table = toml::Table::new();
+    if let Some(size) = gui.size {
+        // Through the f32's own digits: 13.3 stays 13.3, not
+        // 13.300000190734863.
+        let size = size.to_string().parse().unwrap_or(f64::from(size));
+        table.insert("size".into(), toml::Value::Float(size));
+    }
+    for (key, value) in [
+        ("proportional", gui.proportional),
+        ("inline_images", gui.inline_images),
+    ] {
+        if let Some(value) = value {
+            table.insert(key.into(), toml::Value::Boolean(value));
+        }
+    }
+    for (key, value) in [
+        ("html", &gui.html),
+        ("editor", &gui.editor),
+        ("font", &gui.font),
+        ("terminal", &gui.terminal),
+        ("background", &gui.background),
+        ("foreground", &gui.foreground),
+    ] {
+        if let Some(value) = value {
+            table.insert(key.into(), toml::Value::String(value.clone()));
+        }
+    }
+    format!(
+        "# written by rmut-egui's Preferences dialog; loaded over\n# the [gui] section of config.toml\n{}",
+        toml::to_string(&table).unwrap_or_default()
+    )
 }

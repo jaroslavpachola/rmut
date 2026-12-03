@@ -3105,7 +3105,7 @@ Goal: states the code forbids become states the compiler forbids.
       tick, and errors from mail sent on the way out were never
       collected for the exit report. Tests for the first two
 
-## R113: one table per fact (proposed)
+## R113: one table per fact (done, unreleased)
 
 Goal: adding a mutt option or an action touches one place.
 
@@ -3183,12 +3183,16 @@ Goal: adding a mutt option or an action touches one place.
       over a result a String never fails; the four that were match
       arms write in the match instead. No `#[allow]`. Found on the
       way, the item below
-- [ ] The window's Preferences dialog writes its `[gui]` overlay by
+- [x] The window's Preferences dialog writes its `[gui]` overlay by
       hand too (`save_prefs` in rmut-egui's `prefs.rs`), a small
       copy of what `to_toml` was, quoting with `{:?}`: Rust's
       escapes, not TOML's, so a control character in a path writes
       a file that does not load. `Gui` serializes now;
-      `toml::to_string` of it would do
+      `toml::to_string` of it would do. Done
+      as `prefs_toml`: the dialog's own keys only (the rest of `[gui]`
+      stays config.toml's, which a whole `Gui` would have shadowed),
+      through a `toml::Table`, the size by its f32 digits; a window
+      test loads a quote and a control character back
 
 ## R114: threads that stop, and the hot paths (proposed)
 
@@ -3237,9 +3241,12 @@ obvious waste goes.
       failure is not kept. The trust test now also holds the sharing,
       the rebuild and the retry. Found on the way: `MAX_LINE`, added
       in this round, had taken `Conn`'s doc comment; it is back
-- [ ] net.rs's timeout and trust statics, whose defaults
+- [x] net.rs's timeout and trust statics, whose defaults
       `Net::default()` repeats, become one `const` source of truth,
-      or an `Arc<NetSettings>` handed to each connection
+      or an `Arc<NetSettings>` handed to each connection. Done the
+      first way: `net::DEFAULT_CONNECT_SECS`, `DEFAULT_IO_SECS` and
+      `DEFAULT_SYSTEM_CAS`, which the statics start from and
+      `Net::default()` reads
 - [x] `apply_sort` uses `sort_by_cached_key` for the lowercased keys
       (it allocates two strings per comparison now); `Vec::remove(0)`
       queues (requests, undo, outbox) become `VecDeque`; the undo

@@ -2260,3 +2260,25 @@ fn a_stuck_file_chooser_gives_way() {
     let (_, asked) = gui.chooser.as_ref().expect("a new request is out");
     assert!(asked.elapsed() < std::time::Duration::from_secs(5));
 }
+
+/// The Preferences file is TOML that loads back to what was saved,
+/// whatever the values hold; it was once written with Rust's escapes,
+/// which TOML does not read for a control character.
+#[test]
+fn the_preferences_file_loads_back() {
+    let gui = rmut_core::config::Gui {
+        size: Some(13.3),
+        proportional: Some(true),
+        font: Some("/fonts/odd \"name\"\u{7}.ttf".into()),
+        terminal: Some("foot -e".into()),
+        ..Default::default()
+    };
+    let text = crate::app::prefs_toml(&gui);
+    assert!(text.contains("size = 13.3\n"), "{text}");
+    let back: rmut_core::config::Gui = toml::from_str(&text).unwrap();
+    assert_eq!(back.size, Some(13.3));
+    assert_eq!(back.proportional, Some(true));
+    assert_eq!(back.font, gui.font);
+    assert_eq!(back.terminal, gui.terminal);
+    assert_eq!(back.html, None);
+}
