@@ -3118,9 +3118,16 @@ Goal: adding a mutt option or an action touches one place.
       that is acceptable)
 - [ ] One option table (mutt name → `Slot` accessor) shared by
       `:set`'s `slot()` and the importer's `State::set`
-- [ ] A `macro_rules!` generating `PagerAction` and `Function` with
+- [x] A `macro_rules!` generating `PagerAction` and `Function` with
       `name()`, `describe()` and `all()` from one list, so a variant
-      cannot be missing from `all()`
+      cannot be missing from `all()`. Done as
+      `rmut_core::named_enum!` (rmut-core's `named` module, with a
+      doctest): each variant is one line, `Variant => "name",
+      "description";`, doc comments kept. The 53 pager actions and 99
+      functions were carried over by script from the old tables, which
+      agreed with each other in order and content; `all()` keeps that
+      order, the help screen's. `PagerAction::all` is `pub` now, as
+      `Function::all` was
 - [ ] Duplicates: `header_named` (command.rs, muttrc.rs); the
       to/cc/bcc check (3 sites in compose.rs) onto `ADDRESS_HEADERS`
       with `eq_ignore_ascii_case`; `imap::read_line` onto `Conn`'s

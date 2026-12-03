@@ -120,62 +120,64 @@ pub fn parse_key(input: &str) -> Option<KeyPattern> {
     Some(KeyPattern { code, mods })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PagerAction {
-    Back,
-    Down,
-    Up,
-    PageDown,
-    PageUp,
-    HalfDown,
-    HalfUp,
-    Top,
-    Bottom,
-    ToggleQuoted,
-    SkipQuoted,
-    NextMsg,
-    PrevMsg,
-    NextUndeleted,
-    PrevUndeleted,
-    Delete,
-    Undelete,
-    Flag,
-    ToggleNew,
-    Tag,
-    Undo,
-    Redraw,
-    Suspend,
-    Headers,
-    Search,
-    SearchNext,
-    SearchPrev,
-    SearchToggle,
-    Attachments,
-    Compose,
-    Reply,
-    GroupReply,
-    ListReply,
-    Forward,
-    Print,
-    Save,
-    Copy,
-    DecryptSave,
-    DecryptCopy,
-    ExtractKeys,
-    MailKey,
-    Pipe,
-    Bounce,
-    Resend,
-    Edit,
-    CreateAlias,
-    EnterCommand,
-    Help,
-    ListAction,
-    ErrorHistory,
-    WhatKey,
-    Urls,
-    /// The body, as shown, to the clipboard.
-    CopyBody,
+rmut_core::named_enum! {
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum PagerAction {
+        Back => "back", "back to the index";
+        Down => "down", "scroll down one line";
+        Up => "up", "scroll up one line";
+        PageDown => "page-down", "page down";
+        PageUp => "page-up", "page up";
+        HalfDown => "half-down", "scroll down half a page";
+        HalfUp => "half-up", "scroll up half a page";
+        Top => "top", "jump to the top";
+        Bottom => "bottom", "jump to the bottom";
+        ToggleQuoted => "toggle-quoted", "show/hide quoted text";
+        SkipQuoted => "skip-quoted", "skip past the quoted text below";
+        NextMsg => "next", "open next message";
+        PrevMsg => "previous", "open previous message";
+        NextUndeleted => "next-undeleted", "open next undeleted message";
+        PrevUndeleted => "previous-undeleted", "open previous undeleted message";
+        Delete => "delete", "delete and advance";
+        Undelete => "undelete", "unmark deletion";
+        Flag => "flag", "toggle flagged mark";
+        ToggleNew => "toggle-new", "toggle read/unread (unbound here: N is the backwards search)";
+        Tag => "tag", "toggle the tag on this message";
+        Undo => "undo", "cancel a held send, or undo the last mark change";
+        Redraw => "refresh", "repaint the screen";
+        Suspend => "suspend", "suspend rmut (fg brings it back)";
+        Headers => "headers", "toggle full headers";
+        Search => "search", "search the displayed text (unlike the index /, which matches messages)";
+        SearchNext => "search-next", "next match of the pager search";
+        SearchPrev => "search-prev", "previous match of the pager search";
+        SearchToggle => "search-toggle", "toggle the search highlighting";
+        Attachments => "attachments", "list message parts";
+        Compose => "compose", "compose a new message";
+        Reply => "reply", "reply to sender";
+        GroupReply => "group-reply", "reply to all";
+        ListReply => "list-reply", "reply to the mailing list only";
+        Forward => "forward", "forward message";
+        Print => "print", "pipe message to the print command";
+        Save => "save", "save (copy + mark deleted) to a mailbox";
+        Copy => "copy", "copy to a mailbox (original stays)";
+        DecryptSave => "decrypt-save", "decrypt-save: the message decrypted, original deleted";
+        DecryptCopy => "decrypt-copy", "decrypt-copy: the message decrypted";
+        ExtractKeys => "extract-keys", "import the PGP keys in the message into gpg";
+        MailKey => "mail-key", "mail a PGP public key";
+        Pipe => "pipe", "pipe raw message to a shell command";
+        Bounce => "bounce", "bounce (resend) message to new recipients";
+        Resend => "resend", "edit the message as a new draft";
+        Edit => "edit", "edit the raw message and replace it";
+        CreateAlias => "create-alias", "add the sender to the alias file";
+        EnterCommand => "enter-command", "run a config command (set/bind/macro/color/...)";
+        Help => "help", "this help";
+        ListAction => "list-action", "act on the message's List-* headers (subscribe, help, ...)";
+        ErrorHistory => "error-history", "show the recent errors";
+        WhatKey => "what-key", "say what a key is (Ctrl+G ends it)";
+        Urls => "urls", "list the message's links, to open or copy one";
+        /// The body, as shown, to the clipboard.
+        CopyBody => "copy-body", "copy the message body to the clipboard";
+    }
 }
 
 impl PagerAction {
@@ -196,183 +198,6 @@ impl PagerAction {
                 | ToggleNew
                 | Tag
         )
-    }
-
-    pub fn name(self) -> &'static str {
-        use PagerAction::*;
-        match self {
-            Back => "back",
-            Down => "down",
-            Up => "up",
-            PageDown => "page-down",
-            PageUp => "page-up",
-            HalfDown => "half-down",
-            HalfUp => "half-up",
-            Top => "top",
-            Bottom => "bottom",
-            ToggleQuoted => "toggle-quoted",
-            SkipQuoted => "skip-quoted",
-            NextMsg => "next",
-            PrevMsg => "previous",
-            NextUndeleted => "next-undeleted",
-            PrevUndeleted => "previous-undeleted",
-            Delete => "delete",
-            Undelete => "undelete",
-            Flag => "flag",
-            ToggleNew => "toggle-new",
-            Tag => "tag",
-            Undo => "undo",
-            Redraw => "refresh",
-            Suspend => "suspend",
-            Headers => "headers",
-            Search => "search",
-            SearchNext => "search-next",
-            SearchPrev => "search-prev",
-            SearchToggle => "search-toggle",
-            Attachments => "attachments",
-            Compose => "compose",
-            Reply => "reply",
-            GroupReply => "group-reply",
-            ListReply => "list-reply",
-            Forward => "forward",
-            Print => "print",
-            Save => "save",
-            Copy => "copy",
-            DecryptSave => "decrypt-save",
-            DecryptCopy => "decrypt-copy",
-            ExtractKeys => "extract-keys",
-            MailKey => "mail-key",
-            Pipe => "pipe",
-            Bounce => "bounce",
-            Resend => "resend",
-            Edit => "edit",
-            CreateAlias => "create-alias",
-            EnterCommand => "enter-command",
-            Help => "help",
-            ListAction => "list-action",
-            ErrorHistory => "error-history",
-            WhatKey => "what-key",
-            Urls => "urls",
-            CopyBody => "copy-body",
-        }
-    }
-
-    pub fn describe(self) -> &'static str {
-        use PagerAction::*;
-        match self {
-            Back => "back to the index",
-            Down => "scroll down one line",
-            Up => "scroll up one line",
-            PageDown => "page down",
-            PageUp => "page up",
-            HalfDown => "scroll down half a page",
-            HalfUp => "scroll up half a page",
-            Top => "jump to the top",
-            Bottom => "jump to the bottom",
-            ToggleQuoted => "show/hide quoted text",
-            SkipQuoted => "skip past the quoted text below",
-            NextMsg => "open next message",
-            PrevMsg => "open previous message",
-            NextUndeleted => "open next undeleted message",
-            PrevUndeleted => "open previous undeleted message",
-            Delete => "delete and advance",
-            Undelete => "unmark deletion",
-            Flag => "toggle flagged mark",
-            ToggleNew => "toggle read/unread (unbound here: N is the backwards search)",
-            Tag => "toggle the tag on this message",
-            Undo => "cancel a held send, or undo the last mark change",
-            Redraw => "repaint the screen",
-            Suspend => "suspend rmut (fg brings it back)",
-            Headers => "toggle full headers",
-            Search => "search the displayed text (unlike the index /, which matches messages)",
-            SearchNext => "next match of the pager search",
-            SearchPrev => "previous match of the pager search",
-            SearchToggle => "toggle the search highlighting",
-            Attachments => "list message parts",
-            Compose => "compose a new message",
-            Reply => "reply to sender",
-            GroupReply => "reply to all",
-            ListReply => "reply to the mailing list only",
-            Forward => "forward message",
-            Print => "pipe message to the print command",
-            Save => "save (copy + mark deleted) to a mailbox",
-            Copy => "copy to a mailbox (original stays)",
-            DecryptSave => "decrypt-save: the message decrypted, original deleted",
-            DecryptCopy => "decrypt-copy: the message decrypted",
-            ExtractKeys => "import the PGP keys in the message into gpg",
-            MailKey => "mail a PGP public key",
-            Pipe => "pipe raw message to a shell command",
-            Bounce => "bounce (resend) message to new recipients",
-            Resend => "edit the message as a new draft",
-            Edit => "edit the raw message and replace it",
-            CreateAlias => "add the sender to the alias file",
-            EnterCommand => "run a config command (set/bind/macro/color/...)",
-            Help => "this help",
-            ListAction => "act on the message's List-* headers (subscribe, help, ...)",
-            ErrorHistory => "show the recent errors",
-            WhatKey => "say what a key is (Ctrl+G ends it)",
-            Urls => "list the message's links, to open or copy one",
-            CopyBody => "copy the message body to the clipboard",
-        }
-    }
-
-    pub(crate) fn all() -> &'static [PagerAction] {
-        use PagerAction::*;
-        &[
-            Back,
-            Down,
-            Up,
-            PageDown,
-            PageUp,
-            HalfDown,
-            HalfUp,
-            Top,
-            Bottom,
-            ToggleQuoted,
-            SkipQuoted,
-            NextMsg,
-            PrevMsg,
-            NextUndeleted,
-            PrevUndeleted,
-            Delete,
-            Undelete,
-            Flag,
-            ToggleNew,
-            Tag,
-            Undo,
-            Redraw,
-            Suspend,
-            Headers,
-            Search,
-            SearchNext,
-            SearchPrev,
-            SearchToggle,
-            Attachments,
-            Compose,
-            Reply,
-            GroupReply,
-            ListReply,
-            Forward,
-            Print,
-            Save,
-            Copy,
-            DecryptSave,
-            DecryptCopy,
-            ExtractKeys,
-            MailKey,
-            Pipe,
-            Bounce,
-            Resend,
-            Edit,
-            CreateAlias,
-            EnterCommand,
-            Help,
-            ListAction,
-            ErrorHistory,
-            WhatKey,
-            Urls,
-            CopyBody,
-        ]
     }
 
     pub fn from_name(name: &str) -> Option<PagerAction> {

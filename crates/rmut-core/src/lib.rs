@@ -15,6 +15,7 @@ pub mod markdown;
 pub mod mbox;
 pub mod message;
 pub mod muttrc;
+pub mod named;
 pub mod net;
 pub mod notice;
 pub mod pattern;

@@ -18,445 +18,130 @@
 use crate::ask::{Ask, PatternOp};
 use crate::{ComposeKind, CopyForm, CopyOp, Session, ThreadOp, ThreadScope};
 
-/// One thing the index can be told to do, under the name mutt gives
-/// it. A front end binds keys or menu items to these; `bind` and
-/// `:exec` name them straight out.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Function {
-    Quit,
-    Abort,
-    Down,
-    Up,
-    PageDown,
-    PageUp,
-    First,
-    Last,
-    View,
-    Delete,
-    Undelete,
-    Flag,
-    ToggleNew,
-    /// Every message in the mailbox marked read, one undo step.
-    /// mutt never had this; asked for (2026-09-01).
-    MarkAllRead,
-    Sync,
-    Compose,
-    Reply,
-    GroupReply,
-    ListReply,
-    Forward,
-    Sort,
-    Limit,
-    Search,
-    SearchReverse,
-    SearchNext,
-    NextNew,
-    PrevNew,
-    NextTagged,
-    PrevTagged,
-    ChangeMailbox,
-    ChangeMailboxReadOnly,
-    Folders,
-    Attachments,
-    FoldThread,
-    FoldAll,
-    Print,
-    Tag,
-    TagPrefix,
-    DeleteThread,
-    UndeleteThread,
-    TagThread,
-    DeleteSubthread,
-    UndeleteSubthread,
-    NextThread,
-    PrevThread,
-    BreakThread,
-    LinkThreads,
-    ReadThread,
-    ReadSubthread,
-    TagSubthread,
-    ParentMessage,
-    RootMessage,
-    EditLabel,
-    ShowVersion,
-    ShowLimit,
-    ToggleWrite,
-    DisplayAddress,
-    PageTop,
-    PageMiddle,
-    PageBottom,
-    Undo,
-    DeletePattern,
-    UndeletePattern,
-    TagPattern,
-    UntagPattern,
-    FetchMail,
-    Save,
-    Copy,
-    DecodeSave,
-    DecodeCopy,
-    DecryptSave,
-    DecryptCopy,
-    ExtractKeys,
-    MailKey,
-    Pipe,
-    Bounce,
-    Resend,
-    Edit,
-    SidebarToggle,
-    SidebarNext,
-    SidebarPrev,
-    SidebarOpen,
-    CreateAlias,
-    Query,
-    Notmuch,
-    EnterCommand,
-    Shell,
-    Redraw,
-    Suspend,
-    Help,
-    /// mutt's next-unread-mailbox: open the next configured mailbox
-    /// holding new mail.
-    NextUnreadMailbox,
-    /// mutt's purge-message: delete, bypassing $trash.
-    PurgeMessage,
-    /// mutt's mark-message: a hotkey that jumps back here.
-    MarkMessage,
-    /// mutt's error-history: the recent complaints on a screen.
-    ErrorHistory,
-    /// mutt's what-key: say what the next keys are.
-    WhatKey,
-    /// mutt's list-action: RFC 2369 List-* actions of the message.
-    ListAction,
-    /// The message's links in a list, to open or copy one (rmut's
-    /// own, urlview built in).
-    Urls,
-    /// rmut's own: the message body, as the pager shows it, to the
-    /// clipboard. Unbound in the index (`y` is mutt's mailbox list).
-    CopyBody,
-    /// rmut's own: the visible messages to `$triage_command`, its
-    /// digest and proposed marks up for review.
-    Triage,
+rmut_core::named_enum! {
+    /// One thing the index can be told to do, under the name mutt gives
+    /// it. A front end binds keys or menu items to these; `bind` and
+    /// `:exec` name them straight out.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Function {
+        Quit => "quit", "quit (writes changes; asks before purging deletions)";
+        Abort => "abort", "quit without saving changes";
+        Down => "down", "next message";
+        Up => "up", "previous message";
+        PageDown => "page-down", "page down";
+        PageUp => "page-up", "page up";
+        First => "first", "first message";
+        Last => "last", "last message";
+        View => "view", "view message";
+        Delete => "delete", "mark for deletion";
+        Undelete => "undelete", "unmark deletion";
+        Flag => "flag", "toggle flagged mark";
+        ToggleNew => "toggle-new", "toggle read/unread";
+        /// Every message in the mailbox marked read, one undo step.
+        /// mutt never had this; asked for (2026-09-01).
+        MarkAllRead => "mark-all-read", "mark every message in the mailbox read";
+        Sync => "sync", "write changes to the maildir";
+        Compose => "compose", "compose a new message";
+        Reply => "reply", "reply to sender";
+        GroupReply => "group-reply", "reply to all";
+        ListReply => "list-reply", "reply to the mailing list only";
+        Forward => "forward", "forward message";
+        Sort => "sort", "choose sort order";
+        Limit => "limit", "limit index by pattern";
+        Search => "search", "search messages by pattern (the pager / searches its text)";
+        SearchReverse => "search-reverse", "search backwards; n then repeats backwards too";
+        SearchNext => "search-next", "repeat last search, the way it was going";
+        NextNew => "next-new", "jump to the next new or unread message";
+        PrevNew => "previous-new", "jump to the previous new or unread message";
+        NextTagged => "next-tagged", "jump to the next tagged message";
+        PrevTagged => "previous-tagged", "jump to the previous tagged message";
+        ChangeMailbox => "change-mailbox", "open a mailbox by path";
+        ChangeMailboxReadOnly => "change-mailbox-readonly", "open a mailbox read-only (Alt+c)";
+        Folders => "folders", "browse nearby mailboxes";
+        Attachments => "attachments", "list message parts";
+        FoldThread => "fold-thread", "fold/unfold current thread";
+        FoldAll => "fold-all", "fold/unfold all threads";
+        Print => "print", "pipe message to the print command";
+        Tag => "tag", "toggle the tag on this message";
+        TagPrefix => "tag-prefix", "apply the next function to tagged messages";
+        DeleteThread => "delete-thread", "mark the whole thread for deletion";
+        UndeleteThread => "undelete-thread", "unmark the whole thread";
+        TagThread => "tag-thread", "tag/untag the whole thread";
+        DeleteSubthread => "delete-subthread", "mark this message and its replies for deletion";
+        UndeleteSubthread => "undelete-subthread", "unmark this message and its replies";
+        NextThread => "next-thread", "jump to the next thread";
+        PrevThread => "previous-thread", "jump to the previous thread";
+        BreakThread => "break-thread", "break the thread in two at this message";
+        LinkThreads => "link-threads", "link the tagged messages under this one";
+        ReadThread => "read-thread", "mark the whole thread read";
+        ReadSubthread => "read-subthread", "mark this message and its replies read";
+        TagSubthread => "tag-subthread", "tag this message and its replies";
+        ParentMessage => "parent-message", "jump to the parent message";
+        RootMessage => "root-message", "jump to the thread's root message";
+        EditLabel => "edit-label", "add, change or clear the X-Label";
+        ShowVersion => "show-version", "show the rmut version";
+        ShowLimit => "show-limit", "show the active limit pattern";
+        ToggleWrite => "toggle-write", "toggle the mailbox's read-only state";
+        DisplayAddress => "display-address", "show the sender's full address";
+        PageTop => "top-page", "move to the top of the page";
+        PageMiddle => "middle-page", "move to the middle of the page";
+        PageBottom => "bottom-page", "move to the bottom of the page";
+        Undo => "undo", "cancel a held send, else undo the last delete/flag/tag/save";
+        DeletePattern => "delete-pattern", "delete every message matching a pattern";
+        UndeletePattern => "undelete-pattern", "undelete every message matching a pattern";
+        TagPattern => "tag-pattern", "tag every message matching a pattern";
+        UntagPattern => "untag-pattern", "untag every message matching a pattern";
+        FetchMail => "fetch-mail", "check for new mail now";
+        Save => "save", "save (copy + mark deleted) to a mailbox";
+        Copy => "copy", "copy to a mailbox (original stays)";
+        DecodeSave => "decode-save", "decode-save: the decoded message, original deleted";
+        DecodeCopy => "decode-copy", "decode-copy: the decoded message";
+        DecryptSave => "decrypt-save", "decrypt-save: the message decrypted, original deleted";
+        DecryptCopy => "decrypt-copy", "decrypt-copy: the message decrypted";
+        ExtractKeys => "extract-keys", "import the PGP keys in the message into gpg";
+        MailKey => "mail-key", "mail a PGP public key";
+        Pipe => "pipe", "pipe raw message to a shell command";
+        Bounce => "bounce", "bounce (resend) message to new recipients";
+        Resend => "resend", "edit the message as a new draft";
+        Edit => "edit", "edit the raw message and replace it";
+        SidebarToggle => "sidebar-toggle", "show/hide the mailbox sidebar";
+        SidebarNext => "sidebar-next", "highlight the next sidebar mailbox";
+        SidebarPrev => "sidebar-prev", "highlight the previous sidebar mailbox";
+        SidebarOpen => "sidebar-open", "open the highlighted sidebar mailbox";
+        CreateAlias => "create-alias", "add the sender to the alias file";
+        Query => "query", "look up addresses with query_command";
+        Notmuch => "notmuch", "notmuch search into a read-only view";
+        EnterCommand => "enter-command", "run a config command (set/bind/macro/color/...)";
+        Shell => "shell-escape", "run a shell command";
+        Redraw => "refresh", "repaint the screen";
+        Suspend => "suspend", "suspend rmut (fg brings it back)";
+        Help => "help", "this help";
+        /// mutt's next-unread-mailbox: open the next configured mailbox
+        /// holding new mail.
+        NextUnreadMailbox => "next-unread-mailbox", "open the next mailbox holding new mail";
+        /// mutt's purge-message: delete, bypassing $trash.
+        PurgeMessage => "purge-message", "mark for deletion, bypassing the trash";
+        /// mutt's mark-message: a hotkey that jumps back here.
+        MarkMessage => "mark-message", "bind a key that jumps back to this message";
+        /// mutt's error-history: the recent complaints on a screen.
+        ErrorHistory => "error-history", "show the recent errors";
+        /// mutt's what-key: say what the next keys are.
+        WhatKey => "what-key", "say what a key is (Ctrl+G ends it)";
+        /// mutt's list-action: RFC 2369 List-* actions of the message.
+        ListAction => "list-action", "act on the message's List-* headers (subscribe, help, ...)";
+        /// The message's links in a list, to open or copy one (rmut's
+        /// own, urlview built in).
+        Urls => "urls", "list the message's links, to open or copy one";
+        /// rmut's own: the message body, as the pager shows it, to the
+        /// clipboard. Unbound in the index (`y` is mutt's mailbox list).
+        CopyBody => "copy-body", "copy the message body to the clipboard";
+        /// rmut's own: the visible messages to `$triage_command`, its
+        /// digest and proposed marks up for review.
+        Triage => "triage", "digest the visible messages and propose marks, by $triage_command";
+    }
 }
 
 impl Function {
-    pub fn name(self) -> &'static str {
-        use Function::*;
-        match self {
-            Quit => "quit",
-            Abort => "abort",
-            Down => "down",
-            Up => "up",
-            PageDown => "page-down",
-            PageUp => "page-up",
-            First => "first",
-            Last => "last",
-            View => "view",
-            Delete => "delete",
-            Undelete => "undelete",
-            Flag => "flag",
-            ToggleNew => "toggle-new",
-            MarkAllRead => "mark-all-read",
-            Sync => "sync",
-            Compose => "compose",
-            Reply => "reply",
-            GroupReply => "group-reply",
-            ListReply => "list-reply",
-            Forward => "forward",
-            Sort => "sort",
-            Limit => "limit",
-            Search => "search",
-            SearchReverse => "search-reverse",
-            SearchNext => "search-next",
-            NextNew => "next-new",
-            PrevNew => "previous-new",
-            NextTagged => "next-tagged",
-            PrevTagged => "previous-tagged",
-            ChangeMailbox => "change-mailbox",
-            ChangeMailboxReadOnly => "change-mailbox-readonly",
-            Folders => "folders",
-            Attachments => "attachments",
-            FoldThread => "fold-thread",
-            FoldAll => "fold-all",
-            Print => "print",
-            Tag => "tag",
-            TagPrefix => "tag-prefix",
-            DeleteThread => "delete-thread",
-            UndeleteThread => "undelete-thread",
-            TagThread => "tag-thread",
-            DeleteSubthread => "delete-subthread",
-            UndeleteSubthread => "undelete-subthread",
-            NextThread => "next-thread",
-            BreakThread => "break-thread",
-            LinkThreads => "link-threads",
-            ReadThread => "read-thread",
-            ReadSubthread => "read-subthread",
-            TagSubthread => "tag-subthread",
-            ParentMessage => "parent-message",
-            RootMessage => "root-message",
-            EditLabel => "edit-label",
-            ShowVersion => "show-version",
-            ShowLimit => "show-limit",
-            ToggleWrite => "toggle-write",
-            DisplayAddress => "display-address",
-            PageTop => "top-page",
-            PageMiddle => "middle-page",
-            PageBottom => "bottom-page",
-            PrevThread => "previous-thread",
-            Undo => "undo",
-            DeletePattern => "delete-pattern",
-            UndeletePattern => "undelete-pattern",
-            TagPattern => "tag-pattern",
-            UntagPattern => "untag-pattern",
-            FetchMail => "fetch-mail",
-            Save => "save",
-            Copy => "copy",
-            DecodeSave => "decode-save",
-            DecodeCopy => "decode-copy",
-            DecryptSave => "decrypt-save",
-            DecryptCopy => "decrypt-copy",
-            ExtractKeys => "extract-keys",
-            MailKey => "mail-key",
-            Pipe => "pipe",
-            Bounce => "bounce",
-            Resend => "resend",
-            Edit => "edit",
-            SidebarToggle => "sidebar-toggle",
-            SidebarNext => "sidebar-next",
-            SidebarPrev => "sidebar-prev",
-            SidebarOpen => "sidebar-open",
-            CreateAlias => "create-alias",
-            Query => "query",
-            Notmuch => "notmuch",
-            EnterCommand => "enter-command",
-            Shell => "shell-escape",
-            Redraw => "refresh",
-            Suspend => "suspend",
-            Help => "help",
-            NextUnreadMailbox => "next-unread-mailbox",
-            PurgeMessage => "purge-message",
-            MarkMessage => "mark-message",
-            ErrorHistory => "error-history",
-            WhatKey => "what-key",
-            ListAction => "list-action",
-            Urls => "urls",
-            CopyBody => "copy-body",
-            Triage => "triage",
-        }
-    }
-
-    pub fn describe(self) -> &'static str {
-        use Function::*;
-        match self {
-            Quit => "quit (writes changes; asks before purging deletions)",
-            Abort => "quit without saving changes",
-            Down => "next message",
-            Up => "previous message",
-            PageDown => "page down",
-            PageUp => "page up",
-            First => "first message",
-            Last => "last message",
-            View => "view message",
-            Delete => "mark for deletion",
-            Undelete => "unmark deletion",
-            Flag => "toggle flagged mark",
-            ToggleNew => "toggle read/unread",
-            MarkAllRead => "mark every message in the mailbox read",
-            Sync => "write changes to the maildir",
-            Compose => "compose a new message",
-            Reply => "reply to sender",
-            GroupReply => "reply to all",
-            ListReply => "reply to the mailing list only",
-            Forward => "forward message",
-            Sort => "choose sort order",
-            Limit => "limit index by pattern",
-            Search => "search messages by pattern (the pager / searches its text)",
-            SearchReverse => "search backwards; n then repeats backwards too",
-            SearchNext => "repeat last search, the way it was going",
-            NextNew => "jump to the next new or unread message",
-            PrevNew => "jump to the previous new or unread message",
-            NextTagged => "jump to the next tagged message",
-            PrevTagged => "jump to the previous tagged message",
-            ChangeMailbox => "open a mailbox by path",
-            ChangeMailboxReadOnly => "open a mailbox read-only (Alt+c)",
-            Folders => "browse nearby mailboxes",
-            Attachments => "list message parts",
-            FoldThread => "fold/unfold current thread",
-            FoldAll => "fold/unfold all threads",
-            Print => "pipe message to the print command",
-            Tag => "toggle the tag on this message",
-            TagPrefix => "apply the next function to tagged messages",
-            DeleteThread => "mark the whole thread for deletion",
-            UndeleteThread => "unmark the whole thread",
-            TagThread => "tag/untag the whole thread",
-            DeleteSubthread => "mark this message and its replies for deletion",
-            UndeleteSubthread => "unmark this message and its replies",
-            NextThread => "jump to the next thread",
-            BreakThread => "break the thread in two at this message",
-            LinkThreads => "link the tagged messages under this one",
-            ReadThread => "mark the whole thread read",
-            ReadSubthread => "mark this message and its replies read",
-            TagSubthread => "tag this message and its replies",
-            ParentMessage => "jump to the parent message",
-            RootMessage => "jump to the thread's root message",
-            EditLabel => "add, change or clear the X-Label",
-            ShowVersion => "show the rmut version",
-            ShowLimit => "show the active limit pattern",
-            ToggleWrite => "toggle the mailbox's read-only state",
-            DisplayAddress => "show the sender's full address",
-            PageTop => "move to the top of the page",
-            PageMiddle => "move to the middle of the page",
-            PageBottom => "move to the bottom of the page",
-            PrevThread => "jump to the previous thread",
-            Undo => "cancel a held send, else undo the last delete/flag/tag/save",
-            DeletePattern => "delete every message matching a pattern",
-            UndeletePattern => "undelete every message matching a pattern",
-            TagPattern => "tag every message matching a pattern",
-            UntagPattern => "untag every message matching a pattern",
-            FetchMail => "check for new mail now",
-            Save => "save (copy + mark deleted) to a mailbox",
-            DecodeSave => "decode-save: the decoded message, original deleted",
-            DecodeCopy => "decode-copy: the decoded message",
-            DecryptSave => "decrypt-save: the message decrypted, original deleted",
-            DecryptCopy => "decrypt-copy: the message decrypted",
-            ExtractKeys => "import the PGP keys in the message into gpg",
-            MailKey => "mail a PGP public key",
-            Copy => "copy to a mailbox (original stays)",
-            Pipe => "pipe raw message to a shell command",
-            Bounce => "bounce (resend) message to new recipients",
-            Resend => "edit the message as a new draft",
-            Edit => "edit the raw message and replace it",
-            SidebarToggle => "show/hide the mailbox sidebar",
-            SidebarNext => "highlight the next sidebar mailbox",
-            SidebarPrev => "highlight the previous sidebar mailbox",
-            SidebarOpen => "open the highlighted sidebar mailbox",
-            CreateAlias => "add the sender to the alias file",
-            Query => "look up addresses with query_command",
-            Notmuch => "notmuch search into a read-only view",
-            EnterCommand => "run a config command (set/bind/macro/color/...)",
-            Shell => "run a shell command",
-            Redraw => "repaint the screen",
-            Suspend => "suspend rmut (fg brings it back)",
-            Help => "this help",
-            NextUnreadMailbox => "open the next mailbox holding new mail",
-            PurgeMessage => "mark for deletion, bypassing the trash",
-            MarkMessage => "bind a key that jumps back to this message",
-            ErrorHistory => "show the recent errors",
-            WhatKey => "say what a key is (Ctrl+G ends it)",
-            ListAction => "act on the message's List-* headers (subscribe, help, ...)",
-            Urls => "list the message's links, to open or copy one",
-            CopyBody => "copy the message body to the clipboard",
-            Triage => "digest the visible messages and propose marks, by $triage_command",
-        }
-    }
-
-    /// Every function, in the order the help screen and a menu bar
-    /// want them.
-    pub fn all() -> &'static [Function] {
-        use Function::*;
-        &[
-            Quit,
-            Abort,
-            Down,
-            Up,
-            PageDown,
-            PageUp,
-            First,
-            Last,
-            View,
-            Delete,
-            Undelete,
-            Flag,
-            ToggleNew,
-            MarkAllRead,
-            Sync,
-            Compose,
-            Reply,
-            GroupReply,
-            ListReply,
-            Forward,
-            Sort,
-            Limit,
-            Search,
-            SearchReverse,
-            SearchNext,
-            NextNew,
-            PrevNew,
-            NextTagged,
-            PrevTagged,
-            ChangeMailbox,
-            ChangeMailboxReadOnly,
-            Folders,
-            Attachments,
-            FoldThread,
-            FoldAll,
-            Print,
-            Tag,
-            TagPrefix,
-            DeleteThread,
-            UndeleteThread,
-            TagThread,
-            DeleteSubthread,
-            UndeleteSubthread,
-            NextThread,
-            PrevThread,
-            BreakThread,
-            LinkThreads,
-            ReadThread,
-            ReadSubthread,
-            TagSubthread,
-            ParentMessage,
-            RootMessage,
-            EditLabel,
-            ShowVersion,
-            ShowLimit,
-            ToggleWrite,
-            DisplayAddress,
-            PageTop,
-            PageMiddle,
-            PageBottom,
-            Undo,
-            DeletePattern,
-            UndeletePattern,
-            TagPattern,
-            UntagPattern,
-            FetchMail,
-            Save,
-            Copy,
-            DecodeSave,
-            DecodeCopy,
-            DecryptSave,
-            DecryptCopy,
-            ExtractKeys,
-            MailKey,
-            Pipe,
-            Bounce,
-            Resend,
-            Edit,
-            SidebarToggle,
-            SidebarNext,
-            SidebarPrev,
-            SidebarOpen,
-            CreateAlias,
-            Query,
-            Notmuch,
-            EnterCommand,
-            Shell,
-            Redraw,
-            Suspend,
-            Help,
-            NextUnreadMailbox,
-            PurgeMessage,
-            MarkMessage,
-            ErrorHistory,
-            WhatKey,
-            ListAction,
-            Urls,
-            CopyBody,
-            Triage,
-        ]
-    }
-
     pub fn from_name(name: &str) -> Option<Function> {
         Function::all().iter().copied().find(|a| a.name() == name)
     }
