@@ -648,6 +648,7 @@ class FakeImap(threading.Thread):
         self.select_delay = 0  # seconds a SELECT dawdles
         self.list_delay = 0  # seconds a LIST dawdles
         self.create_delay = 0  # seconds a CREATE dawdles
+        self.copy_delay = 0  # seconds a UID COPY dawdles
         self.store_delay = 0  # seconds a UID STORE dawdles
         self.noop_delay = 0  # seconds a NOOP (the new-mail check) dawdles
         self.extra_folders = []  # more LIST names, as the server spells them
@@ -732,6 +733,8 @@ class FakeImap(threading.Thread):
                     conn.sendall(f'* STATUS "{name}" (UNSEEN {unseen})\r\n'.encode())
                 elif up.startswith("CREATE"):
                     time.sleep(self.create_delay)
+                elif up.startswith("UID COPY"):
+                    time.sleep(self.copy_delay)
                 elif up.startswith("SELECT"):
                     if self.select_delay:
                         time.sleep(self.select_delay)
@@ -5312,6 +5315,79 @@ imap_tls = false
     r.keys(b"qy")
     r.close()
 
+def scenario_imap_trash_does_not_stop_the_screen(tmp):
+    """R116: $trash on an IMAP purge copies on the connection's thread:
+    the message line says so, Ctrl+G gives up on the copy and purges
+    nothing, and a copy that goes through is followed by the purge."""
+    imap = FakeImap()
+    imap.add(1, {"\\Seen"}, IMAP_MSG.format(
+        sender="sam@remote.example", subject="for the bin",
+        date="Mon, 6 Jul 2026 10:00:00 +0200", mid="t1", body="a body"))
+    imap.add(2, {"\\Seen"}, IMAP_MSG.format(
+        sender="sam@remote.example", subject="a keeper",
+        date="Tue, 7 Jul 2026 10:00:00 +0200", mid="t2", body="a body"))
+    imap.start()
+    cfg = os.path.join(tmp, "trash-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f"""
+[identity]
+email = "alex@example.com"
+[mail]
+poll_seconds = 600
+trash = "imap:slow/Trash"
+[[accounts]]
+name = "slow"
+user = "jane"
+password = "x"
+imap_host = "127.0.0.1"
+imap_port = {imap.port}
+imap_tls = false
+""")
+    env = base_env(tmp, {
+        "RMUT_CONFIG": cfg,
+        "XDG_CACHE_HOME": os.path.join(tmp, "cache"),
+    })
+    r = Rmut("imap:slow", env)
+    r.expect("imap:slow/INBOX", "Msgs:2", "for the bin")
+    imap.copy_delay = 3
+    r.keys(b"=d")  # the first message, deleted
+    r.keys(b"$")
+    r.expect("Purge 1 deleted message")
+    r.keys(b"y")
+    r.expect("copying to the trash", "Ctrl+G aborts")
+    r.keys(b"\x07")
+    r.expect("aborted: copying to the trash")
+    r.settle(1.0)
+    assert not any("EXPUNGE" in c.upper() for c in imap.commands), imap.commands
+    assert 1 in imap.msgs
+    # Again, left to finish: the copy, then the purge.
+    imap.copy_delay = 2
+    r.keys(b"$")
+    r.expect("Purge 1 deleted message")
+    r.keys(b"y")
+    r.expect("copying to the trash", "Ctrl+G aborts")
+    r.expect("synced: 1 deleted", timeout=8)
+    ups = [c.upper() for c in imap.commands]
+    copies = [i for i, c in enumerate(ups) if "UID COPY" in c]
+    expunges = [i for i, c in enumerate(ups) if "EXPUNGE" in c]
+    assert copies and expunges and copies[-1] < expunges[0], imap.commands
+    assert 1 not in imap.msgs and 2 in imap.msgs
+    # A purge on the way out: the copy is still out when the screen
+    # goes, and the way out waits for it and the purge after it.
+    imap.copy_delay = 1
+    copied = len(copies)
+    r.buf = ""
+    r.keys(b"=dq")
+    r.expect("Quit rmut?")
+    r.keys(b"y")
+    r.expect("Purge 1 deleted message")
+    r.keys(b"y")
+    wait_for(lambda: 2 not in imap.msgs, desc="purged on the way out")
+    ups = [c.upper() for c in imap.commands]
+    assert len([c for c in ups if "UID COPY" in c]) == copied + 1, imap.commands
+    imap.copy_delay = 0
+    r.close()
+
 def scenario_imap_utf7_folders(tmp):
     """2.16.8: IMAP folder names in modified UTF-7 show as text in the
     browser, and a name typed with accents goes to the server encoded."""
@@ -6469,6 +6545,7 @@ SCENARIOS = [
     scenario_reply_waits_for_its_body,
     scenario_index_functions_wait_for_the_body,
     scenario_folder_commands_do_not_stop_the_screen,
+    scenario_imap_trash_does_not_stop_the_screen,
     scenario_network_open,
     scenario_reply_text,
     scenario_reading_habits,

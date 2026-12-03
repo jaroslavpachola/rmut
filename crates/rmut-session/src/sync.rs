@@ -6,12 +6,9 @@ use super::*;
 impl Session {
     /// Copy every deleted message into the trash mailbox: UID COPY on
     /// the server for IMAP mailboxes, maildir delivery otherwise (the
-    /// deleted mark is dropped on the copy).
-    pub(crate) fn trash_deleted(&mut self, trash: &str) -> Result<()> {
-        // One connection, one conversation: whatever the tick has in
-        // flight is collected first, so the answer waited for is this
-        // job's own.
-        self.settle();
+    /// deleted mark is dropped on the copy). The server's copy comes
+    /// back as the job to send, for the purge to wait on.
+    pub(crate) fn trash_deleted(&mut self, trash: &str) -> Result<Option<Job>> {
         // purge-message bypasses the trash, as in mutt's mx.c.
         let deleted: Vec<PathBuf> = self
             .msgs
@@ -20,12 +17,12 @@ impl Session {
             .map(|m| m.env.file.path.clone())
             .collect();
         match (remote::parse_spec(trash), self.imap_mut()) {
-            (Some((account, folder)), Some(imap)) if imap.facts.account.name == account => imap
-                .blocking(Job::CopyToFolder {
+            (Some((account, folder)), Some(imap)) if imap.facts.account.name == account => {
+                Ok(Some(Job::CopyToFolder {
                     paths: deleted,
                     mailbox: folder.to_string(),
-                })
-                .map(|_| ()),
+                }))
+            }
             (Some(_), _) => anyhow::bail!("trash must be a folder of the open account"),
             (None, Some(_)) => {
                 anyhow::bail!("an IMAP mailbox needs an imap:account/folder trash")
@@ -43,7 +40,7 @@ impl Session {
                     flags.deleted = false;
                     maildir::deliver(&dir, &bytes, flags)?;
                 }
-                Ok(())
+                Ok(None)
             }
         }
     }
@@ -61,11 +58,26 @@ impl Session {
             && let Some(trash) = self.config.mail.trash.clone()
             && trash != self.title
             && expand_tilde(&trash) != self.dir
-            && let Err(err) = self.trash_deleted(&trash)
         {
-            self.error(format!("trash failed: {err:#}; nothing purged"));
-            return;
+            match self.trash_deleted(&trash) {
+                Err(err) => {
+                    self.error(format!("trash failed: {err:#}; nothing purged"));
+                    return;
+                }
+                // The server copies first, and the sync follows when
+                // it has (resume, Pending::Trash).
+                Ok(Some(copy)) => {
+                    self.start(copy, Pending::Trash { purge });
+                    return;
+                }
+                Ok(None) => {}
+            }
         }
+        self.sync_trashed(purge);
+    }
+
+    /// The sync itself, once whatever $trash wanted is there.
+    pub(crate) fn sync_trashed(&mut self, purge: bool) {
         if self.imap().is_some() {
             let mut deletes: Vec<PathBuf> = Vec::new();
             let mut flags: Vec<(PathBuf, maildir::Flags)> = Vec::new();
@@ -269,10 +281,14 @@ impl Session {
 
     /// Whether a sync is out or waiting its turn on the connection.
     pub(crate) fn sync_queued(&self) -> bool {
-        matches!(self.pending, Some(Pending::Sync { .. }))
-            || self
-                .deferred
-                .iter()
-                .any(|d| matches!(d, Deferred::Job(_, Pending::Sync { .. })))
+        matches!(
+            self.pending,
+            Some(Pending::Sync { .. } | Pending::Trash { .. })
+        ) || self.deferred.iter().any(|d| {
+            matches!(
+                d,
+                Deferred::Job(_, Pending::Sync { .. } | Pending::Trash { .. })
+            )
+        })
     }
 }

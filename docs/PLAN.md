@@ -3370,8 +3370,22 @@ triage already do through `have_bodies` and `Again`.
       requests; an e2e scenario with a slow CREATE holds the progress
       line and the note when it lands (on the old code the screen
       stopped and no progress line showed)
-- [ ] `$trash` on a purge: the UID COPY as a job, the sync going on
-      once it answers (a failed copy still stops the purge)
+- [x] `$trash` on a purge: the UID COPY as a job, the sync going on
+      once it answers (a failed copy still stops the purge). Done:
+      `trash_deleted` hands the server's copy back as a job instead of
+      settling and waiting, and `sync` starts it with the new
+      `Pending::Trash { purge }`; its answer runs the rest of the sync
+      (`sync_trashed`), or says "trash failed: ...; nothing purged"
+      and drops a switch queued behind it, as a failed sync does. It
+      holds the keys typed meanwhile, so nothing is marked deleted
+      between the copy and the purge; Ctrl+G gives up on it and
+      purges nothing; `sync_queued` and `wind_down` count it as part
+      of the sync, so a purge on the way out or before a switch still
+      copies and then purges. A local trash is delivered on the spot
+      as before. An e2e scenario with a slow UID COPY holds the
+      progress line, Ctrl+G (no EXPUNGE sent), the copy before the
+      purge, and a purge on quit with the copy still out (the first
+      IMAP test of $trash; on the old code no progress line showed)
 - [ ] Export's header and body fetches; the last `blocking` goes,
       and with it `settle()` everywhere but the way out
 

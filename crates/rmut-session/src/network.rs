@@ -356,6 +356,15 @@ impl Session {
                 }
                 Ok(_) => self.finish_sync(purge, Some(&sent)),
             },
+            Pending::Trash { purge } => match done {
+                Err(err) => {
+                    self.error(format!("trash failed: {err:#}; nothing purged"));
+                    // A switch queued behind it is off too, as after a
+                    // failed sync: the deletions are still here.
+                    self.deferred.retain(|d| !d.holds());
+                }
+                Ok(_) => self.sync_trashed(purge),
+            },
             Pending::Counts(specs) => {
                 if let Ok(Done::Counts(counts)) = done {
                     for (spec, count) in specs.into_iter().zip(counts) {

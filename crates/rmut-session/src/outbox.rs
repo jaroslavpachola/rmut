@@ -77,7 +77,9 @@ impl Session {
             if let Deferred::Job(job, pending) = next
                 && matches!(
                     pending,
-                    Pending::Sync { .. } | Pending::Then { hold: false, .. }
+                    Pending::Sync { .. }
+                        | Pending::Trash { .. }
+                        | Pending::Then { hold: false, .. }
                 )
             {
                 self.start(job, pending);

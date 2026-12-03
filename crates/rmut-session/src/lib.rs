@@ -399,6 +399,9 @@ enum Pending {
     /// A `$` sync: the server has taken the flag changes and the
     /// purge, and the local half follows, for what was sent alone.
     Sync { purge: bool, sent: Sent },
+    /// $trash's copy before a purge: the sync follows once the server
+    /// has it, and a failed copy purges nothing.
+    Trash { purge: bool },
     /// The bodies an operation needed are here: run it again, and
     /// this time it finds everything it wants on disk. The paths are
     /// the ones fetched.
@@ -414,6 +417,7 @@ impl Pending {
     fn holds(&self) -> bool {
         match self {
             Pending::Then { hold, .. } => *hold,
+            Pending::Trash { .. } => true,
             Pending::Again(again, _) => again.holds(),
             _ => false,
         }
