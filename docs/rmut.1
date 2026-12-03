@@ -1,4 +1,4 @@
-.TH RMUT 1 "December 2026" "rmut 2.24.1" "User Commands"
+.TH RMUT 1 "December 2026" "rmut 2.25.0" "User Commands"
 .SH NAME
 rmut \- a mutt-like terminal mail client
 .SH SYNOPSIS
@@ -870,6 +870,9 @@ where m\fIN\fR is the message's place in what was sent. A limit
 narrows what goes; IMAP bodies the cache holds as headers only are
 fetched first; the command runs in the background, and the review
 comes up when it answers.
+.B Ctrl+G
+gives up on a command that is taking too long: it is ended, with
+whatever it started, and triage can be run again.
 .B rmut \-\-export
 writes the same kind of material, uncut, for a command run outside
 rmut.

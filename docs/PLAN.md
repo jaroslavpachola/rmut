@@ -3212,7 +3212,7 @@ obvious waste goes.
       `check_other_mailboxes` keeps its clone: its loop calls
       `&mut self` methods. Open: muttrc's `aliases`
 
-## R115: errors as values (done, unreleased)
+## R115: errors as values (done, 2.25.0)
 
 Goal: operations return what happened; the boundary decides how to
 say it.
@@ -3677,6 +3677,29 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.25.0 (released 2026-12-03)
+
+R115 and most of R113 and R114. Ctrl+G now gives up on a
+`triage_command` that is taking too long: the command is ended, with
+whatever it started, and triage can be run again. Fixed: a cache file
+that failed to write in the middle of an IMAP refresh was taken for a
+dropped connection, so the account reconnected and ran the refresh
+again; now only the network's own errors do that. In the window, a
+file chooser the desktop never answers no longer blocks the next
+"Attach files" for good (after 30 seconds a second one replaces it),
+and looking for an installed terminal for the editor happens once
+instead of on every edit. Sorting by sender, subject, label or
+recipient on a large mailbox works out each message's key once, and
+the TLS setup (the certificate stores) is read once per session
+instead of on every connection. Inside: the session's questions,
+save versus copy, thread scope and message steps are types rather
+than bools; the pager's and the index's function tables come from one
+list each; an IMAP response line is capped across its literals as a
+whole. For crates using rmut-session: `Session::deliver` and the
+folder commands return their errors, `Session::writable` answers
+whether the mailbox may be written, and `abort`/`abortable` cover the
+triage command as well as the network.
 
 ## 2.24.1 (released 2026-12-03)
 
