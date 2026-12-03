@@ -4382,9 +4382,14 @@ so the clickable layer cannot drift from the keymap.
       frames), the wheel moves the view without dragging the cursor
 - [x] The look of a list: a translucent hover wash and a faint zebra
       stripe under the index, the selection full-strength reverse
-- [ ] Tests where logic allows (the menu items queue the right keys);
+- [x] Tests where logic allows (the menu items queue the right keys);
       the pointer itself is the user's to judge. Still owed, with the
-      round judged in daily use first
+      round judged in daily use first. Since held by window tests:
+      the menus' items follow the message and the sort
+      (`the_menus_follow_the_message_and_the_sort`), the row menu
+      copies the body under the pointer (`the_row_menu_copies_the_body`,
+      through copy-body since R116), the pager's menu selects and
+      copies a page
 
 ### G3: a window that changes mail
 
@@ -4406,7 +4411,13 @@ so the clickable layer cannot drift from the keymap.
       terminal given the same keys for parity), and image/* parts
       now also draw inline under their body markers ([gui]
       inline_images, on by default, a Preferences checkbox)
-- [ ] Coverage registry: every `AskKind` handled
+- [x] Coverage registry: every `AskKind` handled. Moot since R112:
+      `AskKind` became `LineAsk` and `KeyAsk`, which the session
+      answers in exhaustive matches, and both fronts put any `Ask` up
+      whole (`open_ask` takes `Ask::Line` and `Ask::Key` as they come),
+      so a new question needs nothing from a front. `FrontOp`'s
+      coverage is the `deny(clippy::wildcard_enum_match_arm)` on each
+      front's `run_front_op`
 
 ### G4: a window that sends mail
 
