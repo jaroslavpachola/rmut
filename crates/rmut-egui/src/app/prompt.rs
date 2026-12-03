@@ -38,14 +38,6 @@ impl Gui {
                             self.print_part();
                         }
                     }
-                    KeyKind::Recall => match key.code {
-                        KeyCode::Char('r') => self.recall_postponed(),
-                        KeyCode::Char('n') => {
-                            let ask = self.session.start_compose(ComposeKind::New);
-                            self.open_ask(ask);
-                        }
-                        _ => {}
-                    },
                 }
             }
             // mutt's "('?' for list)": the file browser, before

@@ -4190,3 +4190,61 @@ fn the_mailcap_list_is_the_sessions_own() {
         Some("sample-view %s")
     );
 }
+
+/// mutt's $recall is the session's: with a draft postponed, a new
+/// message asks (n)ew or (r)ecall at ask, recalls outright at yes,
+/// and never offers at no; n goes on to the new message's questions,
+/// r hands the front the postponed drafts.
+#[test]
+fn a_new_message_goes_by_recall_first() {
+    use crate::{Answer, ComposeKind, FrontOp, Key, KeyAsk, Request};
+    use rmut_core::config::Quad;
+    let postponed = tempfile::tempdir().unwrap();
+    rmut_core::maildir::create(postponed.path()).unwrap();
+    rmut_core::maildir::deliver(
+        postponed.path(),
+        b"To: jane@example.com\nSubject: half done\n\nbody\n",
+        rmut_core::maildir::Flags::default(),
+    )
+    .unwrap();
+    let fixture = |recall: Option<Quad>| {
+        let mut config = Config::default();
+        config.mail.postponed = Some(postponed.path().display().to_string());
+        config.mail.recall = recall;
+        Fixture::with_config(&["one"], config)
+    };
+    let recalled = |f: &mut Fixture| {
+        std::iter::from_fn(|| f.session.take_request())
+            .any(|r| matches!(r, Request::Front(FrontOp::Recall)))
+    };
+    let is_to = |ask: &Option<crate::Ask>| matches!(ask, Some(crate::Ask::Line { label, .. }) if label == "To: ");
+
+    // ask, the default: the question, and each answer.
+    let mut f = fixture(None);
+    let ask = f.session.start_compose(ComposeKind::New);
+    assert!(
+        matches!(&ask, Some(crate::Ask::Key { what: KeyAsk::Recall, label })
+            if label == "(n)ew message or (r)ecall postponed? "),
+        "the recall question"
+    );
+    let next = f
+        .session
+        .answer(Answer::Key(KeyAsk::Recall, Key::Char('n')));
+    assert!(is_to(&next), "n starts the new message");
+    assert!(!recalled(&mut f));
+    let next = f
+        .session
+        .answer(Answer::Key(KeyAsk::Recall, Key::Char('r')));
+    assert!(next.is_none());
+    assert!(recalled(&mut f), "r recalls");
+
+    // yes: recalled without a question.
+    let mut f = fixture(Some(Quad::Yes));
+    assert!(f.session.start_compose(ComposeKind::New).is_none());
+    assert!(recalled(&mut f));
+
+    // no: straight to the new message.
+    let mut f = fixture(Some(Quad::No));
+    assert!(is_to(&f.session.start_compose(ComposeKind::New)));
+    assert!(!recalled(&mut f));
+}

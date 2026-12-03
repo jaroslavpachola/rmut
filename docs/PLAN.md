@@ -2175,7 +2175,15 @@ where the tests are.
       scenario about labels
 - [ ] Left for a follow-up: the same for `PagerAction` (44 more
       functions, 326 lines), and `$recall` becoming an `Ask` instead
-      of the front end's own quadoption branch
+      of the front end's own quadoption branch. `$recall` done after
+      2.27.0: `Session::start_compose(New)` decides it, asking with
+      `KeyAsk::Recall` or handing the front the new
+      `FrontOp::Recall` (its postponed picker), and n goes on to the
+      new message's questions; the copies of the branch in both
+      fronts and their `KeyKind::Recall` prompts are gone, and an
+      uppercase R or N now answers as the lowercase one does, as in
+      every other key question. A session test holds ask, yes and no.
+      `PagerAction` stays open
 ## R89: the envelope odds (done, 2.8.0)
 
 Goal: the send-side options split out of R75 so 2.0 does not wait on

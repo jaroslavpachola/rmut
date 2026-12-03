@@ -188,14 +188,6 @@ impl App {
                 };
                 self.answer_ask(Answer::Key(what, key));
             }
-            KeyKind::Recall => match code {
-                KeyCode::Char('r') => self.recall_postponed(),
-                KeyCode::Char('n') => {
-                    let ask = self.session.start_compose(ComposeKind::New);
-                    self.open_ask(ask);
-                }
-                _ => {}
-            },
             KeyKind::DeleteMailbox { spec } => {
                 if matches!(code, KeyCode::Char('y')) {
                     self.session.delete_folder(&spec);

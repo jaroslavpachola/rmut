@@ -154,6 +154,8 @@ pub enum LineAsk {
 /// way as a [`LineAsk`].
 #[derive(Clone)]
 pub enum KeyAsk {
+    /// mutt's $recall at ask: a new message, or a postponed one?
+    Recall,
     /// mutt's list-action: which RFC 2369 action, out of what the
     /// message offers (None where it offers nothing).
     ListAction {
@@ -1038,6 +1040,15 @@ impl Session {
             other => other,
         };
         match what {
+            KeyAsk::Recall => match key {
+                Key::Char('r') => {
+                    self.requests
+                        .push_back(Request::Front(crate::FrontOp::Recall));
+                    None
+                }
+                Key::Char('n') => self.continue_setup(crate::ComposeKind::New, None, None),
+                _ => None,
+            },
             KeyAsk::AppendConfirm {
                 input,
                 op,

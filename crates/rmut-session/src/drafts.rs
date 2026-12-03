@@ -22,7 +22,28 @@ use crate::{
 impl Session {
     /// Start a draft: new, a reply, or a forward. The first question
     /// comes back, or none when nothing needs asking.
+    ///
+    /// A new message with drafts postponed goes by mutt's $recall
+    /// first: no never offers them, yes recalls outright (the front
+    /// hears [`FrontOp::Recall`](crate::FrontOp::Recall)), and ask, the
+    /// default, asks.
     pub fn start_compose(&mut self, kind: ComposeKind) -> Option<Ask> {
+        if kind == ComposeKind::New && self.has_postponed() {
+            match self.config.mail.recall.unwrap_or(Quad::AskYes) {
+                Quad::No => {}
+                Quad::Yes => {
+                    self.requests
+                        .push_back(Request::Front(crate::FrontOp::Recall));
+                    return None;
+                }
+                Quad::AskYes | Quad::AskNo => {
+                    return Some(Ask::Key {
+                        label: "(n)ew message or (r)ecall postponed? ".into(),
+                        what: KeyAsk::Recall,
+                    });
+                }
+            }
+        }
         let base = match kind {
             ComposeKind::New => None,
             _ => match self.compose_base() {
@@ -133,7 +154,7 @@ impl Session {
         part.is_text || self.display.filters.contains_key(&part.mimetype)
     }
 
-    fn continue_setup(
+    pub(crate) fn continue_setup(
         &mut self,
         kind: ComposeKind,
         base: Option<ComposeBase>,

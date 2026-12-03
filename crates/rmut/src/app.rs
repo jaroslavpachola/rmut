@@ -205,13 +205,10 @@ impl LineKind {
 pub enum KeyKind {
     /// A one-key question the session asked.
     Ask(KeyAsk),
-    Recall,
     /// Confirm printing the selected attachment part.
     PrintPart,
     /// Confirm deleting the selected mailbox.
-    DeleteMailbox {
-        spec: String,
-    },
+    DeleteMailbox { spec: String },
 }
 
 pub enum Prompt {
@@ -637,33 +634,9 @@ impl App {
         self.open_ask(ask);
     }
 
-    /// mutt asks before a new message when there are postponed
-    /// drafts, since recalling one is a menu rather than an answer.
+    /// A draft: the session asks its way in, $recall first for a new
+    /// message with drafts postponed.
     fn start_compose(&mut self, kind: ComposeKind) {
-        if kind == ComposeKind::New && self.session.has_postponed() {
-            // mutt's $recall: no never offers, yes recalls the newest
-            // outright, ask (the default) puts the choice up.
-            match self
-                .session
-                .config
-                .mail
-                .recall
-                .unwrap_or(rmut_core::config::Quad::AskYes)
-            {
-                rmut_core::config::Quad::No => {}
-                rmut_core::config::Quad::Yes => {
-                    self.recall_postponed();
-                    return;
-                }
-                rmut_core::config::Quad::AskYes | rmut_core::config::Quad::AskNo => {
-                    self.prompt = Some(Prompt::Key {
-                        label: "(n)ew message or (r)ecall postponed? ".into(),
-                        kind: KeyKind::Recall,
-                    });
-                    return;
-                }
-            }
-        }
         let ask = self.session.start_compose(kind);
         self.open_ask(ask);
     }
@@ -1037,6 +1010,7 @@ impl App {
             FrontOp::Exit => self.quit = true,
             FrontOp::OpenSelected => self.open_selected(),
             FrontOp::Compose(kind) => self.start_compose(kind),
+            FrontOp::Recall => self.recall_postponed(),
             FrontOp::Resend => self.resend_current(),
             FrontOp::RawEdit => self.start_raw_edit(),
             FrontOp::Attachments => self.open_attachments(),

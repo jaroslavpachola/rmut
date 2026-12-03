@@ -9,31 +9,9 @@ use super::*;
 const CHOOSER_PATIENCE: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl Gui {
-    /// mutt asks before a new message when there are postponed
-    /// drafts, since recalling one is a menu rather than an answer.
+    /// A draft: the session asks its way in, $recall first for a new
+    /// message with drafts postponed.
     pub(super) fn start_compose(&mut self, kind: ComposeKind) {
-        if kind == ComposeKind::New && self.session.has_postponed() {
-            match self
-                .session
-                .config
-                .mail
-                .recall
-                .unwrap_or(rmut_core::config::Quad::AskYes)
-            {
-                rmut_core::config::Quad::No => {}
-                rmut_core::config::Quad::Yes => {
-                    self.recall_postponed();
-                    return;
-                }
-                rmut_core::config::Quad::AskYes | rmut_core::config::Quad::AskNo => {
-                    self.prompt = Some(Prompt::Key {
-                        label: "(n)ew message or (r)ecall postponed? ".into(),
-                        kind: KeyKind::Recall,
-                    });
-                    return;
-                }
-            }
-        }
         let ask = self.session.start_compose(kind);
         self.open_ask(ask);
     }

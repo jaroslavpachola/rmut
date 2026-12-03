@@ -222,6 +222,9 @@ pub enum FrontOp {
     Compose(ComposeKind),
     /// mutt's resend-message: the selected message as a new draft.
     Resend,
+    /// The postponed drafts: the one there is, recalled, or a list to
+    /// pick from ($recall said so, or was asked).
+    Recall,
     /// mutt's `e`: the selected message's own bytes, in an editor.
     RawEdit,
     /// The attachment menu for the selected message.

@@ -236,8 +236,6 @@ pub enum KeyKind {
     Ask(KeyAsk),
     /// Confirm printing the selected attachment part.
     PrintPart,
-    /// mutt's $recall = ask: (n)ew message or (r)ecall postponed?
-    Recall,
 }
 
 pub enum Prompt {
@@ -1013,6 +1011,7 @@ impl Gui {
                 }
             }
             FrontOp::Compose(kind) => self.start_compose(kind),
+            FrontOp::Recall => self.recall_postponed(),
             FrontOp::Resend => self.resend_current(),
             FrontOp::RawEdit => self.start_raw_edit(),
             FrontOp::Attachments => self.open_attachments(),
