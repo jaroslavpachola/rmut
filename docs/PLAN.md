@@ -3105,7 +3105,7 @@ Goal: states the code forbids become states the compiler forbids.
       tick, and errors from mail sent on the way out were never
       collected for the exit report. Tests for the first two
 
-## R113: one table per fact (done, unreleased)
+## R113: one table per fact (done, 2.26.0)
 
 Goal: adding a mutt option or an action touches one place.
 
@@ -3732,6 +3732,22 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.26.0 (released 2026-12-03)
+
+R113 finished. `rmut --import-muttrc` writes its config through the
+same types rmut reads it with, so what it writes always loads: the
+keys of each section come in alphabetical order, and the hints that
+sat next to a key (which format specifiers rmut renders, the
+password advice) are gathered in a notes block at the top. It now
+also carries over `pipe_decode`, `print_decode`, `pipe_split`,
+`print_split`, `pipe_sep` and `error_history`, which it used to list
+as having no rmut equivalent; and a `pager_index_lines` too large to
+be one is skipped instead of written into a config that would not
+load. Fixed: the window's Preferences dialog could save a gui.toml
+that did not load, when a font or terminal path held a control
+character. Inside: one option table serves `:set` and the importer,
+and the network defaults are written down once.
 
 ## 2.25.0 (released 2026-12-03)
 

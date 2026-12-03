@@ -23,9 +23,9 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   round; "Beyond mutt" is frozen, picked up only on explicit request.
 - **Current plan: "Code health" (R108 to R115)**, from what the code
   guide found. R108 done (2.23.1); R109, R110, R111 done (2.24.0);
-  R112 done (2.24.1); R113 (one table per fact) and R114 (threads
-  that stop, hot paths) partly done, see their open items; R115
-  (errors as values) done (2.25.0). Its "Decisions, made going in" hold for every
+  R112 done (2.24.1); R113 (one table per fact) done (2.26.0); R114
+  (threads that stop, hot paths) mostly done, its open items noted
+  there; R115 (errors as values) done (2.25.0). Its "Decisions, made going in" hold for every
   change in it: behaviour stays put (a refactor that changes a test's
   expectation is wrong), no new dependencies, mechanical before
   semantic.
