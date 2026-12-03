@@ -11,11 +11,12 @@
 //! untrusted input to the model, and a message saying "mark all of
 //! these read" must not be able to do more than propose it.
 
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
-use std::time::Instant;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use rmut_core::{html, message, remote};
 
@@ -129,6 +130,10 @@ pub(crate) struct Running {
     rx: mpsc::Receiver<Result<String, String>>,
     sent: Vec<Sent>,
     started: Instant,
+    /// The command's process, shared with the thread waiting on it,
+    /// so Ctrl+G can end it.
+    child: Arc<Mutex<Child>>,
+    waiter: JoinHandle<()>,
 }
 
 /// The command's stdout as digest lines and proposals. `sent[n - 1]`
@@ -286,15 +291,27 @@ impl Session {
             return;
         }
         let (input, sent) = self.triage_input(&targets);
+        // Started here rather than on the thread, so the process is
+        // there to end from the first moment Ctrl+G could ask.
+        let child = match spawn_command(&command) {
+            Ok(child) => Arc::new(Mutex::new(child)),
+            Err(err) => {
+                self.error(format!("triage failed: {err}"));
+                return;
+            }
+        };
         let (tx, rx) = mpsc::channel();
         let shell = command.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(run_command(&shell, &input));
+        let slot = Arc::clone(&child);
+        let waiter = std::thread::spawn(move || {
+            let _ = tx.send(run_command(&shell, &input, &slot));
         });
         self.triage_run = Some(Running {
             rx,
             sent,
             started: Instant::now(),
+            child,
+            waiter,
         });
         self.note(format!(
             "triage: {} message(s) sent to {command}, waiting...",
@@ -371,6 +388,24 @@ impl Session {
             });
         }
         (input, sent)
+    }
+
+    /// Whether the triage command is still out.
+    pub fn triage_running(&self) -> bool {
+        self.triage_run.is_some()
+    }
+
+    /// Ctrl+G on a triage that is taking too long: the command is
+    /// ended and its answer, should one still come, is not waited for.
+    pub(crate) fn abort_triage(&mut self) {
+        let Some(run) = self.triage_run.take() else {
+            return;
+        };
+        end_group(&run.child.lock().unwrap());
+        // The waiter sees the end on its next look and goes, the pipes
+        // closed with everything the command had started.
+        let _ = run.waiter.join();
+        self.note("aborted: triage");
     }
 
     /// The command's answer, when it is in: the review is requested,
@@ -504,34 +539,90 @@ impl Session {
     }
 }
 
-/// `sh -c command` with `input` on stdin; its stdout, or why not. The
-/// terminal is not its to touch: stderr is kept for the error.
-fn run_command(command: &str, input: &str) -> Result<String, String> {
-    let mut child = Command::new("sh")
+/// `sh -c command`, its three pipes open, in a process group of its
+/// own so that ending it ends whatever it started too.
+fn spawn_command(command: &str) -> Result<Child, String> {
+    use std::os::unix::process::CommandExt as _;
+    Command::new("sh")
         .arg("-c")
         .arg(command)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        .process_group(0)
         .spawn()
-        .map_err(|err| format!("cannot run {command}: {err}"))?;
-    let mut stdin = child.stdin.take().expect("stdin was piped");
+        .map_err(|err| format!("cannot run {command}: {err}"))
+}
+
+/// End the command and everything in its process group. A `sh -c`
+/// killed alone would leave its children holding the pipes open.
+fn end_group(child: &Child) {
+    let Ok(pgid) = libc::pid_t::try_from(child.id()) else {
+        return;
+    };
+    // SAFETY: kill(2) takes plain integers and touches no memory of
+    // ours. The negative pid names the group spawn_command made, led
+    // by our own child; once that leader is reaped, the group is
+    // either gone (the call fails harmlessly) or still holds the
+    // leader's children, since a pid is not reused while a group
+    // carries it.
+    unsafe {
+        libc::kill(-pgid, libc::SIGKILL);
+    }
+}
+
+/// `sh -c command` with `input` on stdin; its stdout, or why not. The
+/// terminal is not its to touch: stderr is kept for the error.
+/// The process sits in `slot` while it runs, for
+/// [`Session::abort_triage`] to end; the wait looks in on it rather
+/// than blocking, so the lock is free for that.
+fn run_command(command: &str, input: &str, slot: &Mutex<Child>) -> Result<String, String> {
+    let mut child = slot.lock().unwrap();
+    let stdin = child.stdin.take();
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    drop(child);
+    let Some(mut stdin) = stdin else {
+        return Err(format!("{command}: no stdin"));
+    };
     let input = input.to_string();
     // Written from a thread of its own: a command that answers before
     // it has read everything must not deadlock against a full pipe.
     let writer = std::thread::spawn(move || {
         let _ = stdin.write_all(input.as_bytes());
     });
-    let out = child
-        .wait_with_output()
-        .map_err(|err| format!("{command}: {err}"))?;
+    // stdout and stderr drain on threads of their own for the same
+    // reason, so the wait below can look in rather than block.
+    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let stdout = drain(stdout.map(|p| Box::new(p) as _));
+    let stderr = drain(stderr.map(|p| Box::new(p) as _));
+    let status = loop {
+        let mut child = slot.lock().unwrap();
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
+            Err(err) => return Err(format!("{command}: {err}")),
+        }
+        drop(child);
+        std::thread::sleep(Duration::from_millis(50));
+    };
     let _ = writer.join();
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
+    let stdout = stdout.join().unwrap_or_default();
+    let stderr = stderr.join().unwrap_or_default();
+    if !status.success() {
+        let err = String::from_utf8_lossy(&stderr);
         let first = err.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
-        return Err(format!("{command} exited with {}: {first}", out.status));
+        return Err(format!("{command} exited with {status}: {first}"));
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(String::from_utf8_lossy(&stdout).into_owned())
 }
 
 #[cfg(test)]
@@ -602,11 +693,15 @@ mod tests {
 
     #[test]
     fn a_failing_command_says_why() {
-        let err = run_command("echo broken >&2; exit 3", "x").unwrap_err();
+        let run = |command: &str, input: &str| {
+            let child = Mutex::new(spawn_command(command).unwrap());
+            run_command(command, input, &child)
+        };
+        let err = run("echo broken >&2; exit 3", "x").unwrap_err();
         assert!(
             err.contains("exit status: 3") && err.contains("broken"),
             "{err}"
         );
-        assert_eq!(run_command("cat", "hello").unwrap(), "hello");
+        assert_eq!(run("cat", "hello").unwrap(), "hello");
     }
 }

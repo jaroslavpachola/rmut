@@ -4012,3 +4012,27 @@ fn export_writes_out_what_the_pattern_finds() {
     assert!(first.error.is_some());
     assert!(records.iter().filter(|r| r.error.is_none()).count() == 2);
 }
+
+/// A triage command that hangs is not waited on for good: Ctrl+G
+/// (`abort`) ends it, and a second triage can start.
+#[test]
+fn ctrl_g_gives_up_on_a_hung_triage() {
+    let mut config = Config::default();
+    config.mail.triage_command = Some("sleep 30".into());
+    let mut f = Fixture::with_config(&["one"], config);
+    f.session.run_function(Function::Triage, false, 10);
+    assert!(f.session.triage_running());
+    assert!(f.session.abortable(), "Ctrl+G has the triage to give up on");
+    let asked = std::time::Instant::now();
+    f.session.abort();
+    assert!(
+        asked.elapsed() < std::time::Duration::from_secs(5),
+        "the command was ended, not waited out"
+    );
+    assert!(!f.session.triage_running());
+    assert!(!f.session.abortable());
+    assert_eq!(f.log.last_text(), "aborted: triage");
+    f.session.run_function(Function::Triage, false, 10);
+    assert!(f.session.triage_running(), "a new triage can start");
+    f.session.abort();
+}

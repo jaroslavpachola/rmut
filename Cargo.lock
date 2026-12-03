@@ -2808,6 +2808,7 @@ name = "rmut-session"
 version = "2.24.1"
 dependencies = [
  "anyhow",
+ "libc",
  "mailparse",
  "regex-lite",
  "rmut-core",

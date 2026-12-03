@@ -215,6 +215,21 @@ impl Session {
         self.imap().and_then(Imap::busy)
     }
 
+    /// Whether Ctrl+G has anything to give up on: the connection at
+    /// work, or the triage command out.
+    pub fn abortable(&self) -> bool {
+        self.busy().is_some() || self.triage_running()
+    }
+
+    /// mutt's Ctrl+G: give up on the connection's work when there is
+    /// any, else on a triage command still out.
+    pub fn abort(&mut self) {
+        match self.busy() {
+            Some(_) => self.abort_network(),
+            None => self.abort_triage(),
+        }
+    }
+
     /// mutt's Ctrl+G: give up on whatever the connection is doing.
     /// The operation waiting for it says it was aborted; the next one
     /// gets a fresh connection.

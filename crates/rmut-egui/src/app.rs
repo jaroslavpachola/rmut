@@ -773,11 +773,11 @@ impl Gui {
         }
         // mutt's Ctrl+G: whatever the connection is doing, stop,
         // ahead of anything typed before it.
-        if self.session.busy().is_some()
+        if self.session.abortable()
             && let Some(at) = self.pending_keys.iter().position(is_abort)
         {
             self.pending_keys.remove(at);
-            self.session.abort_network();
+            self.session.abort();
         }
         // While a mailbox is on its way in, the keys are for that one
         // and wait for it.

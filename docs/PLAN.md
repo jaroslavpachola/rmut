@@ -3149,10 +3149,26 @@ obvious waste goes.
 
 - [ ] The triage command and the background open keep their
       `JoinHandle`; Ctrl+G reaches triage; a hung `triage_command`
-      can be given up on
+      can be given up on. Triage done: the command starts on the
+      calling thread in a process group of its own, the waiting thread
+      looks in on it every 50ms instead of blocking (stdout and stderr
+      drain on threads of their own), and `Session::abort` (what both
+      fronts' Ctrl+G now calls when `abortable()`) gives up on the
+      network first and else kills the triage command's whole group,
+      since a killed `sh -c` alone leaves its children holding the
+      pipes. rmut-session takes the workspace's `libc` for the
+      group kill (already in the tree for rmut-front and rmut). A test
+      ends a hung `sleep 30` at once. Open: the background open's
+      thread still has no handle; it finishes on its own and finds
+      nobody, which is safe, just not joined
 - [ ] The `imap.blocking(..)` call sites left in the session (4, plus
       export) become jobs on the worker, finishing the migration
-      worker.rs describes
+      worker.rs describes. Looked at, not done: the four sites
+      (`message_bytes`, `fetch_body`, `on_account`, `trash_deleted`)
+      have 17 synchronous callers between them (reply quoting, pipe,
+      list-action, save, the folder commands, purge to trash), each of
+      which needs a resume path like `have_bodies`' `Again`, and the
+      timing of every one of them changes. Worth its own round
 - [x] The window: `terminal_program` probes once and caches; the
       portal chooser gets a deadline, or a second request replaces a
       stuck one. Done: the probe of the

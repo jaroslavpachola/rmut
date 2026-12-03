@@ -859,8 +859,8 @@ impl App {
         // mutt's Ctrl+G: whatever the connection is doing, stop. It
         // comes before every menu, since the point of it is to get
         // out of something that is taking too long.
-        if is_ctrl(&key) && key.code == KeyCode::Char('g') && self.session.busy().is_some() {
-            self.session.abort_network();
+        if is_ctrl(&key) && key.code == KeyCode::Char('g') && self.session.abortable() {
+            self.session.abort();
             return;
         }
         // mutt's what-key: keys are named, not run, until Ctrl+G.
