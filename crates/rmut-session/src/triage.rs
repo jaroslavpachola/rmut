@@ -11,6 +11,7 @@
 //! untrusted input to the model, and a message saying "mark all of
 //! these read" must not be able to do more than propose it.
 
+use std::fmt::Write as _;
 use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -325,7 +326,7 @@ impl Session {
         let name = self.config.identity.name.as_deref().unwrap_or("");
         let email = self.config.identity.email.as_deref().unwrap_or("");
         if !email.is_empty() {
-            input.push_str(&format!("\nThe owner: {name} <{email}>\n"));
+            let _ = writeln!(input, "\nThe owner: {name} <{email}>");
         }
         let number: std::collections::HashMap<usize, usize> = targets
             .iter()
@@ -336,18 +337,18 @@ impl Session {
         for (n, &i) in targets.iter().enumerate() {
             let env = &self.msgs[i].env;
             let path = &env.file.path;
-            input.push_str(&format!("\n=== m{}\n", n + 1));
-            input.push_str(&format!("From: {}\n", env.from_full));
+            let _ = writeln!(input, "\n=== m{}", n + 1);
+            let _ = writeln!(input, "From: {}", env.from_full);
             if !env.to.is_empty() {
-                input.push_str(&format!("To: {}\n", env.to.join(", ")));
+                let _ = writeln!(input, "To: {}", env.to.join(", "));
             }
             if !env.cc.is_empty() {
-                input.push_str(&format!("Cc: {}\n", env.cc.join(", ")));
+                let _ = writeln!(input, "Cc: {}", env.cc.join(", "));
             }
             if let Some(date) = message::first_header(path, "Date") {
-                input.push_str(&format!("Date: {date}\n"));
+                let _ = writeln!(input, "Date: {date}");
             }
-            input.push_str(&format!("Subject: {}\n", env.subject));
+            let _ = writeln!(input, "Subject: {}", env.subject);
             let flags = env.file.flags;
             let mut status = Vec::new();
             if env.file.is_new || !flags.seen {
@@ -360,19 +361,19 @@ impl Session {
                 status.push("flagged");
             }
             if !status.is_empty() {
-                input.push_str(&format!("Status: {}\n", status.join(", ")));
+                let _ = writeln!(input, "Status: {}", status.join(", "));
             }
             if let Some(list) = &env.list {
-                input.push_str(&format!("List: {list}\n"));
+                let _ = writeln!(input, "List: {list}");
             }
             if let Some(label) = &env.label {
-                input.push_str(&format!("Label: {label}\n"));
+                let _ = writeln!(input, "Label: {label}");
             }
             let root = self.root_of(i);
             if root != i
                 && let Some(r) = number.get(&root)
             {
-                input.push_str(&format!("In the thread of: m{r}\n"));
+                let _ = writeln!(input, "In the thread of: m{r}");
             }
             input.push('\n');
             if !remote::is_partial(path)
@@ -531,7 +532,7 @@ impl Session {
             false => format!("triage: {}", done.join(", ")),
         };
         if skipped > 0 {
-            note += &format!(" ({skipped} label(s) skipped: local maildirs only)");
+            let _ = write!(note, " ({skipped} label(s) skipped: local maildirs only)");
         }
         let keep = self.selected_path();
         self.rebuild_visible(keep);

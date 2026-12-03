@@ -2,6 +2,7 @@
 //! the marks themselves, and the steps undo walks back.
 
 use super::*;
+use std::fmt::Write as _;
 
 impl Session {
     /// What a deletion has to respect: mutt's $flag_safe (a flagged
@@ -147,7 +148,7 @@ impl Session {
         }
         let mut note = format!("undone: {} ({restored} message(s))", step.what);
         if let Some(extra) = &step.note {
-            note += &format!("; {extra}");
+            let _ = write!(note, "; {extra}");
         }
         if !failed.is_empty() {
             self.error(format!("{note}; could not remove {}", failed.join("; ")));

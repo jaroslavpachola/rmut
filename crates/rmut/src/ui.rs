@@ -6,6 +6,7 @@ use ratatui::style::{Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use rmut_core::message::Part;
+use std::fmt::Write as _;
 
 use rmut_front::pager::{Menu, PagerStyle, Row, RowKind, humanize_size, recenter};
 use rmut_front::status;
@@ -273,7 +274,7 @@ fn draw_sidebar(frame: &mut Frame, area: Rect, app: &App) {
         let label = sidebar_label(spec, several);
         let mut text = format!("{}{label}", if open { ">" } else { " " });
         if *new > 0 {
-            text += &format!(" ({new})");
+            let _ = write!(text, " ({new})");
         }
         let mut chars: Vec<char> = text.chars().collect();
         chars.truncate(width.saturating_sub(1));
@@ -565,7 +566,7 @@ fn draw_folders(
         let dir = rmut_core::remote::display_spec(dir, several_accounts);
         let mut text = format!("{:>3} {dir}", i + 1);
         if *new > 0 {
-            text += &format!(" ({new} new)");
+            let _ = write!(text, " ({new} new)");
         }
         let text = format!("{text:<width$}");
         let mut style = Style::new();
@@ -711,7 +712,7 @@ fn draw_message_line(frame: &mut Frame, area: Rect, app: &App) {
         };
         // Completion hints and the like show behind the input.
         if let Some(notice) = app.notice() {
-            text += &format!("  [{}]", notice.text());
+            let _ = write!(text, "  [{}]", notice.text());
         }
         frame.render_widget(Line::from(text), area);
         return;

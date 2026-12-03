@@ -5,6 +5,7 @@
 //! in both; what is missing here is anything interactive (no editor,
 //! no compose menu, no PGP prompts).
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -141,11 +142,11 @@ pub fn send(config: &Config, out: &Outgoing) -> Result<String> {
             seen: true,
             ..Default::default()
         };
-        match maildir::deliver(&sent, final_text.as_bytes(), flags) {
-            Ok(_) => note += &format!(", copy in {}", sent.display()),
+        let _ = match maildir::deliver(&sent, final_text.as_bytes(), flags) {
+            Ok(_) => write!(note, ", copy in {}", sent.display()),
             // A failed copy is worth saying, but the mail did go out.
-            Err(err) => note += &format!(", Fcc failed: {err}"),
-        }
+            Err(err) => write!(note, ", Fcc failed: {err}"),
+        };
     }
     Ok(note)
 }

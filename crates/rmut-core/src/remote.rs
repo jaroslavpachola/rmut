@@ -6,6 +6,7 @@
 //! are pushed with UID STORE / EXPUNGE on sync.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::fs;
 use std::io::Read;
 use std::mem;
@@ -180,7 +181,7 @@ pub(crate) fn sanitize(name: &str) -> String {
         if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-') {
             out.push(b as char);
         } else {
-            out.push_str(&format!("%{b:02X}"));
+            let _ = write!(out, "%{b:02X}");
         }
     }
     if out.chars().all(|c| c == '.') {

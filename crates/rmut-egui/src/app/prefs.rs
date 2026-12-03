@@ -2,6 +2,7 @@
 //! and saving it to gui.toml.
 
 use super::*;
+use std::fmt::Write as _;
 
 impl Gui {
     /// Apply the dialog to the running window: the config's `[gui]`
@@ -56,13 +57,13 @@ impl Gui {
             "# written by rmut-egui's Preferences dialog; loaded over\n# the [gui] section of config.toml\n",
         );
         if let Some(size) = gui.size {
-            out += &format!("size = {size}\n");
+            let _ = writeln!(out, "size = {size}");
         }
         if let Some(proportional) = gui.proportional {
-            out += &format!("proportional = {proportional}\n");
+            let _ = writeln!(out, "proportional = {proportional}");
         }
         if let Some(inline_images) = gui.inline_images {
-            out += &format!("inline_images = {inline_images}\n");
+            let _ = writeln!(out, "inline_images = {inline_images}");
         }
         for (key, value) in [
             ("html", &gui.html),
@@ -73,7 +74,7 @@ impl Gui {
             ("foreground", &gui.foreground),
         ] {
             if let Some(value) = value {
-                out += &format!("{key} = {value:?}\n");
+                let _ = writeln!(out, "{key} = {value:?}");
             }
         }
         let result = path

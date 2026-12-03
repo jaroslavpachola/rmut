@@ -3,6 +3,7 @@
 //! mailbox from here; only the selection marking is their own.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 use rmut_core::format::{self, IndexFields};
 use rmut_core::pattern::{self, Pattern};
@@ -98,7 +99,7 @@ pub fn row(
         && !fmt.contains("%M")
         && !fmt.contains("?M?")
     {
-        subject += &format!(" ({n} hidden)");
+        let _ = write!(subject, " ({n} hidden)");
     }
     if depth > 0 {
         // mutt stars the arrow of a message the subject fallback

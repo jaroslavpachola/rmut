@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
@@ -462,21 +463,19 @@ fn render(part: &ParsedMail, disp: &Display, out: &mut String) -> bool {
             .and_then(|raw| run_filter(command, &raw));
         return match text {
             Ok(text) => {
-                out.push_str(&format!("[-- Autoview using {command} --]\n\n{text}"));
+                let _ = write!(out, "[-- Autoview using {command} --]\n\n{text}");
                 ensure_newline(out);
                 true
             }
             Err(err) => {
-                out.push_str(&format!("[-- filter {command} failed: {err:#} --]\n"));
+                let _ = writeln!(out, "[-- filter {command} failed: {err:#} --]");
                 false
             }
         };
     }
     if let Some(what) = deleted_part(part) {
         gap(out);
-        out.push_str(&format!(
-            "[-- This {what} attachment has been deleted --]\n"
-        ));
+        let _ = writeln!(out, "[-- This {what} attachment has been deleted --]");
         return false;
     }
     if ty == "message/rfc822" {
@@ -490,7 +489,7 @@ fn render(part: &ParsedMail, disp: &Display, out: &mut String) -> bool {
                 .map(|h| (h.get_key(), rfc2047::value(h)))
                 .collect();
             for (name, value) in weed(&all, &disp.rules) {
-                out.push_str(&format!("{name}: {value}\n"));
+                let _ = writeln!(out, "{name}: {value}");
             }
             out.push('\n');
             return render(&embedded, disp, out);
@@ -521,9 +520,10 @@ fn render(part: &ParsedMail, disp: &Display, out: &mut String) -> bool {
         return true;
     }
     gap(out);
-    out.push_str(&format!(
-        "[-- {ty} is unsupported (use 'v' to view this part) --]\n"
-    ));
+    let _ = writeln!(
+        out,
+        "[-- {ty} is unsupported (use 'v' to view this part) --]"
+    );
     false
 }
 
@@ -612,21 +612,22 @@ fn marker(part: &ParsedMail, count: usize, out: &mut String) {
     gap(out);
     let name =
         rfc2047::first(&part.get_headers(), "Content-Description").or_else(|| part_filename(part));
-    match name {
-        Some(n) => out.push_str(&format!("[-- Attachment #{count}: {n} --]\n")),
-        None => out.push_str(&format!("[-- Attachment #{count} --]\n")),
-    }
+    let _ = match name {
+        Some(n) => writeln!(out, "[-- Attachment #{count}: {n} --]"),
+        None => writeln!(out, "[-- Attachment #{count} --]"),
+    };
     let encoding = part
         .get_headers()
         .get_first_value("Content-Transfer-Encoding")
         .map(|e| e.to_lowercase())
         .unwrap_or_else(|| "7bit".into());
     let size = part.get_body_raw().map(|b| b.len()).unwrap_or(0);
-    out.push_str(&format!(
-        "[-- Type: {}, Encoding: {encoding}, Size: {} --]\n",
+    let _ = writeln!(
+        out,
+        "[-- Type: {}, Encoding: {encoding}, Size: {} --]",
         part.ctype.mimetype,
         pretty_size(size)
-    ));
+    );
 }
 
 /// One blank separator line between rendered pieces, none at the top.

@@ -2,6 +2,7 @@
 //! through the same path the frame uses, and a kittest layout pass
 //! for the painting.
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
@@ -253,7 +254,7 @@ fn pager_scrollbar_jumps_the_view() {
          Date: Mon, 10 Mar 2024 10:00:00 +0000\nMessage-ID: <l1@example.com>\n\n",
     );
     for i in 0..200 {
-        text += &format!("line {i}\n");
+        let _ = writeln!(text, "line {i}");
     }
     fs::write(dir.path().join("cur").join("0001.x:2,S"), text).unwrap();
     let (session, _) = Session::open(dir.path(), Config::default()).unwrap();
@@ -1020,7 +1021,7 @@ fn scrollbar_stays_on_screen_beside_wide_rows() {
          Date: Mon, 10 Mar 2024 10:00:00 +0000\nMessage-ID: <l2@example.com>\n\n",
     );
     for i in 0..200 {
-        text += &format!("line {i}\n");
+        let _ = writeln!(text, "line {i}");
     }
     fs::write(dir.path().join("cur").join("0001.x:2,S"), text).unwrap();
     let config: Config = toml::from_str("[pager]\nindex_lines = 3\n").unwrap();
@@ -1068,7 +1069,7 @@ fn wheel_scrolls_only_the_hovered_region() {
          Date: Mon, 20 Mar 2024 10:00:00 +0000\nMessage-ID: <w1@example.com>\n\n",
     );
     for i in 0..200 {
-        text += &format!("line {i}\n");
+        let _ = writeln!(text, "line {i}");
     }
     fs::write(dir.path().join("cur").join("0100.x:2,S"), text).unwrap();
     let config: Config = toml::from_str("[pager]\nindex_lines = 3\n").unwrap();

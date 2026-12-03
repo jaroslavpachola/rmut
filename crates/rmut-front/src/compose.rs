@@ -3,6 +3,7 @@
 
 use rmut_core::{compose, maildir};
 use rmut_session::{Session, default_from, draft_full, header_value};
+use std::fmt::Write as _;
 
 use crate::pager::humanize_size;
 
@@ -92,7 +93,7 @@ pub fn entries(session: &Session) -> Vec<String> {
             marks += " [unlink]";
         }
         if let Some(name) = &a.name {
-            marks += &format!(" as {name}");
+            let _ = write!(marks, " as {name}");
         }
         out.push(format!(
             "{:<28} {:>8}  {}{}{}",

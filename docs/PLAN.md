@@ -3174,8 +3174,21 @@ Goal: adding a mutt option or an action touches one place.
       addressed; `imap::read_line` reads through `Conn::read_line_bytes`
       under one `net::MAX_LINE`, and keeps its cap over the whole
       response across literals (a test holds that; it had none)
-- [ ] `format_push_string` turned on in `[workspace.lints]` once
-      `to_toml` is gone (179 sites today, 98 of them there)
+- [x] `format_push_string` turned on in `[workspace.lints]` once
+      `to_toml` is gone (179 sites today, 98 of them there). Done:
+      83 sites were left once `to_toml` went (compose.rs 21, the
+      triage prompt 12, pgp.rs and message.rs 8 each, export.rs 7,
+      the rest one to four a file), each now `write!` or `writeln!`
+      into the String with `std::fmt::Write as _` in scope, `let _ =`
+      over a result a String never fails; the four that were match
+      arms write in the match instead. No `#[allow]`. Found on the
+      way, the item below
+- [ ] The window's Preferences dialog writes its `[gui]` overlay by
+      hand too (`save_prefs` in rmut-egui's `prefs.rs`), a small
+      copy of what `to_toml` was, quoting with `{:?}`: Rust's
+      escapes, not TOML's, so a control character in a path writes
+      a file that does not load. `Gui` serializes now;
+      `toml::to_string` of it would do
 
 ## R114: threads that stop, and the hot paths (proposed)
 

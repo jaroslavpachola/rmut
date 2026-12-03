@@ -3,6 +3,7 @@
 //! to handing mail to sendmail(1).
 
 use anyhow::{Context, Result, ensure};
+use std::fmt::Write as _;
 
 use crate::config::{Account, AuthKind};
 use crate::maildir;
@@ -82,13 +83,13 @@ pub fn send(
     let dsn = offers(&caps, "DSN");
     let mut mail_from = format!("MAIL FROM:<{from}>");
     if let Some(ret) = envelope.ret.as_deref().filter(|_| dsn) {
-        mail_from += &format!(" RET={}", ret.to_ascii_uppercase());
+        let _ = write!(mail_from, " RET={}", ret.to_ascii_uppercase());
     }
     command(&mut conn, &mail_from, 250)?;
     for rcpt in rcpts {
         let mut rcpt_to = format!("RCPT TO:<{rcpt}>");
         if let Some(notify) = envelope.notify.as_deref().filter(|_| dsn) {
-            rcpt_to += &format!(" NOTIFY={}", notify.to_ascii_uppercase());
+            let _ = write!(rcpt_to, " NOTIFY={}", notify.to_ascii_uppercase());
         }
         command(&mut conn, &rcpt_to, 250).with_context(|| format!("recipient {rcpt}"))?;
     }

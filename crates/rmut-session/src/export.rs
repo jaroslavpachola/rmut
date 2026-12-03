@@ -8,6 +8,7 @@
 //! gpg never runs here. The body is cleaned the way triage cleans it,
 //! but whole.
 
+use std::fmt::Write as _;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
 
@@ -259,13 +260,13 @@ fn json(r: &Record) -> String {
     // read as an empty message.
     let mut tail = String::new();
     if let Some(attachments) = &r.attachments {
-        tail.push_str(&format!(",\"attachments\":{}", list(attachments)));
+        let _ = write!(tail, ",\"attachments\":{}", list(attachments));
     }
     if let Some(body) = &r.body {
-        tail.push_str(&format!(",\"body\":{}", quote(body)));
+        let _ = write!(tail, ",\"body\":{}", quote(body));
     }
     if let Some(error) = &r.error {
-        tail.push_str(&format!(",\"error\":{}", quote(error)));
+        let _ = write!(tail, ",\"error\":{}", quote(error));
     }
     format!(
         "{{\"message_id\":{},\"mailbox\":{},\"file\":{},\"uid\":{},\"date\":{},\
@@ -298,7 +299,9 @@ fn quote(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
             c => out.push(c),
         }
     }
@@ -314,7 +317,7 @@ fn markdown(r: &Record) -> String {
     let mut out = format!("## {subject}\n\n");
     let mut field = |name: &str, value: &str| {
         if !value.is_empty() {
-            out.push_str(&format!("- {name}: {value}\n"));
+            let _ = writeln!(out, "- {name}: {value}");
         }
     };
     field("From", &r.from);
@@ -338,11 +341,11 @@ fn markdown(r: &Record) -> String {
     // the fence is longer than any backtick run inside.
     let longest = body.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     let fence = "`".repeat(longest.max(2) + 1);
-    out.push_str(&format!("{fence}text\n{body}"));
+    let _ = write!(out, "{fence}text\n{body}");
     if !body.is_empty() && !body.ends_with('\n') {
         out.push('\n');
     }
-    out.push_str(&format!("{fence}\n\n"));
+    let _ = write!(out, "{fence}\n\n");
     out
 }
 

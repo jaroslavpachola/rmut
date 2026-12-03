@@ -2,6 +2,7 @@
 //! the keys a message carries, and an alias from its sender.
 
 use super::*;
+use std::fmt::Write as _;
 
 impl Session {
     /// Copy the message to a mailbox (local maildir path or a folder
@@ -174,7 +175,7 @@ impl Session {
             (CopyOp::Copy, _) => format!("copied {n} to {target}"),
         };
         if !errors.is_empty() {
-            status += &format!("; {} failed: {}", errors.len(), errors.join("; "));
+            let _ = write!(status, "; {} failed: {}", errors.len(), errors.join("; "));
             self.error(status);
         } else {
             self.note(status);

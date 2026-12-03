@@ -4,6 +4,7 @@
 //! a [`History`] for the session; the prompt's meaning stays with it.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::key::{KeyCode, KeyEvent, KeyModifiers};
@@ -274,7 +275,7 @@ impl History {
                 // A tab or newline in an entry would corrupt the file;
                 // both are vanishingly rare in a prompt, and dropped.
                 if !entry.contains(['\t', '\n']) {
-                    out += &format!("{bucket}\t{entry}\n");
+                    let _ = writeln!(out, "{bucket}\t{entry}");
                 }
             }
         }

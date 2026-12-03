@@ -3,6 +3,7 @@
 //! encryption) before a message leaves.
 
 use super::*;
+use std::fmt::Write as _;
 
 impl Session {
     /// Anything due in the outbox goes out; whatever still waits owns
@@ -156,9 +157,9 @@ impl Session {
                     if dir.join("cur").is_dir()
                         && maildir::deliver(&dir, copy.as_bytes(), flags).is_ok()
                     {
-                        note += &format!(", copy in {fcc}");
+                        let _ = write!(note, ", copy in {fcc}");
                     } else {
-                        note += &format!(", Fcc to {fcc} failed");
+                        let _ = write!(note, ", Fcc to {fcc} failed");
                     }
                 } else {
                     match self.imap_mut() {

@@ -3,6 +3,7 @@
 //! edited message stored back.
 
 use super::*;
+use std::fmt::Write as _;
 
 impl Session {
     /// Put an edited message back: on IMAP the edited copy is
@@ -257,7 +258,7 @@ impl Session {
             .map_err(|err| format!("cannot decode: {err:#}"))?;
         let mut text = String::new();
         for (name, value) in &view.brief {
-            text += &format!("{name}: {value}\n");
+            let _ = writeln!(text, "{name}: {value}");
         }
         text.push('\n');
         text += &view.body;

@@ -1,5 +1,6 @@
 //! Draft building and finalizing for outgoing mail.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
@@ -23,20 +24,20 @@ pub struct DraftHeaders {
 pub fn draft_text(h: &DraftHeaders, body: &str) -> String {
     let mut out = String::new();
     if let Some(from) = &h.from {
-        out += &format!("From: {from}\n");
+        let _ = writeln!(out, "From: {from}");
     }
-    out += &format!("To: {}\n", h.to);
+    let _ = writeln!(out, "To: {}", h.to);
     if let Some(cc) = &h.cc
         && !cc.trim().is_empty()
     {
-        out += &format!("Cc: {cc}\n");
+        let _ = writeln!(out, "Cc: {cc}");
     }
-    out += &format!("Subject: {}\n", h.subject);
+    let _ = writeln!(out, "Subject: {}", h.subject);
     if let Some(x) = &h.in_reply_to {
-        out += &format!("In-Reply-To: {x}\n");
+        let _ = writeln!(out, "In-Reply-To: {x}");
     }
     if let Some(x) = &h.references {
-        out += &format!("References: {x}\n");
+        let _ = writeln!(out, "References: {x}");
     }
     out.push('\n');
     out.push_str(body);
@@ -192,7 +193,7 @@ pub fn attribution(fmt: &str, m: &Quoted) -> String {
 pub fn quote(attribution: &str, indent: &str, body: &str) -> String {
     let mut out = format!("{attribution}\n");
     for line in body.lines() {
-        out += &format!("{indent}{line}\n");
+        let _ = writeln!(out, "{indent}{line}");
     }
     out
 }
@@ -325,16 +326,16 @@ pub fn finalize_with(
     ensure!(has_recipients, "no recipients (To/Cc/Bcc)");
     let mut head = head.trim_end().to_string();
     if !header_present(&head, "From") {
-        head += &format!("\nFrom: {from}");
+        let _ = write!(head, "\nFrom: {from}");
     }
     if !header_present(&head, "Date") {
-        head += &format!("\nDate: {date}");
+        let _ = write!(head, "\nDate: {date}");
     }
     if !header_present(&head, "Message-ID") {
-        head += &format!("\nMessage-ID: {msg_id}");
+        let _ = write!(head, "\nMessage-ID: {msg_id}");
     }
     if user_agent && !header_present(&head, "User-Agent") {
-        head += &format!("\n{}", user_agent_header());
+        let _ = write!(head, "\n{}", user_agent_header());
     }
     Ok(format!("{head}\n\n{body}"))
 }
@@ -405,12 +406,12 @@ pub fn attach_line(a: &Attachment) -> String {
         format!("Attach: {p}")
     };
     if let Some(m) = &a.mime {
-        line += &format!(" {m}");
+        let _ = write!(line, " {m}");
     }
     // The @-options sit between the type and the description, where
     // a description is not expected to start with an @.
     if let Some(n) = a.name.as_deref().filter(|n| !n.is_empty()) {
-        line += &format!(" @name=\"{}\"", n.replace('"', ""));
+        let _ = write!(line, " @name=\"{}\"", n.replace('"', ""));
     }
     if a.inline {
         line += " @inline";
@@ -419,7 +420,7 @@ pub fn attach_line(a: &Attachment) -> String {
         line += " @unlink";
     }
     if let Some(d) = &a.description {
-        line += &format!(" {d}");
+        let _ = write!(line, " {d}");
     }
     line
 }
@@ -594,12 +595,12 @@ pub fn body_entity(body: &str, flowed: bool, markdown: bool) -> String {
     };
     let mut out = format!("Content-Type: multipart/alternative; boundary=\"{boundary}\"\r\n\r\n");
     for part in [plain, html] {
-        out += &format!("--{boundary}\r\n{part}");
+        let _ = write!(out, "--{boundary}\r\n{part}");
         if !out.ends_with("\r\n") {
             out += "\r\n";
         }
     }
-    out += &format!("--{boundary}--\r\n");
+    let _ = write!(out, "--{boundary}--\r\n");
     out
 }
 
@@ -723,7 +724,7 @@ fn filename_param(name: &str) -> String {
         if b.is_ascii_alphanumeric() || b"!#$&+-.^_`|~".contains(&b) {
             out.push(b as char);
         } else {
-            out += &format!("%{b:02X}");
+            let _ = write!(out, "%{b:02X}");
         }
     }
     out
@@ -763,7 +764,7 @@ pub fn mixed_entity(
             let mut p =
                 format!("Content-Type: message/rfc822\r\nContent-Disposition: {disposition}\r\n");
             if let Some(d) = &a.description {
-                p += &format!("Content-Description: {}\r\n", one_line_value(d));
+                let _ = write!(p, "Content-Description: {}\r\n", one_line_value(d));
             }
             p += "\r\n";
             p += &String::from_utf8_lossy(&crate::pgp::crlf(&bytes));
@@ -775,7 +776,7 @@ pub fn mixed_entity(
             filename_param(a.send_name()),
         );
         if let Some(d) = &a.description {
-            p += &format!("Content-Description: {}\r\n", one_line_value(d));
+            let _ = write!(p, "Content-Description: {}\r\n", one_line_value(d));
         }
         p += "Content-Transfer-Encoding: base64\r\n\r\n";
         p += &b64_wrapped(&bytes);
@@ -799,13 +800,13 @@ pub fn mixed_entity(
     };
     let mut out = format!("Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n");
     for p in &parts {
-        out += &format!("--{boundary}\r\n");
+        let _ = write!(out, "--{boundary}\r\n");
         out += p;
         if !out.ends_with("\r\n") {
             out += "\r\n";
         }
     }
-    out += &format!("--{boundary}--\r\n");
+    let _ = write!(out, "--{boundary}--\r\n");
     Ok(out)
 }
 

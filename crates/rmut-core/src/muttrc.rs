@@ -4,6 +4,7 @@
 //! kept visible as `# not imported:` comments, never dropped silently.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -459,7 +460,7 @@ pub fn alias_block(aliases: &[String], target: &std::path::Path) -> String {
         target.display()
     );
     for a in aliases {
-        out += &format!("#   {a}\n");
+        let _ = writeln!(out, "#   {a}");
     }
     out
 }
@@ -1981,13 +1982,16 @@ fn convert_sequence(seq: &str) -> Option<String> {
                 if !NAMES.contains(&name.as_str()) {
                     return None; // a mutt function name
                 }
-                out += &format!("<{name}>");
+                let _ = write!(out, "<{name}>");
             }
             '\\' => match chars.next()? {
                 'n' | 'r' => out += "<enter>",
                 't' => out += "<tab>",
                 'e' => out += "<esc>",
-                'c' | 'C' => out += &format!("<ctrl+{}>", chars.next()?.to_ascii_lowercase()),
+                'c' | 'C' => {
+                    let key = chars.next()?.to_ascii_lowercase();
+                    let _ = write!(out, "<ctrl+{key}>");
+                }
                 other => out.push(other),
             },
             c => out.push(c),

@@ -4,6 +4,7 @@
 //! [`Review::lines`] and hand it their keys.
 
 use rmut_session::Triage;
+use std::fmt::Write as _;
 
 use crate::{KeyCode, KeyEvent};
 
@@ -103,7 +104,7 @@ impl Review {
                 p.subject
             );
             if !p.reason.is_empty() {
-                text += &format!(" - {}", p.reason);
+                let _ = write!(text, " - {}", p.reason);
             }
             out.push(Line::Item {
                 index,

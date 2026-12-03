@@ -3,6 +3,7 @@
 //! (RFC 3156) and inline ("armor in the body") messages. Passphrases
 //! are between gpg and its agent; rmut never sees or stores them.
 
+use std::fmt::Write as _;
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
@@ -757,14 +758,14 @@ fn view_inline(cfg: &Pgp, raw: &[u8], leaf: &ParsedMail, text: &str, blocks: &[A
                 });
                 any = true;
                 if framed {
-                    body.push_str(&format!("[-- BEGIN {what} --]\n"));
+                    let _ = writeln!(body, "[-- BEGIN {what} --]");
                 }
                 body.push_str(&in_charset(&opened.plaintext, leaf));
                 if framed {
                     if !body.ends_with('\n') {
                         body.push('\n');
                     }
-                    body.push_str(&format!("[-- END {what} --]\n"));
+                    let _ = writeln!(body, "[-- END {what} --]");
                 }
             }
             Err(err) => {
@@ -1089,13 +1090,15 @@ pub fn sign_entity(cfg: &Pgp, head: &str, entity: &[u8]) -> Result<String> {
     let (sig, micalg) = sign_detached(cfg, entity)?;
     let b = boundary(&[entity, sig.as_bytes()]);
     let mut out = head.trim_end().to_string();
-    out += &format!(
+    let _ = write!(
+        out,
         "\nMIME-Version: 1.0\nContent-Type: multipart/signed; boundary=\"{b}\";\n\tmicalg={micalg}; protocol=\"application/pgp-signature\"\n\n"
     );
-    out += &format!("--{b}\r\n");
+    let _ = write!(out, "--{b}\r\n");
     // Byte-identical to what was signed: entity, then the delimiter.
     out += std::str::from_utf8(entity).expect("entity is built from str");
-    out += &format!(
+    let _ = write!(
+        out,
         "\r\n--{b}\r\nContent-Type: application/pgp-signature\r\n\r\n{}\r\n--{b}--\r\n",
         sig.trim_end()
     );
@@ -1128,11 +1131,16 @@ pub fn encrypt_entity(
     let armor = encrypt(cfg, recipients, sign, entity)?;
     let b = boundary(&[armor.as_bytes()]);
     let mut out = head.trim_end().to_string();
-    out += &format!(
+    let _ = write!(
+        out,
         "\nMIME-Version: 1.0\nContent-Type: multipart/encrypted; boundary=\"{b}\";\n\tprotocol=\"application/pgp-encrypted\"\n\n"
     );
-    out += &format!("--{b}\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n");
-    out += &format!(
+    let _ = write!(
+        out,
+        "--{b}\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n"
+    );
+    let _ = write!(
+        out,
         "--{b}\r\nContent-Type: application/octet-stream\r\n\r\n{}\r\n--{b}--\r\n",
         armor.trim_end()
     );

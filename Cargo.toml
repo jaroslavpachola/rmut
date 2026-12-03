@@ -21,6 +21,9 @@ readme = "README.md"
 [workspace.lints.clippy]
 # Every unsafe block says why it is sound, in a `// SAFETY:` comment.
 undocumented_unsafe_blocks = "warn"
+# `s += &format!(..)` builds a String only to copy it: `write!(s, ..)`
+# (with `std::fmt::Write`) writes into `s` itself.
+format_push_string = "warn"
 
 [workspace.dependencies]
 rmut-core = { path = "crates/rmut-core", version = "2.25.0" }
