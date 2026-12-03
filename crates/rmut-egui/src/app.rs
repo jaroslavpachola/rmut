@@ -632,6 +632,12 @@ impl Gui {
                 Request::Mailto(mailto) => self.start_mailto(&mailto),
                 Request::Ask(ask) => self.open_ask(Some(ask)),
                 Request::Front(op) => self.run_front_op(op),
+                // The window has no folder commands of its own; one
+                // that reaches it is said all the same.
+                Request::Managed(op, done) => match done {
+                    Ok(shown) => self.note(rmut_front::files::managed_note(op, &shown)),
+                    Err(err) => self.error(format!("{err:#}")),
+                },
                 Request::EditFile(path) => self.start_file_edit(&path),
                 Request::Shell(command) => self.start_shell(&command),
                 Request::Suspend => self.not_yet("suspend (minimize the window)"),

@@ -3,15 +3,29 @@
 
 use super::*;
 
+/// Which folder command a [`Request::Managed`] answers, for the front
+/// end to word what happened.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FolderOp {
+    Create,
+    Delete,
+    Rename,
+    /// Subscribe (true) or unsubscribe (false).
+    Subscribe(bool),
+}
+
 impl Session {
     /// mutt's folder management from the browser. A spec names an
     /// `imap:account/folder` of the open account, or a local path; a
     /// remote verb goes to the connection, a local one touches the
-    /// filesystem. Each returns the folder as it should be named, for
-    /// the caller to word what happened.
-    pub fn create_folder(&mut self, spec: &str) -> anyhow::Result<String> {
+    /// filesystem. Each ends in a [`Request::Managed`] with the folder
+    /// as it should be named, or what went wrong, for the caller to
+    /// word: at once for a local one, when the server answers for a
+    /// remote one, the screen going on meanwhile.
+    pub fn create_folder(&mut self, spec: &str) {
         self.manage(
             spec,
+            FolderOp::Create,
             |_account, folder| Manage::Create(folder),
             |path| {
                 maildir::create(&path)?;
@@ -20,9 +34,10 @@ impl Session {
         )
     }
 
-    pub fn delete_folder(&mut self, spec: &str) -> anyhow::Result<String> {
+    pub fn delete_folder(&mut self, spec: &str) {
         self.manage(
             spec,
+            FolderOp::Delete,
             |_account, folder| Manage::Delete(folder),
             |path| {
                 // A maildir is a directory tree; removing it is what
@@ -33,23 +48,13 @@ impl Session {
         )
     }
 
-    pub fn set_subscribed(&mut self, spec: &str, on: bool) -> anyhow::Result<String> {
-        let shown = self.manage(
+    pub fn set_subscribed(&mut self, spec: &str, on: bool) {
+        self.manage(
             spec,
+            FolderOp::Subscribe(on),
             move |_account, folder| Manage::Subscribe(folder, on),
             |_path| Err(anyhow::anyhow!("subscription is an IMAP notion")),
-        )?;
-        // The browser's subscribed-only view follows at once.
-        if let (Some(subscribed), Some((_, folder))) =
-            (&mut self.server_subscribed, remote::parse_spec(spec))
-        {
-            let folder = remote::clean_mailbox(folder);
-            match on {
-                true => subscribed.insert(folder),
-                false => subscribed.remove(&folder),
-            };
-        }
-        Ok(shown)
+        )
     }
 
     /// The browser's `T` (mutt's toggle-subscribed): every folder of
@@ -70,22 +75,25 @@ impl Session {
     }
 
     /// Rename a mailbox to `new` (a bare folder name for an imap spec,
-    /// or a path for a local maildir). The new name comes back.
-    pub fn rename_folder(&mut self, spec: &str, new: &str) -> anyhow::Result<String> {
+    /// or a path for a local maildir). The new name is what the
+    /// [`Request::Managed`] carries.
+    pub fn rename_folder(&mut self, spec: &str, new: &str) {
         if new.trim().is_empty() {
-            anyhow::bail!("no new name given");
+            self.managed(FolderOp::Rename, Err(anyhow::anyhow!("no new name given")));
+            return;
         }
         match remote::parse_spec(spec) {
             Some((account, from)) => {
                 let to = new.trim().to_string();
-                self.on_account(account, Manage::Rename(from.to_string(), to.clone()))?;
-                Ok(to)
+                let action = Manage::Rename(from.to_string(), to.clone());
+                self.on_account(account, FolderOp::Rename, action, to);
             }
             None => {
-                let from = expand_tilde(spec);
                 let to = expand_tilde(new);
-                std::fs::rename(&from, &to)?;
-                Ok(to.display().to_string())
+                let renamed = std::fs::rename(expand_tilde(spec), &to)
+                    .map(|()| to.display().to_string())
+                    .map_err(anyhow::Error::from);
+                self.managed(FolderOp::Rename, renamed);
             }
         }
     }
@@ -93,38 +101,67 @@ impl Session {
     /// The shared routing: an imap spec's verb goes to the account,
     /// a local path runs `local`. `make` builds the remote action
     /// from the account and folder.
-    pub(crate) fn manage(
+    fn manage(
         &mut self,
         spec: &str,
+        op: FolderOp,
         make: impl FnOnce(&str, String) -> Manage,
         local: impl FnOnce(std::path::PathBuf) -> anyhow::Result<String>,
-    ) -> anyhow::Result<String> {
+    ) {
         match remote::parse_spec(spec) {
             Some((account, folder)) => {
                 let action = make(account, folder.to_string());
-                self.on_account(account, action)?;
-                Ok(format!("imap:{account}/{folder}"))
+                self.on_account(account, op, action, format!("imap:{account}/{folder}"));
             }
-            None => local(expand_tilde(spec)),
+            None => {
+                let done = local(expand_tilde(spec));
+                self.managed(op, done);
+            }
         }
     }
 
     /// Send a management action to the open IMAP account, refusing a
-    /// spec for a different or absent account.
-    pub(crate) fn on_account(&mut self, account: &str, action: Manage) -> anyhow::Result<()> {
-        // One connection, one conversation: whatever the tick has in
-        // flight is collected first, so the answer waited for is this
-        // job's own.
-        self.settle();
+    /// spec for a different or absent account. `shown` is the folder
+    /// as the answer names it.
+    fn on_account(&mut self, account: &str, op: FolderOp, action: Manage, shown: String) {
+        if !self
+            .imap()
+            .is_some_and(|imap| imap.facts.account.name == account)
+        {
+            let refused = anyhow::anyhow!("that mailbox is not on the open account");
+            self.managed(op, Err(refused));
+            return;
+        }
         // Whatever it does, the folder list is not the one the server
         // last gave: the next browser asks again.
         self.server_folders = None;
-        match self.imap_mut() {
-            Some(imap) if imap.facts.account.name == account => {
-                imap.blocking(Job::Manage(action)).map(drop)
-            }
-            Some(_) | None => Err(anyhow::anyhow!("that mailbox is not on the open account")),
-        }
+        let subscribed = match &action {
+            Manage::Subscribe(folder, on) => Some((remote::clean_mailbox(folder), *on)),
+            _ => None,
+        };
+        self.send_then(
+            Job::Manage(action),
+            true,
+            Box::new(move |session, done| {
+                // A listing that went out before this landed is stale.
+                session.server_folders = None;
+                // The browser's subscribed-only view follows at once.
+                if done.is_ok()
+                    && let (Some(set), Some((folder, on))) =
+                        (&mut session.server_subscribed, subscribed)
+                {
+                    match on {
+                        true => set.insert(folder),
+                        false => set.remove(&folder),
+                    };
+                }
+                session.managed(op, done.map(|_| shown));
+            }),
+        );
+    }
+
+    fn managed(&mut self, op: FolderOp, done: anyhow::Result<String>) {
+        self.requests.push_back(Request::Managed(op, done));
     }
 
     /// The mailboxes a folder browser or mailbox completion offers:

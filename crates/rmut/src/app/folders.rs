@@ -154,17 +154,22 @@ impl App {
         let Some(spec) = self.selected_folder() else {
             return;
         };
-        let verb = match on {
-            true => "subscribed to",
-            false => "unsubscribed from",
-        };
-        match self.session.set_subscribed(&spec, on) {
-            Ok(shown) => {
-                self.note(format!("{verb} {shown}"));
-                self.refresh_folders();
+        self.session.set_subscribed(&spec, on);
+        self.run_requests_quietly();
+    }
+
+    /// A folder command's answer, worded; the browser lists again
+    /// when it went through.
+    pub(super) fn managed(&mut self, op: rmut_session::FolderOp, done: anyhow::Result<String>) {
+        let shown = match done {
+            Ok(shown) => shown,
+            Err(err) => {
+                self.error(format!("{err:#}"));
+                return;
             }
-            Err(err) => self.error(format!("{err:#}")),
-        }
+        };
+        self.note(rmut_front::files::managed_note(op, &shown));
+        self.refresh_folders();
     }
 
     pub(super) fn create_maildir(&mut self, input: &str) {
@@ -174,13 +179,8 @@ impl App {
         // An imap: spec (or a name under a browsed imap account) goes
         // to the server; a plain path stays local.
         if rmut_core::remote::parse_spec(input).is_some() {
-            match self.session.create_folder(input) {
-                Ok(id) => {
-                    self.note(format!("created {id}"));
-                    self.refresh_folders();
-                }
-                Err(err) => self.error(format!("{err:#}")),
-            }
+            self.session.create_folder(input);
+            self.run_requests_quietly();
             return;
         }
         let root = match &self.mode {

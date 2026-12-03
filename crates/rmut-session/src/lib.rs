@@ -46,6 +46,7 @@ mod worker;
 
 pub use ask::{Answer, Ask, Key, KeyAsk, LineAsk, PatternOp, Request, Wants};
 pub use commands::CommandRun;
+pub use folders::FolderOp;
 pub use function::{FrontOp, Function, Outcome, PageSpot, SidebarOp};
 pub use triage::{Action as TriageAction, Proposal, Triage};
 pub use worker::{Done, Facts, Imap, Job, Manage};

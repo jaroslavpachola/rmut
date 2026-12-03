@@ -4055,28 +4055,48 @@ fn a_held_send_that_fails_at_exit_is_reported() {
 }
 
 /// The folder commands hand back the folder they acted on and leave
-/// the wording to the caller; a refusal is an error value.
+/// the wording to the caller; a refusal is an error value. Both come
+/// as a `Request::Managed`, at once for a local maildir.
 #[test]
 fn folder_commands_return_what_they_acted_on() {
+    fn answer(f: &mut Fixture) -> (crate::FolderOp, Result<String, String>) {
+        match f.session.take_request() {
+            Some(crate::Request::Managed(op, done)) => (op, done.map_err(|err| format!("{err:#}"))),
+            _ => panic!("no folder answer"),
+        }
+    }
+    use crate::FolderOp::*;
     let mut f = Fixture::new(&["one"]);
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path();
     let made = base.join("made");
     let spec = made.display().to_string();
-    assert_eq!(f.session.create_folder(&spec).unwrap(), spec);
+    f.session.create_folder(&spec);
+    assert_eq!(answer(&mut f), (Create, Ok(spec.clone())));
     assert!(made.join("cur").is_dir());
     let moved = base.join("moved").display().to_string();
-    assert_eq!(f.session.rename_folder(&spec, &moved).unwrap(), moved);
-    let err = f.session.rename_folder(&moved, "  ").unwrap_err();
-    assert_eq!(format!("{err:#}"), "no new name given");
-    let err = f.session.set_subscribed(&moved, true).unwrap_err();
-    assert_eq!(format!("{err:#}"), "subscription is an IMAP notion");
-    let err = f.session.create_folder("imap:work/Archive").unwrap_err();
+    f.session.rename_folder(&spec, &moved);
+    assert_eq!(answer(&mut f), (Rename, Ok(moved.clone())));
+    f.session.rename_folder(&moved, "  ");
+    assert_eq!(answer(&mut f), (Rename, Err("no new name given".into())));
+    f.session.set_subscribed(&moved, true);
     assert_eq!(
-        format!("{err:#}"),
-        "that mailbox is not on the open account"
+        answer(&mut f),
+        (
+            Subscribe(true),
+            Err("subscription is an IMAP notion".into())
+        )
     );
-    assert_eq!(f.session.delete_folder(&moved).unwrap(), moved);
+    f.session.create_folder("imap:work/Archive");
+    assert_eq!(
+        answer(&mut f),
+        (
+            Create,
+            Err("that mailbox is not on the open account".into())
+        )
+    );
+    f.session.delete_folder(&moved);
+    assert_eq!(answer(&mut f), (Delete, Ok(moved.clone())));
     assert!(!base.join("moved").exists());
 }
 

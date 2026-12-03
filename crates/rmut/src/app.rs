@@ -584,6 +584,7 @@ impl App {
                 // What comes this way reads the selected message; none
                 // of it moves by the page, so no page size is needed.
                 Request::Front(op) => self.run_front_op(op, 0),
+                Request::Managed(op, done) => self.managed(op, done),
                 Request::EditFile(path) => self.pending_file_edit = Some(path),
                 Request::Triage(triage) => {
                     self.triage_waiting = Some(triage);

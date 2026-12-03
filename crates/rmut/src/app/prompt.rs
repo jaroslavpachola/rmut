@@ -198,13 +198,8 @@ impl App {
             },
             KeyKind::DeleteMailbox { spec } => {
                 if matches!(code, KeyCode::Char('y')) {
-                    match self.session.delete_folder(&spec) {
-                        Ok(id) => {
-                            self.note(format!("deleted {id}"));
-                            self.refresh_folders();
-                        }
-                        Err(err) => self.error(format!("{err:#}")),
-                    }
+                    self.session.delete_folder(&spec);
+                    self.run_requests_quietly();
                 } else {
                     self.note("");
                 }
@@ -485,13 +480,10 @@ impl App {
             LineKind::ChangeDirReadOnly => self.open_mailbox_read_only(input),
             LineKind::BrowseDir => self.browse_dir(input),
             LineKind::CreateDir => self.create_maildir(input),
-            LineKind::RenameMailbox { from } => match self.session.rename_folder(&from, input) {
-                Ok(to) => {
-                    self.note(format!("renamed to {to}"));
-                    self.refresh_folders();
-                }
-                Err(err) => self.error(format!("{err:#}")),
-            },
+            LineKind::RenameMailbox { from } => {
+                self.session.rename_folder(&from, input);
+                self.run_requests_quietly();
+            }
             LineKind::SavePart => self.save_part(input),
             LineKind::FileChdir => {
                 if let Mode::Files { browser, .. } = &mut self.mode

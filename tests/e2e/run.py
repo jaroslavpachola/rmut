@@ -647,6 +647,7 @@ class FakeImap(threading.Thread):
         self.body_delay = 0  # seconds a full-body fetch dawdles
         self.select_delay = 0  # seconds a SELECT dawdles
         self.list_delay = 0  # seconds a LIST dawdles
+        self.create_delay = 0  # seconds a CREATE dawdles
         self.store_delay = 0  # seconds a UID STORE dawdles
         self.noop_delay = 0  # seconds a NOOP (the new-mail check) dawdles
         self.extra_folders = []  # more LIST names, as the server spells them
@@ -729,6 +730,8 @@ class FakeImap(threading.Thread):
                         else 0
                     )
                     conn.sendall(f'* STATUS "{name}" (UNSEEN {unseen})\r\n'.encode())
+                elif up.startswith("CREATE"):
+                    time.sleep(self.create_delay)
                 elif up.startswith("SELECT"):
                     if self.select_delay:
                         time.sleep(self.select_delay)
@@ -5267,6 +5270,48 @@ imap_tls = false
     r.keys(b"qy")
     r.close()
 
+def scenario_folder_commands_do_not_stop_the_screen(tmp):
+    """R116: creating a folder on a slow server goes on in the
+    background: the message line says so, Ctrl+G is offered, and the
+    note comes when the server answers."""
+    imap = FakeImap()
+    imap.add(1, {"\\Seen"}, IMAP_MSG.format(
+        sender="sam@remote.example", subject="the only one",
+        date="Mon, 6 Jul 2026 10:00:00 +0200", mid="f1", body="a body"))
+    imap.start()
+    cfg = os.path.join(tmp, "manage-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f"""
+[identity]
+email = "alex@example.com"
+[mail]
+poll_seconds = 600
+[[accounts]]
+name = "slow"
+user = "jane"
+password = "x"
+imap_host = "127.0.0.1"
+imap_port = {imap.port}
+imap_tls = false
+""")
+    env = base_env(tmp, {
+        "RMUT_CONFIG": cfg,
+        "XDG_CACHE_HOME": os.path.join(tmp, "cache"),
+    })
+    r = Rmut("imap:slow", env)
+    r.expect("imap:slow/INBOX", "Msgs:1", "the only one")
+    r.keys(b"y")
+    r.expect("INBOX", "Sent")
+    imap.create_delay = 3
+    r.keys(b"Cimap:slow/Archive\r")
+    r.expect("managing folders", "Ctrl+G aborts")
+    r.expect("created imap:slow/Archive", timeout=8)
+    assert any('CREATE "Archive"' in c for c in imap.commands), imap.commands
+    imap.create_delay = 0
+    r.keys(b"q")
+    r.keys(b"qy")
+    r.close()
+
 def scenario_imap_utf7_folders(tmp):
     """2.16.8: IMAP folder names in modified UTF-7 show as text in the
     browser, and a name typed with accents goes to the server encoded."""
@@ -6423,6 +6468,7 @@ SCENARIOS = [
     scenario_switch_away_from_a_slow_fetch,
     scenario_reply_waits_for_its_body,
     scenario_index_functions_wait_for_the_body,
+    scenario_folder_commands_do_not_stop_the_screen,
     scenario_network_open,
     scenario_reply_text,
     scenario_reading_habits,

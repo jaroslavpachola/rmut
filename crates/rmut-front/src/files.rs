@@ -394,6 +394,20 @@ fn normalize(path: &Path) -> PathBuf {
     out
 }
 
+/// What a folder command did, as the message line says it: the
+/// folder as [`rmut_session::Request::Managed`] names it, after the
+/// verb.
+pub fn managed_note(op: rmut_session::FolderOp, shown: &str) -> String {
+    use rmut_session::FolderOp;
+    match op {
+        FolderOp::Create => format!("created {shown}"),
+        FolderOp::Delete => format!("deleted {shown}"),
+        FolderOp::Rename => format!("renamed to {shown}"),
+        FolderOp::Subscribe(true) => format!("subscribed to {shown}"),
+        FolderOp::Subscribe(false) => format!("unsubscribed from {shown}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -3354,9 +3354,22 @@ triage already do through `have_bodies` and `Again`.
       the last item takes up. An e2e scenario holds urls from the
       index, its fetch line and a key typed ahead for the list (on the
       old code no fetch line showed)
-- [ ] The folder commands (create, delete, rename, subscribe) as jobs
+- [x] The folder commands (create, delete, rename, subscribe) as jobs
       whose answer the front words when it lands, instead of
-      `on_account` settling and waiting
+      `on_account` settling and waiting. Done: they return nothing and
+      end in the new `Request::Managed(FolderOp, Result<String>)`, at
+      once for a local maildir and from the job's `then` for the
+      server (keys held meanwhile, as for any job the user waits on);
+      the folder list is dropped again when the answer lands, so a
+      listing that went out before it is not kept, and
+      subscribed-only follows only a subscription that went through.
+      The words ("created", "deleted", "renamed to", "subscribed to",
+      "unsubscribed from") are `rmut_front::files::managed_note`, for
+      both fronts, so R115's split holds: the session says what
+      happened, the front says it. The session test takes the
+      requests; an e2e scenario with a slow CREATE holds the progress
+      line and the note when it lands (on the old code the screen
+      stopped and no progress line showed)
 - [ ] `$trash` on a purge: the UID COPY as a job, the sync going on
       once it answers (a failed copy still stops the purge)
 - [ ] Export's header and body fetches; the last `blocking` goes,

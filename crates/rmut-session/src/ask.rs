@@ -333,6 +333,10 @@ pub enum Request {
     /// the message's body first: do it as though the function had
     /// just returned it.
     Front(crate::FrontOp),
+    /// A folder command finished: the folder as it should be named,
+    /// or what went wrong. The front end words it ("created ...") and
+    /// lists the folders again.
+    Managed(crate::FolderOp, anyhow::Result<String>),
 }
 
 /// "Postpone this message?", the default in brackets as mutt shows it
