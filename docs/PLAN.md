@@ -3846,6 +3846,16 @@ setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
 
+## 2.27.1 (released 2026-12-03)
+
+The recall question ("(n)ew message or (r)ecall postponed?") now
+takes R and N as r and n, as every other one-key question does; the
+question itself is asked by the shared session now rather than by
+each front end. Inside: the mailcap files are read from `$MAILCAPS`
+(or mutt's usual list) once, when the mailbox opens, and the window's
+tests hand theirs in instead of changing the environment under the
+other tests.
+
 ## 2.27.0 (released 2026-12-03)
 
 R116 finished, and with it the code health rounds. On an IMAP
