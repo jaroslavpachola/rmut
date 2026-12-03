@@ -42,6 +42,42 @@ fn connect_timeout() -> Option<Duration> {
     }
 }
 
+/// What went wrong with a connection itself, as opposed to a server
+/// that answered NO or a file that would not write: the kind that a
+/// reconnect may cure. It sits at the root of the error chain, under
+/// the context that names the server and what was being done.
+#[derive(Debug)]
+pub enum NetError {
+    /// The read or write timeout fired (IDLE ticks on this one).
+    Timeout(std::io::Error),
+    /// The other end hung up.
+    Closed,
+    /// Any other failure of the socket: refused, reset, unresolvable.
+    Io(std::io::Error),
+}
+
+impl NetError {
+    fn from_io(err: std::io::Error) -> NetError {
+        match timed_out(&err) {
+            true => NetError::Timeout(err),
+            false => NetError::Io(err),
+        }
+    }
+}
+
+impl std::fmt::Display for NetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NetError::Timeout(err) | NetError::Io(err) => err.fmt(f),
+            NetError::Closed => f.write_str("server closed the connection"),
+        }
+    }
+}
+
+/// No `source`: the io error's words are this error's own, and a
+/// chain printed with `{:#}` would otherwise say them twice.
+impl std::error::Error for NetError {}
+
 /// Whether an io error is a timeout, so the message can say so.
 fn timed_out(err: &std::io::Error) -> bool {
     matches!(
@@ -131,27 +167,24 @@ impl Write for Stream {
 }
 
 /// True when the error means the connection itself died (dropped
-/// socket, EOF) rather than the server saying NO: the caller may
-/// reconnect and retry the command once.
+/// socket, EOF) rather than the server saying NO or the cache failing
+/// to write: the caller may reconnect and retry the command once.
 pub(crate) fn is_connection_error(err: &anyhow::Error) -> bool {
-    err.downcast_ref::<std::io::Error>().is_some()
+    err.downcast_ref::<NetError>().is_some()
 }
 
 /// True when the error is the socket's read timeout firing (the IDLE
 /// wait uses it as a tick to check its stop flag).
 pub(crate) fn is_timeout(err: &anyhow::Error) -> bool {
-    err.downcast_ref::<std::io::Error>().is_some_and(|e| {
-        matches!(
-            e.kind(),
-            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-        )
-    })
+    matches!(err.downcast_ref::<NetError>(), Some(NetError::Timeout(_)))
 }
 
 pub(crate) fn connect(host: &str, port: u16, tls: bool, cutoff: &Cutoff) -> Result<Stream> {
     let tcp = connect_tcp(host, port)?;
-    tcp.set_read_timeout(Some(io_timeout()))?;
-    tcp.set_write_timeout(Some(io_timeout()))?;
+    tcp.set_read_timeout(Some(io_timeout()))
+        .map_err(NetError::from_io)?;
+    tcp.set_write_timeout(Some(io_timeout()))
+        .map_err(NetError::from_io)?;
     cutoff.hold(&tcp);
     if tls {
         wrap_tls(tcp, host)
@@ -168,10 +201,12 @@ pub(crate) fn connect(host: &str, port: u16, tls: bool, cutoff: &Cutoff) -> Resu
 fn connect_tcp(host: &str, port: u16) -> Result<TcpStream> {
     let Some(timeout) = connect_timeout() else {
         return TcpStream::connect((host, port))
+            .map_err(NetError::from_io)
             .with_context(|| format!("connecting to {host}:{port}"));
     };
     let addrs: Vec<_> = (host, port)
         .to_socket_addrs()
+        .map_err(NetError::from_io)
         .with_context(|| format!("resolving {host}"))?
         .collect();
     ensure!(!addrs.is_empty(), "{host} resolves to nothing");
@@ -188,7 +223,7 @@ fn connect_tcp(host: &str, port: u16) -> Result<TcpStream> {
         true => format!("connecting to {host}:{port} timed out after {secs}s"),
         false => format!("connecting to {host}:{port}"),
     };
-    Err(anyhow::Error::from(err).context(said))
+    Err(anyhow::Error::from(NetError::from_io(err)).context(said))
 }
 
 /// Extra trust set beyond the built-in Mozilla roots: whether to add
@@ -315,8 +350,8 @@ impl Conn {
     /// the plain error with the server named.
     fn io_error(&self, err: std::io::Error, doing: &str) -> anyhow::Error {
         let peer = &self.peer;
-        // The io error stays in the chain: `is_timeout` and
-        // `is_connection_error` read it, and IDLE ticks on it.
+        // The error stays in the chain as a NetError: `is_timeout`
+        // and `is_connection_error` read it, and IDLE ticks on it.
         let said = match timed_out(&err) {
             true => format!(
                 "{peer} timed out after {}s while {doing}",
@@ -324,7 +359,7 @@ impl Conn {
             ),
             false => format!("{doing} {peer}"),
         };
-        anyhow::Error::from(err).context(said)
+        anyhow::Error::from(NetError::from_io(err)).context(said)
     }
 
     /// Give the stream back (STARTTLS); the read buffer must be empty.
@@ -344,13 +379,9 @@ impl Conn {
             }
         };
         if self.end == 0 {
-            // An io error by type, so `is_connection_error` knows it
+            // A NetError by type, so `is_connection_error` knows it
             // without reading the words.
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::UnexpectedEof,
-                "server closed the connection",
-            )
-            .into());
+            return Err(NetError::Closed.into());
         }
         Ok(())
     }
@@ -421,6 +452,38 @@ mod tests {
     /// A server that hangs up is a connection error by its type, not
     /// by the wording of its message, which stays the same for the
     /// person reading it.
+    /// Only a NetError is the connection's fault: an io error from
+    /// elsewhere (the cache failing to write) does not send the caller
+    /// off to reconnect and retry, as any io error used to. And the
+    /// chain says the socket's words once.
+    #[test]
+    fn a_connection_error_is_a_net_error_and_nothing_else() {
+        use std::io::{Error, ErrorKind};
+        let disk = anyhow::Error::from(Error::other("No space left on device"))
+            .context("writing the cache");
+        assert!(!is_connection_error(&disk));
+        assert!(!is_timeout(&disk));
+
+        let timeout = anyhow::Error::from(NetError::from_io(Error::new(
+            ErrorKind::TimedOut,
+            "timed out",
+        )))
+        .context("imap.example.com:993 timed out after 30s while reading");
+        assert!(is_connection_error(&timeout));
+        assert!(is_timeout(&timeout));
+        assert_eq!(
+            format!("{timeout:#}"),
+            "imap.example.com:993 timed out after 30s while reading: timed out"
+        );
+
+        let reset = anyhow::Error::from(NetError::from_io(Error::new(
+            ErrorKind::ConnectionReset,
+            "reset",
+        )));
+        assert!(is_connection_error(&reset));
+        assert!(!is_timeout(&reset));
+    }
+
     #[test]
     fn a_hang_up_is_a_connection_error_by_type() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -430,10 +493,10 @@ mod tests {
         server.join().unwrap();
         let mut conn = Conn::new(Stream::Plain(tcp), "test");
         let err = conn.read_byte().unwrap_err();
-        assert_eq!(
-            err.downcast_ref::<std::io::Error>().map(|e| e.kind()),
-            Some(std::io::ErrorKind::UnexpectedEof)
-        );
+        assert!(matches!(
+            err.downcast_ref::<NetError>(),
+            Some(NetError::Closed)
+        ));
         assert!(is_connection_error(&err));
         assert!(!is_timeout(&err));
         assert_eq!(err.to_string(), "server closed the connection");

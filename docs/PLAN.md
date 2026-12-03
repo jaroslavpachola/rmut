@@ -3212,7 +3212,7 @@ obvious waste goes.
       `check_other_mailboxes` keeps its clone: its loop calls
       `&mut self` methods. Open: muttrc's `aliases`
 
-## R115: errors as values (proposed)
+## R115: errors as values (done, unreleased)
 
 Goal: operations return what happened; the boundary decides how to
 say it.
@@ -3239,9 +3239,18 @@ say it.
       words "created", "deleted", "renamed to", "subscribed to" and
       prints every failure with `{err:#}`. The texts are unchanged. A
       test holds the local round trip and the three refusals
-- [ ] rmut-core's network errors: `enum NetError { Timeout, Closed,
+- [x] rmut-core's network errors: `enum NetError { Timeout, Closed,
       Io(io::Error), .. }` with hand-written `Display` and `Error`;
-      `is_timeout` and `is_connection_error` become matches
+      `is_timeout` and `is_connection_error` become matches. Done:
+      `NetError::{Timeout(io::Error), Closed, Io(io::Error)}` at the
+      root of every error the socket gives (connect, resolve, the
+      timeouts' setup, read, write, the hang-up), its words the io
+      error's own (no `source`, so `{:#}` does not say them twice).
+      Found on the way, a bug: `is_connection_error` took any
+      `io::Error` in the chain for a dead connection, so a cache file
+      that failed to write in the middle of a refresh sent the account
+      off to reconnect and run the refresh again. Only a `NetError`
+      does that now; a test holds it
 
 ## The 2.0 cut (decided 2026-08-27)
 
