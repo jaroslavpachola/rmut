@@ -598,7 +598,9 @@ pub fn apply(cfg: &mut Config, cmd: &Command) -> Result<Option<String>, String> 
 }
 
 /// True when a stored `my_hdr` line carries this header name.
-fn header_named(entry: &str, name: &str) -> bool {
+/// Whether a `my_hdr` entry ("Name: value") is the header `name`, as
+/// mutt compares them: the name alone, any case.
+pub(crate) fn header_named(entry: &str, name: &str) -> bool {
     entry
         .split_once(':')
         .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(name))

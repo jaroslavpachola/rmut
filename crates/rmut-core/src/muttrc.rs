@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
+use crate::command::header_named;
+
 /// Parsed import: the TOML text plus the alias lines found, in
 /// muttrc form. rmut reads mutt-format alias files as they are, so
 /// these belong in one of those rather than in the TOML; the caller
@@ -656,12 +658,6 @@ fn expand_path(value: &str, dir: &Path) -> PathBuf {
 const ACCOUNT: &str = "mutt";
 
 /// True when a stored `my_hdr` line carries this header name.
-fn header_named(entry: &str, name: &str) -> bool {
-    entry
-        .split_once(':')
-        .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(name))
-}
-
 impl State {
     fn skip(&mut self, line: &str, why: &str) {
         self.skipped.push(format!("{line}  ({why})"));

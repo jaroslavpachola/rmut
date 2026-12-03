@@ -319,9 +319,8 @@ pub fn finalize_with(
 ) -> Result<String> {
     let (head, body) = draft.split_once("\n\n").unwrap_or((draft.trim_end(), ""));
     let has_recipients = head.lines().any(|l| {
-        l.split_once(':').is_some_and(|(k, v)| {
-            ["to", "cc", "bcc"].contains(&k.trim().to_lowercase().as_str()) && !v.trim().is_empty()
-        })
+        l.split_once(':')
+            .is_some_and(|(k, v)| is_recipient_header(k.trim()) && !v.trim().is_empty())
     });
     ensure!(has_recipients, "no recipients (To/Cc/Bcc)");
     let mut head = head.trim_end().to_string();
@@ -556,6 +555,16 @@ pub fn text_entity(body: &str, flowed: bool) -> String {
     };
     out += &String::from_utf8_lossy(&crate::pgp::crlf(body.as_bytes()));
     out
+}
+
+/// The headers a message is delivered to, mutt's To, Cc and Bcc.
+const RECIPIENT_HEADERS: &[&str] = &["to", "cc", "bcc"];
+
+/// Whether `name` is one of [`RECIPIENT_HEADERS`], any case.
+fn is_recipient_header(name: &str) -> bool {
+    RECIPIENT_HEADERS
+        .iter()
+        .any(|h| h.eq_ignore_ascii_case(name))
 }
 
 /// The draft's text as a MIME entity: text/plain, or with markdown
@@ -980,7 +989,7 @@ pub fn apply_my_hdr(text: &str, my_hdr: &[String]) -> String {
                 .is_some_and(|k| k.eq_ignore_ascii_case(name))
                 && l.as_bytes().get(name.len()) == Some(&b':')
         });
-        let addressy = ["to", "cc", "bcc"].contains(&name.to_lowercase().as_str());
+        let addressy = is_recipient_header(name);
         match at {
             Some(i) if addressy => {
                 let old = lines[i]
@@ -1099,7 +1108,7 @@ pub fn smtp_envelope(text: &str) -> Result<(Vec<String>, String)> {
     let mut rcpts = Vec::new();
     for header in &mail.headers {
         let key = header.get_key();
-        if ["to", "cc", "bcc"].contains(&key.to_lowercase().as_str()) {
+        if is_recipient_header(&key) {
             field_addresses(&crate::rfc2047::value(header), &mut rcpts);
         }
     }

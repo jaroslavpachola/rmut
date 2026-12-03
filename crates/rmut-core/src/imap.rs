@@ -6,7 +6,7 @@
 use anyhow::{Context, Result, ensure};
 
 use crate::maildir::Flags;
-use crate::net::{self, Conn};
+use crate::net::{self, Conn, MAX_LINE};
 
 pub struct Client {
     conn: Conn,
@@ -421,17 +421,10 @@ fn read_line(conn: &mut Conn) -> Result<Line> {
     let mut text = Vec::new();
     let mut literals = Vec::new();
     loop {
-        loop {
-            let b = conn.read_byte()?;
-            if b == b'\n' {
-                if text.last() == Some(&b'\r') {
-                    text.pop();
-                }
-                break;
-            }
-            text.push(b);
-            ensure!(text.len() <= 1 << 20, "response line too long");
-        }
+        // The cap holds for the whole response, however many literals
+        // it is cut into.
+        text.extend(conn.read_line_bytes()?);
+        ensure!(text.len() <= MAX_LINE, "response line too long");
         match literal_len(&text) {
             Some(n) => {
                 ensure!(n <= 256 << 20, "literal too large ({n} bytes)");
@@ -706,6 +699,35 @@ fn imap_flags(flags: Flags) -> String {
 mod tests {
     use super::*;
     use crate::testserver;
+
+    /// A connection whose server sends `bytes` and hangs up.
+    fn conn_reading(bytes: Vec<u8>) -> Conn {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let (mut sock, _) = listener.accept().unwrap();
+            let _ = sock.write_all(&bytes);
+        });
+        let tcp = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        Conn::new(net::Stream::Plain(tcp), "test")
+    }
+
+    /// The line cap holds for a whole response, not for each piece of
+    /// it between literals, so a hostile server cannot grow one line
+    /// without bound by cutting it into many small literals.
+    #[test]
+    fn a_response_line_is_capped_across_its_literals() {
+        let piece = format!("{} {{1}}\r\nx", "a".repeat(MAX_LINE / 4));
+        let mut conn = conn_reading(piece.repeat(8).into_bytes());
+        let err = read_line(&mut conn).unwrap_err();
+        assert_eq!(err.to_string(), "response line too long");
+
+        let mut conn = conn_reading(b"* 1 FETCH (BODY[] {3}\r\nabc)\r\n".to_vec());
+        let line = read_line(&mut conn).unwrap();
+        assert_eq!(line.text, "* 1 FETCH (BODY[] {3})");
+        assert_eq!(line.literals, vec![b"abc".to_vec()]);
+    }
 
     #[test]
     fn starttls_refusal_is_an_error() {

@@ -263,6 +263,10 @@ pub(crate) fn wrap_tls(tcp: TcpStream, host: &str) -> Result<Stream> {
 }
 
 /// Buffered reader over a `Stream`; writes bypass the read buffer.
+/// The longest line a server may send (IMAP, SMTP), so a hostile one
+/// cannot grow a line without bound.
+pub(crate) const MAX_LINE: usize = 1 << 20;
+
 pub(crate) struct Conn {
     stream: Stream,
     /// Who is on the other end, for anything that goes wrong.
@@ -351,8 +355,9 @@ impl Conn {
         Ok(())
     }
 
-    /// One CRLF- (or bare LF-) terminated line, without the terminator.
-    pub(crate) fn read_text_line(&mut self) -> Result<String> {
+    /// One CRLF- (or bare LF-) terminated line, without the
+    /// terminator, as bytes; a line past [`MAX_LINE`] is an error.
+    pub(crate) fn read_line_bytes(&mut self) -> Result<Vec<u8>> {
         let mut bytes = Vec::new();
         loop {
             let b = self.read_byte()?;
@@ -363,8 +368,14 @@ impl Conn {
                 break;
             }
             bytes.push(b);
-            ensure!(bytes.len() <= 1 << 20, "response line too long");
+            ensure!(bytes.len() <= MAX_LINE, "response line too long");
         }
+        Ok(bytes)
+    }
+
+    /// One line, as [`Conn::read_line_bytes`], read as text.
+    pub(crate) fn read_text_line(&mut self) -> Result<String> {
+        let bytes = self.read_line_bytes()?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 

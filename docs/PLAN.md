@@ -3128,10 +3128,17 @@ Goal: adding a mutt option or an action touches one place.
       agreed with each other in order and content; `all()` keeps that
       order, the help screen's. `PagerAction::all` is `pub` now, as
       `Function::all` was
-- [ ] Duplicates: `header_named` (command.rs, muttrc.rs); the
+- [x] Duplicates: `header_named` (command.rs, muttrc.rs); the
       to/cc/bcc check (3 sites in compose.rs) onto `ADDRESS_HEADERS`
       with `eq_ignore_ascii_case`; `imap::read_line` onto `Conn`'s
-      line reader with one `MAX_LINE`
+      line reader with one `MAX_LINE`. Done: `header_named` lives in
+      command.rs and muttrc uses it; the three to/cc/bcc checks are
+      `is_recipient_header` over a `RECIPIENT_HEADERS` of their own,
+      not `ADDRESS_HEADERS`, which also holds From, Reply-To and the
+      rest and would have made a draft with only a From count as
+      addressed; `imap::read_line` reads through `Conn::read_line_bytes`
+      under one `net::MAX_LINE`, and keeps its cap over the whole
+      response across literals (a test holds that; it had none)
 - [ ] `format_push_string` turned on in `[workspace.lints]` once
       `to_toml` is gone (179 sites today, 98 of them there)
 
