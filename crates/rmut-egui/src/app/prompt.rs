@@ -31,7 +31,7 @@ impl Gui {
                             KeyCode::Enter => Key::Enter,
                             _ => Key::Other,
                         };
-                        self.answer_ask(what, Answer::Key(answer));
+                        self.answer_ask(Answer::Key(what, answer));
                     }
                     KeyKind::PrintPart => {
                         if key.code == KeyCode::Char('y') {
@@ -99,7 +99,7 @@ impl Gui {
             _ => input,
         };
         match kind {
-            LineKind::Ask { what, .. } => self.answer_ask(what, Answer::Line(input)),
+            LineKind::Ask { what, .. } => self.answer_ask(Answer::Line(what, input)),
             LineKind::ChangeDir { read_only } => {
                 if input.is_empty() {
                     return;
@@ -379,7 +379,7 @@ impl Gui {
             (_, []) => self.prompt = Some(prompt),
             (
                 LineKind::Ask {
-                    what: AskKind::AttachFile,
+                    what: LineAsk::AttachFile,
                     ..
                 },
                 _,

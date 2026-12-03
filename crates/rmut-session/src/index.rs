@@ -626,7 +626,7 @@ impl Session {
                 "Delete {n} attachment{} from the message? (y/n): ",
                 if n == 1 { "" } else { "s" }
             ),
-            what: AskKind::DeleteParts {
+            what: KeyAsk::DeleteParts {
                 path,
                 indices: marks.into_iter().collect(),
             },

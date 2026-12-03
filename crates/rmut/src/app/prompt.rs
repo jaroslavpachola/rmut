@@ -186,7 +186,7 @@ impl App {
                     KeyCode::Enter => Key::Enter,
                     _ => Key::Other,
                 };
-                self.answer_ask(what, Answer::Key(key));
+                self.answer_ask(Answer::Key(what, key));
             }
             KeyKind::Recall => match code {
                 KeyCode::Char('r') => self.recall_postponed(),
@@ -431,7 +431,7 @@ impl App {
             (_, []) => self.prompt = Some(prompt),
             (
                 LineKind::Ask {
-                    what: AskKind::AttachFile,
+                    what: LineAsk::AttachFile,
                     ..
                 },
                 _,
@@ -439,7 +439,7 @@ impl App {
                 for path in &paths {
                     let typed = files::tilde(path);
                     self.history.push("file", &typed);
-                    self.answer_ask(AskKind::AttachFile, Answer::Line(&typed));
+                    self.answer_ask(Answer::Line(LineAsk::AttachFile, &typed));
                 }
                 if paths.len() > 1 {
                     self.note(format!("attached {} files", paths.len()));
@@ -468,7 +468,7 @@ impl App {
             false => input,
         };
         match kind {
-            LineKind::Ask { what, .. } => self.answer_ask(what, Answer::Line(input)),
+            LineKind::Ask { what, .. } => self.answer_ask(Answer::Line(what, input)),
             LineKind::PagerSearch => {
                 if !input.is_empty() {
                     self.pager_search = Some(pattern::Matcher::new(input));

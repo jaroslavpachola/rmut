@@ -26,8 +26,8 @@ use rmut_front::style::{Style, rule_style};
 use rmut_front::theme::Theme;
 use rmut_front::{KeyCode, KeyEvent, Keymap, PagerAction, parse_sequence, resolve_function};
 use rmut_session::{
-    Answer, Ask, AskKind, Compose, ComposeKind, FrontOp, Function, Key, Outcome, PageSpot, Request,
-    Session, SidebarOp, Wants, write_draft,
+    Answer, Ask, Compose, ComposeKind, FrontOp, Function, Key, KeyAsk, LineAsk, Outcome, PageSpot,
+    Request, Session, SidebarOp, Wants, write_draft,
 };
 
 /// A program the window waits on while a draft or a command is in
@@ -172,7 +172,7 @@ pub enum PendingEdit {
 #[derive(Clone)]
 pub enum LineKind {
     Ask {
-        what: AskKind,
+        what: LineAsk,
         wants: Wants,
     },
     /// Save the selected attachment part to this file.
@@ -202,7 +202,7 @@ impl LineKind {
             LineKind::Ask {
                 wants: Wants::File,
                 what,
-            } => Some(matches!(what, AskKind::AttachFile)),
+            } => Some(matches!(what, LineAsk::AttachFile)),
             LineKind::SavePart | LineKind::FileChdir => Some(false),
             _ => None,
         }
@@ -231,7 +231,7 @@ impl LineKind {
 
 pub enum KeyKind {
     /// A one-key question the session asked.
-    Ask(AskKind),
+    Ask(KeyAsk),
     /// Confirm printing the selected attachment part.
     PrintPart,
     /// mutt's $recall = ask: (n)ew message or (r)ecall postponed?
@@ -713,9 +713,9 @@ impl Gui {
     /// the finished answer moved the selection while the pager is
     /// open (a save's advance), the pager follows it (mutt's
     /// pager.c OP_SAVE: `rc = OP_MAIN_NEXT_UNDELETED`).
-    fn answer_ask(&mut self, what: AskKind, answer: Answer) {
+    fn answer_ask(&mut self, answer: Answer) {
         let before = self.session.selected_path();
-        let next = self.session.answer(what, answer);
+        let next = self.session.answer(answer);
         self.open_ask(next);
         self.leave_compose_without_draft();
         if self.prompt.is_none() && matches!(&self.mode, Mode::Pager(p) if p.back.is_none()) {
@@ -1048,7 +1048,7 @@ impl Gui {
         if matches!(
             &self.prompt,
             Some(Prompt::Key {
-                kind: KeyKind::Ask(AskKind::QuitConfirm | AskKind::Purge { quit: true }),
+                kind: KeyKind::Ask(KeyAsk::QuitConfirm | KeyAsk::Purge { quit: true }),
                 ..
             })
         ) {

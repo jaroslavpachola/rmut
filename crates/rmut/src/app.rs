@@ -23,8 +23,8 @@ use rmut_core::{alias, command, compose, maildir, message};
 use rmut_front::compose::{Shown, View, run_file_filter};
 use rmut_front::{EscPrefix, KeyCode, KeyEvent, KeyModifiers};
 use rmut_session::{
-    Answer, Ask, AskKind, Compose, ComposeKind, FrontOp, Function, Key, Outcome, PageSpot, Request,
-    Session, SidebarOp, Wants, expand_tilde, pipe_to, write_draft,
+    Answer, Ask, Compose, ComposeKind, FrontOp, Function, Key, KeyAsk, LineAsk, Outcome, PageSpot,
+    Request, Session, SidebarOp, Wants, expand_tilde, pipe_to, write_draft,
 };
 
 use rmut_front::editor::{Complete, Edit, History, LineEdit, byte_at};
@@ -117,7 +117,7 @@ pub enum LineKind {
     /// is answered. `wants` is its hint about what the answer is, for
     /// the history bucket and Tab completion.
     Ask {
-        what: AskKind,
+        what: LineAsk,
         wants: Wants,
     },
     /// The pager's text search (`/` inside a message).
@@ -168,7 +168,7 @@ impl LineKind {
             LineKind::Ask {
                 wants: Wants::File,
                 what,
-            } => Some(matches!(what, AskKind::AttachFile)),
+            } => Some(matches!(what, LineAsk::AttachFile)),
             LineKind::SavePart | LineKind::FileChdir => Some(false),
             _ => None,
         }
@@ -204,7 +204,7 @@ impl LineKind {
 #[derive(Clone)]
 pub enum KeyKind {
     /// A one-key question the session asked.
-    Ask(AskKind),
+    Ask(KeyAsk),
     Recall,
     /// Confirm printing the selected attachment part.
     PrintPart,
@@ -500,9 +500,9 @@ impl App {
     /// is open (a save's advance), the pager follows it, as mutt's
     /// pager turns a save into next-undeleted (pager.c OP_SAVE:
     /// `rc = OP_MAIN_NEXT_UNDELETED`).
-    fn answer_ask(&mut self, what: AskKind, answer: Answer) {
+    fn answer_ask(&mut self, answer: Answer) {
         let before = self.session.selected_path();
-        let next = self.session.answer(what, answer);
+        let next = self.session.answer(answer);
         self.open_ask(next);
         self.leave_compose_without_draft();
         if self.prompt.is_none() && matches!(&self.mode, Mode::Pager(p) if p.back.is_none()) {

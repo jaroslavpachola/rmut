@@ -4,7 +4,7 @@
 //! what it needs: a mailbox name, a command, yes or no. The front end
 //! collects the answer however it likes (mutt's message line, a
 //! dialog, a test calling [`Session::answer`] straight away) and hands
-//! it back with the [`AskKind`] it came with. Answering can lead to
+//! it back with the [`LineAsk`] or [`KeyAsk`] it came with. Answering can lead to
 //! another question, which is how a two-step operation like bounce
 //! (to whom, then really?) works without the session knowing anything
 //! about prompts.
@@ -29,10 +29,10 @@ pub enum Ask {
         /// What sort of answer it is, for a front end that offers
         /// history or completion.
         wants: Wants,
-        what: AskKind,
+        what: LineAsk,
     },
     /// One keystroke: a yes/no, or a small menu.
-    Key { label: String, what: AskKind },
+    Key { label: String, what: KeyAsk },
 }
 
 /// What a line answer is, so a front end can help the user give one.
@@ -57,29 +57,26 @@ pub enum Key {
     Other,
 }
 
-/// An answer on its way back in.
+/// An answer on its way back in, with the question it answers: a
+/// line answers a line question and a key a key question, so the two
+/// cannot be crossed.
 pub enum Answer<'a> {
-    Line(&'a str),
-    Key(Key),
+    Line(LineAsk, &'a str),
+    Key(KeyAsk, Key),
 }
 
-/// Which question is being answered, and everything the operation was
-/// holding when it stopped to ask. The front end carries it back
-/// untouched, so nothing about a half-done operation lives in the
-/// front end.
+/// Which line question is being answered, and everything the
+/// operation was holding when it stopped to ask. The front end
+/// carries it back untouched, so nothing about a half-done operation
+/// lives in the front end.
 #[derive(Clone)]
-pub enum AskKind {
+pub enum LineAsk {
     /// mutt's limit: show only the messages matching a pattern.
     Limit,
     /// mutt's mark-message: the stroke that will jump to this
     /// Message-ID.
     MarkMessage {
         msg_id: String,
-    },
-    /// mutt's list-action: which RFC 2369 action, out of what the
-    /// message offers (None where it offers nothing).
-    ListAction {
-        actions: Vec<(&'static str, Option<String>)>,
     },
     /// An index search; `back` is mutt's search-reverse.
     Search {
@@ -91,11 +88,6 @@ pub enum AskKind {
     },
     /// mutt's mail-key: whose public key goes into a new draft.
     MailKey,
-    /// Leaving the attachment menu with parts marked: delete them?
-    DeleteParts {
-        path: PathBuf,
-        indices: Vec<usize>,
-    },
     /// Where to copy the messages, and whether the originals are
     /// marked deleted afterwards (mutt's save).
     CopyTo {
@@ -109,14 +101,74 @@ pub enum AskKind {
     Pipe {
         tagged: bool,
     },
+    BounceTo {
+        tagged: bool,
+    },
+    /// The nick for a create-alias; the address came from the message.
+    AliasNick {
+        addr: String,
+    },
+    /// mutt's edit-label: the X-Label for the message or the tagged
+    /// set. Empty clears it.
+    EditLabel {
+        tagged: bool,
+    },
+    /// Who the draft goes to.
+    ComposeTo,
+    /// mutt's $askcc / $askbcc: who else gets a copy.
+    ComposeCc,
+    ComposeBcc,
+    /// What it is about.
+    ComposeSubject,
+    /// A header of the draft in hand, edited from the compose menu.
+    EditHeader {
+        name: String,
+    },
+    /// Where the sent copy goes (empty keeps none).
+    EditFcc,
+    /// A file to attach.
+    AttachFile,
+    /// The description or the content-type of the k-th attachment.
+    AttachField {
+        k: usize,
+        is_type: bool,
+    },
+    /// mutt's rename-attachment: the name the k-th file goes out as.
+    RenameAttachment {
+        k: usize,
+    },
+    /// mutt's new-mime, first half: the file to make.
+    NewMimeFile,
+    /// mutt's new-mime, second half: its Content-Type.
+    NewMimeType {
+        path: String,
+    },
+    /// mutt's write-fcc: the mailbox the message is written to, as
+    /// it stands, without sending.
+    WriteFcc,
+    /// mutt's `!`: a shell command to run with the display stood down.
+    Shell,
+}
+
+/// Which one-key question is being answered, carried back the same
+/// way as a [`LineAsk`].
+#[derive(Clone)]
+pub enum KeyAsk {
+    /// mutt's list-action: which RFC 2369 action, out of what the
+    /// message offers (None where it offers nothing).
+    ListAction {
+        actions: Vec<(&'static str, Option<String>)>,
+    },
+    /// Leaving the attachment menu with parts marked: delete them?
+    DeleteParts {
+        path: PathBuf,
+        indices: Vec<usize>,
+    },
     /// mutt's $print: print this message? `default_yes` is what Enter
     /// takes, from ask-yes or ask-no (rmut's default, as in mutt).
     PrintConfirm {
         tagged: bool,
         default_yes: bool,
-    },
-    BounceTo {
-        tagged: bool,
     },
     BounceConfirm {
         to: String,
@@ -128,24 +180,8 @@ pub enum AskKind {
     },
     /// mutt's sort menu: one key picks the order.
     Sort,
-    /// The nick for a create-alias; the address came from the message.
-    AliasNick {
-        addr: String,
-    },
-    /// mutt's edit-label: the X-Label for the message or the tagged
-    /// set. Empty clears it.
-    EditLabel {
-        tagged: bool,
-    },
     /// mutt's $reply_to (ask-yes): reply to the Reply-To address?
     ReplyTo,
-    /// Who the draft goes to.
-    ComposeTo,
-    /// mutt's $askcc / $askbcc: who else gets a copy.
-    ComposeCc,
-    ComposeBcc,
-    /// What it is about.
-    ComposeSubject,
     /// mutt's $abort_nosubject: no subject, abort? `default_yes` is
     /// what Enter takes, from ask-yes (mutt's default) or ask-no.
     NoSubject {
@@ -174,40 +210,12 @@ pub enum AskKind {
     /// The sent copy would be encrypted to a key whose secret is not
     /// here. Send it anyway?
     Unreadable,
-    /// A header of the draft in hand, edited from the compose menu.
-    EditHeader {
-        name: String,
-    },
-    /// Where the sent copy goes (empty keeps none).
-    EditFcc,
-    /// A file to attach.
-    AttachFile,
-    /// The description or the content-type of the k-th attachment.
-    AttachField {
-        k: usize,
-        is_type: bool,
-    },
-    /// mutt's rename-attachment: the name the k-th file goes out as.
-    RenameAttachment {
-        k: usize,
-    },
-    /// mutt's new-mime, first half: the file to make.
-    NewMimeFile,
-    /// mutt's new-mime, second half: its Content-Type.
-    NewMimeType {
-        path: String,
-    },
-    /// mutt's write-fcc: the mailbox the message is written to, as
-    /// it stands, without sending.
-    WriteFcc,
     /// mutt's compose menu `p`: sign, encrypt, both, or neither.
     Security,
     /// Leaving the compose menu: postpone the draft, or throw it away?
     PostponeAsk {
         default_yes: bool,
     },
-    /// mutt's `!`: a shell command to run with the display stood down.
-    Shell,
     /// mutt's $quit: leave the mailbox and the program?
     QuitConfirm,
     /// mutt's $confirmappend: the target mailbox exists; add to it?
@@ -327,7 +335,7 @@ fn postpone_question(default_yes: bool) -> Ask {
             true => "Postpone this message? ([yes]/no): ".into(),
             false => "Postpone this message? (yes/[no]): ".into(),
         },
-        what: AskKind::PostponeAsk { default_yes },
+        what: KeyAsk::PostponeAsk { default_yes },
     }
 }
 
@@ -342,7 +350,7 @@ impl Session {
                 .map(|(raw, _)| raw.clone())
                 .unwrap_or_default(),
             wants: Wants::Pattern,
-            what: AskKind::Limit,
+            what: LineAsk::Limit,
         }
     }
 
@@ -354,7 +362,7 @@ impl Session {
             },
             prefill: String::new(),
             wants: Wants::Pattern,
-            what: AskKind::Search { back },
+            what: LineAsk::Search { back },
         }
     }
 
@@ -368,7 +376,7 @@ impl Session {
             label: format!("{} messages matching: ", op.label()),
             prefill: String::new(),
             wants: Wants::Pattern,
-            what: AskKind::Pattern { op },
+            what: LineAsk::Pattern { op },
         })
     }
 
@@ -388,7 +396,7 @@ impl Session {
             label: "Enter macro stroke: ".into(),
             prefill: String::new(),
             wants: Wants::Other,
-            what: AskKind::MarkMessage { msg_id },
+            what: LineAsk::MarkMessage { msg_id },
         })
     }
 
@@ -415,7 +423,7 @@ impl Session {
             .join(" ");
         Some(Ask::Key {
             label: format!("List action: {label}: "),
-            what: AskKind::ListAction { actions },
+            what: KeyAsk::ListAction { actions },
         })
     }
 
@@ -447,7 +455,7 @@ impl Session {
                 .or_else(|| self.config.mail.save.clone())
                 .unwrap_or_default(),
             wants: Wants::Mailbox,
-            what: AskKind::CopyTo {
+            what: LineAsk::CopyTo {
                 delete,
                 tagged,
                 form,
@@ -483,7 +491,7 @@ impl Session {
             label: "Pipe to command: ".into(),
             prefill: String::new(),
             wants: Wants::Command,
-            what: AskKind::Pipe { tagged },
+            what: LineAsk::Pipe { tagged },
         })
     }
 
@@ -493,7 +501,7 @@ impl Session {
             label: "Bounce message to: ".into(),
             prefill: String::new(),
             wants: Wants::Address,
-            what: AskKind::BounceTo { tagged },
+            what: LineAsk::BounceTo { tagged },
         })
     }
 
@@ -520,7 +528,7 @@ impl Session {
                 1 => "Print message? (y/n): ".to_string(),
                 _ => format!("Print {n} messages? (y/n): "),
             },
-            what: AskKind::PrintConfirm {
+            what: KeyAsk::PrintConfirm {
                 tagged,
                 default_yes: quad == Quad::AskYes,
             },
@@ -542,7 +550,7 @@ impl Session {
             label: "Alias as (nick): ".into(),
             prefill: nick,
             wants: Wants::Other,
-            what: AskKind::AliasNick {
+            what: LineAsk::AliasNick {
                 addr: from.trim().to_string(),
             },
         })
@@ -564,7 +572,7 @@ impl Session {
             label: "Label: ".into(),
             prefill,
             wants: Wants::Other,
-            what: AskKind::EditLabel { tagged },
+            what: LineAsk::EditLabel { tagged },
         })
     }
 
@@ -572,7 +580,7 @@ impl Session {
         Ask::Key {
             label: "Sort: (d)ate (f)rom (s)ubject si(z)e (t)hreads (y) label, uppercase reverses: "
                 .into(),
-            what: AskKind::Sort,
+            what: KeyAsk::Sort,
         }
     }
 
@@ -619,7 +627,7 @@ impl Session {
                 true => "Quit rmut? ([yes]/no): ".into(),
                 false => "Quit rmut? (yes/[no]): ".into(),
             },
-            what: AskKind::QuitConfirm,
+            what: KeyAsk::QuitConfirm,
         }
     }
 
@@ -655,7 +663,7 @@ impl Session {
             }
             None | Some(Quad::AskYes | Quad::AskNo) => Some(Ask::Key {
                 label: format!("Purge {} deleted message(s)? (y/n): ", self.deleted_count()),
-                what: AskKind::Purge { quit },
+                what: KeyAsk::Purge { quit },
             }),
         }
     }
@@ -670,7 +678,7 @@ impl Session {
                 "Subject" => Wants::Other,
                 _ => Wants::Address,
             },
-            what: AskKind::EditHeader {
+            what: LineAsk::EditHeader {
                 name: name.to_string(),
             },
         })
@@ -686,7 +694,7 @@ impl Session {
                 None => self.default_fcc(Some(draft)),
             },
             wants: Wants::Mailbox,
-            what: AskKind::EditFcc,
+            what: LineAsk::EditFcc,
         })
     }
 
@@ -696,7 +704,7 @@ impl Session {
             label: "Attach file: ".into(),
             prefill: String::new(),
             wants: Wants::File,
-            what: AskKind::AttachFile,
+            what: LineAsk::AttachFile,
         })
     }
 
@@ -728,7 +736,7 @@ impl Session {
             },
             prefill,
             wants: Wants::Other,
-            what: AskKind::AttachField { k, is_type },
+            what: LineAsk::AttachField { k, is_type },
         })
     }
 
@@ -745,7 +753,7 @@ impl Session {
             label: "Send attachment with name: ".into(),
             prefill: name,
             wants: Wants::Other,
-            what: AskKind::RenameAttachment { k },
+            what: LineAsk::RenameAttachment { k },
         })
     }
 
@@ -756,7 +764,7 @@ impl Session {
             label: "New file: ".into(),
             prefill: String::new(),
             wants: Wants::File,
-            what: AskKind::NewMimeFile,
+            what: LineAsk::NewMimeFile,
         })
     }
 
@@ -768,7 +776,7 @@ impl Session {
             label: "Write message to mailbox: ".into(),
             prefill: self.title.clone(),
             wants: Wants::Mailbox,
-            what: AskKind::WriteFcc,
+            what: LineAsk::WriteFcc,
         })
     }
 
@@ -780,7 +788,7 @@ impl Session {
         };
         Some(Ask::Key {
             label: label.into(),
-            what: AskKind::Security,
+            what: KeyAsk::Security,
         })
     }
 
@@ -812,7 +820,7 @@ impl Session {
             label: "Shell command: ".into(),
             prefill: String::new(),
             wants: Wants::Command,
-            what: AskKind::Shell,
+            what: LineAsk::Shell,
         }
     }
 
@@ -823,22 +831,20 @@ impl Session {
     }
 
     /// Hand back an answer. The next question, when there is one.
-    pub fn answer(&mut self, what: AskKind, answer: Answer<'_>) -> Option<Ask> {
-        // Y and N are y and n, as in mutt (its yes/no is the locale's
-        // ^[yY]), and Caps Lock does not call a question off. The
-        // sort question alone reads case: uppercase sorts reversed.
-        let answer = match answer {
-            Answer::Key(Key::Char(c)) if !matches!(what, AskKind::Sort) => {
-                Answer::Key(Key::Char(c.to_ascii_lowercase()))
-            }
-            other => other,
-        };
-        match (what, answer) {
-            (AskKind::Limit, Answer::Line(input)) => {
+    pub fn answer(&mut self, answer: Answer<'_>) -> Option<Ask> {
+        match answer {
+            Answer::Line(what, input) => self.answer_line(what, input),
+            Answer::Key(what, key) => self.answer_key(what, key),
+        }
+    }
+
+    fn answer_line(&mut self, what: LineAsk, input: &str) -> Option<Ask> {
+        match what {
+            LineAsk::Limit => {
                 self.set_limit(input);
                 None
             }
-            (AskKind::Search { back }, Answer::Line(input)) => {
+            LineAsk::Search { back } => {
                 self.search_rev = back;
                 if !input.is_empty() {
                     match self.compile_search(input) {
@@ -847,7 +853,7 @@ impl Session {
                             if !self.body_terms_ready(
                                 &patterns,
                                 Box::new(move |session| {
-                                    session.answer(AskKind::Search { back }, Answer::Line(&redo));
+                                    session.answer(Answer::Line(LineAsk::Search { back }, &redo));
                                 }),
                             ) {
                                 return None;
@@ -863,25 +869,22 @@ impl Session {
                 self.search_next();
                 None
             }
-            (AskKind::Pattern { op }, Answer::Line(input)) => {
+            LineAsk::Pattern { op } => {
                 self.apply_pattern(input, op);
                 None
             }
-            (
-                AskKind::CopyTo {
-                    delete,
-                    tagged,
-                    form,
-                },
-                Answer::Line(input),
-            ) => {
+            LineAsk::CopyTo {
+                delete,
+                tagged,
+                form,
+            } => {
                 let input = self.expand_folder(input);
                 // mutt's $confirmappend: adding to a mailbox that is
                 // already there is worth a question.
                 if self.config.mail.confirmappend && mailbox_exists(&input) {
                     return Some(Ask::Key {
                         label: format!("Append messages to {input}? (y/n): "),
-                        what: AskKind::AppendConfirm {
+                        what: KeyAsk::AppendConfirm {
                             input,
                             delete,
                             tagged,
@@ -892,60 +895,19 @@ impl Session {
                 self.copy_message(&input, delete, tagged, form);
                 None
             }
-            (
-                AskKind::AppendConfirm {
-                    input,
-                    delete,
-                    tagged,
-                    form,
-                },
-                Answer::Key(key),
-            ) => {
-                // ask-yes, like mutt's: Enter takes the yes.
-                if matches!(key, Key::Char('y') | Key::Enter) {
-                    self.copy_message(&input, delete, tagged, form);
-                }
+            LineAsk::Pipe { tagged } => {
+                self.pipe_message(input, tagged);
                 None
             }
-            (AskKind::QuitConfirm, Answer::Key(key)) => {
-                // mutt_yesorno: y, n or Enter answer, Esc and Ctrl+G
-                // (Key::Other) stay, and any other key leaves the
-                // question standing.
-                let yes = match key {
-                    Key::Char('y' | 'Y') => true,
-                    Key::Char('n' | 'N') => false,
-                    Key::Enter => self.quit_default,
-                    Key::Char(_) => return Some(self.quit_question(self.quit_default)),
-                    Key::Other => false,
-                };
-                match yes {
-                    true => self.leave_now(),
-                    false => None,
-                }
-            }
-            (AskKind::Pipe { tagged }, Answer::Line(command)) => {
-                self.pipe_message(command, tagged);
+            LineAsk::AliasNick { addr } => {
+                self.create_alias(input, &addr);
                 None
             }
-            (AskKind::AliasNick { addr }, Answer::Line(nick)) => {
-                self.create_alias(nick, &addr);
-                None
-            }
-            (AskKind::EditLabel { tagged }, Answer::Line(input)) => {
+            LineAsk::EditLabel { tagged } => {
                 self.edit_label(input, tagged);
                 None
             }
-            // ---- the compose flow: one question leads to the next
-            (AskKind::ReplyTo, Answer::Key(key)) => match key {
-                Key::Char('y') | Key::Enter => self.answer_reply_to(true),
-                Key::Char('n') => self.answer_reply_to(false),
-                _ => {
-                    self.cancel_setup();
-                    self.note("reply cancelled");
-                    None
-                }
-            },
-            (AskKind::EditHeader { name }, Answer::Line(input)) => {
+            LineAsk::EditHeader { name } => {
                 let value = match name.as_str() {
                     "Subject" => input.to_string(),
                     _ => rmut_core::alias::expand(
@@ -956,28 +918,28 @@ impl Session {
                 self.set_draft_header(&name, &value);
                 None
             }
-            (AskKind::Shell, Answer::Line(command)) => {
+            LineAsk::Shell => {
                 // Empty is mutt's bare `!`: an interactive $shell.
                 {
-                    self.requests.push(Request::Shell(command.to_string()));
+                    self.requests.push(Request::Shell(input.to_string()));
                 }
                 None
             }
-            (AskKind::EditFcc, Answer::Line(input)) => {
+            LineAsk::EditFcc => {
                 if let Some(draft) = self.draft_mut() {
                     draft.fcc = Some(input.trim().to_string());
                 }
                 None
             }
-            (AskKind::AttachFile, Answer::Line(input)) => {
+            LineAsk::AttachFile => {
                 self.attach_file(input);
                 None
             }
-            (AskKind::AttachField { k, is_type }, Answer::Line(input)) => {
+            LineAsk::AttachField { k, is_type } => {
                 self.set_attach_field(k, input, is_type);
                 None
             }
-            (AskKind::RenameAttachment { k }, Answer::Line(input)) => {
+            LineAsk::RenameAttachment { k } => {
                 let name = input.trim().to_string();
                 self.edit_attachment(k, |a| {
                     // The file's own name is no override.
@@ -987,7 +949,7 @@ impl Session {
                 self.requests.push(Request::ShowDraft);
                 None
             }
-            (AskKind::NewMimeFile, Answer::Line(input)) => {
+            LineAsk::NewMimeFile => {
                 let path = input.trim().to_string();
                 if path.is_empty() {
                     self.requests.push(Request::ShowDraft);
@@ -997,14 +959,14 @@ impl Session {
                     label: "Content-Type: ".into(),
                     prefill: String::new(),
                     wants: Wants::Other,
-                    what: AskKind::NewMimeType { path },
+                    what: LineAsk::NewMimeType { path },
                 })
             }
-            (AskKind::NewMimeType { path }, Answer::Line(input)) => {
+            LineAsk::NewMimeType { path } => {
                 self.new_mime(&path, input.trim());
                 None
             }
-            (AskKind::WriteFcc, Answer::Line(input)) => {
+            LineAsk::WriteFcc => {
                 let mailbox = input.trim().to_string();
                 if !mailbox.is_empty() {
                     self.write_draft_to(&mailbox);
@@ -1012,146 +974,12 @@ impl Session {
                 self.requests.push(Request::ShowDraft);
                 None
             }
-            (AskKind::Security, Answer::Key(key)) => {
-                let opportunistic = self.config.pgp.opportunistic_encrypt;
-                if let Some(draft) = self.draft_mut() {
-                    let chosen = match key {
-                        Key::Char('e') => Some(Security::Encrypt),
-                        Key::Char('s') => Some(Security::Sign),
-                        Key::Char('b') => Some(Security::Both),
-                        Key::Char('c') => Some(Security::None),
-                        _ => None,
-                    };
-                    // A choice made by hand takes over from the
-                    // opportunistic one; o hands it back.
-                    if let Some(chosen) = chosen {
-                        draft.security = chosen;
-                        draft.opportunistic = false;
-                    } else if key == Key::Char('o') && opportunistic {
-                        draft.opportunistic = true;
-                    }
-                }
-                self.opportunistic_encrypt();
-                None
-            }
-            (AskKind::PostponeAsk { default_yes }, Answer::Key(key)) => {
-                // mutt_yesorno: y, n or Enter answer, Esc and Ctrl+G
-                // (Key::Other) go back to the menu, and any other
-                // key leaves the question standing - a second q must
-                // not quietly put the draft back.
-                let postpone = match key {
-                    Key::Char('y' | 'Y') => true,
-                    Key::Char('n' | 'N') => false,
-                    Key::Enter => default_yes,
-                    Key::Char(_) => return Some(postpone_question(default_yes)),
-                    Key::Other => {
-                        self.requests.push(Request::ShowDraft);
-                        return None;
-                    }
-                };
-                if let Some(draft) = self.take_draft() {
-                    if postpone {
-                        self.postpone_draft(draft);
-                    } else {
-                        let _ = std::fs::remove_file(&draft.path);
-                        self.note("message discarded");
-                    }
-                }
-                None
-            }
-            (AskKind::FccAttach { default_yes }, Answer::Key(key)) => {
-                let keep = match key {
-                    Key::Char('y') => true,
-                    Key::Char('n') => false,
-                    Key::Enter => default_yes,
-                    _ => {
-                        self.note("not sent");
-                        self.requests.push(Request::ShowDraft);
-                        return None;
-                    }
-                };
-                self.fcc_attach_answer = Some(keep);
-                self.send_draft()
-            }
-            (AskKind::NoAttach, Answer::Key(key)) => match key {
-                // ask-no: Enter goes back to the menu, where `a`
-                // attaches the file that was forgotten.
-                Key::Char('y') => {
-                    self.confirm_attachment();
-                    self.send_draft()
-                }
-                _ => {
-                    self.note("not sent; a attaches a file");
-                    self.requests.push(Request::ShowDraft);
-                    None
-                }
-            },
-            (AskKind::Unreadable, Answer::Key(key)) => match key {
-                Key::Char('y') => {
-                    self.confirm_unreadable();
-                    self.send_draft()
-                }
-                _ => {
-                    self.note("not sent; p changes the encryption");
-                    self.requests.push(Request::ShowDraft);
-                    None
-                }
-            },
-            (AskKind::ComposeTo, Answer::Line(input)) => self.answer_to(input),
-            (AskKind::MailKey, Answer::Line(input)) => self.start_mail_key(input),
-            (AskKind::DeleteParts { path, indices }, Answer::Key(key)) => {
-                if key == Key::Char('y') {
-                    self.delete_parts(&path, &indices);
-                }
-                None
-            }
-            (AskKind::ComposeCc, Answer::Line(input)) => self.answer_cc(input),
-            (AskKind::ComposeBcc, Answer::Line(input)) => self.answer_bcc(input),
-            (AskKind::ComposeSubject, Answer::Line(input)) => self.answer_subject(input),
-            (AskKind::NoSubject { default_yes }, Answer::Key(key)) => match key {
-                Key::Char('n') => self.answer_subject_kept(),
-                Key::Char('y') => {
-                    self.cancel_setup();
-                    self.error("aborted (no subject)");
-                    None
-                }
-                // ask-yes: Enter aborts, like mutt; ask-no keeps it.
-                Key::Enter if !default_yes => self.answer_subject_kept(),
-                _ => {
-                    self.cancel_setup();
-                    self.error("aborted (no subject)");
-                    None
-                }
-            },
-            (AskKind::IncludeReply { default_yes }, Answer::Key(key)) => match key {
-                Key::Char('n') => self.answer_include(false),
-                Key::Char('y') => self.answer_include(true),
-                Key::Enter => self.answer_include(default_yes),
-                _ => {
-                    self.cancel_setup();
-                    self.note("reply cancelled");
-                    None
-                }
-            },
-            (AskKind::ForwardAttach, Answer::Key(key)) => match key {
-                // ask-yes: Enter takes the attachment.
-                Key::Char('n') => self.answer_forward_attach(false),
-                Key::Char('y') | Key::Enter => self.answer_forward_attach(true),
-                _ => {
-                    self.cancel_setup();
-                    self.note("forward cancelled");
-                    None
-                }
-            },
-            (AskKind::ForwardEdit { default_yes }, Answer::Key(key)) => {
-                self.answer_forward_edit(match key {
-                    Key::Char('y') => Some(true),
-                    Key::Char('n') => Some(false),
-                    Key::Enter => Some(default_yes),
-                    _ => None,
-                })
-            }
-            (AskKind::BounceTo { tagged }, Answer::Line(input)) => {
+            LineAsk::ComposeTo => self.answer_to(input),
+            LineAsk::MailKey => self.start_mail_key(input),
+            LineAsk::ComposeCc => self.answer_cc(input),
+            LineAsk::ComposeBcc => self.answer_bcc(input),
+            LineAsk::ComposeSubject => self.answer_subject(input),
+            LineAsk::BounceTo { tagged } => {
                 let to = rmut_core::alias::expand(
                     input,
                     &rmut_core::alias::load(self.config.mail.alias_file.as_deref()),
@@ -1166,41 +994,10 @@ impl Session {
                         1 => format!("Bounce message to {to}? (y/n): "),
                         _ => format!("Bounce {n} messages to {to}? (y/n): "),
                     },
-                    what: AskKind::BounceConfirm { to, tagged },
+                    what: KeyAsk::BounceConfirm { to, tagged },
                 })
             }
-            (AskKind::BounceConfirm { to, tagged }, Answer::Key(key)) => {
-                if key == Key::Char('y') {
-                    self.bounce_current(&to, tagged);
-                }
-                None
-            }
-            (
-                AskKind::PrintConfirm {
-                    tagged,
-                    default_yes,
-                },
-                Answer::Key(key),
-            ) => {
-                if key == Key::Char('y') || (default_yes && key == Key::Enter) {
-                    self.print_current(tagged);
-                }
-                None
-            }
-            (AskKind::Purge { quit }, Answer::Key(key)) => {
-                // ask-yes, like mutt's $delete: Enter takes the yes.
-                // n writes flag changes but keeps the messages marked
-                // deleted; anything else calls the whole thing off,
-                // including the quit that asked.
-                if matches!(key, Key::Char('y') | Key::Char('n') | Key::Enter) {
-                    self.sync(key != Key::Char('n'));
-                    if quit {
-                        self.requests.push(Request::Quit);
-                    }
-                }
-                None
-            }
-            (AskKind::MarkMessage { msg_id }, Answer::Line(input)) => {
+            LineAsk::MarkMessage { msg_id } => {
                 let stroke = input.trim();
                 if stroke.is_empty() {
                     return None;
@@ -1225,7 +1022,216 @@ impl Session {
                 self.note(format!("Message bound to {stroke}."));
                 None
             }
-            (AskKind::ListAction { actions }, Answer::Key(key)) => {
+        }
+    }
+
+    fn answer_key(&mut self, what: KeyAsk, key: Key) -> Option<Ask> {
+        // Y and N are y and n, as in mutt (its yes/no is the locale's
+        // ^[yY]), and Caps Lock does not call a question off. The
+        // sort question alone reads case: uppercase sorts reversed.
+        let key = match key {
+            Key::Char(c) if !matches!(what, KeyAsk::Sort) => Key::Char(c.to_ascii_lowercase()),
+            other => other,
+        };
+        match what {
+            KeyAsk::AppendConfirm {
+                input,
+                delete,
+                tagged,
+                form,
+            } => {
+                // ask-yes, like mutt's: Enter takes the yes.
+                if matches!(key, Key::Char('y') | Key::Enter) {
+                    self.copy_message(&input, delete, tagged, form);
+                }
+                None
+            }
+            KeyAsk::QuitConfirm => {
+                // mutt_yesorno: y, n or Enter answer, Esc and Ctrl+G
+                // (Key::Other) stay, and any other key leaves the
+                // question standing.
+                let yes = match key {
+                    Key::Char('y' | 'Y') => true,
+                    Key::Char('n' | 'N') => false,
+                    Key::Enter => self.quit_default,
+                    Key::Char(_) => return Some(self.quit_question(self.quit_default)),
+                    Key::Other => false,
+                };
+                match yes {
+                    true => self.leave_now(),
+                    false => None,
+                }
+            }
+            KeyAsk::ReplyTo => match key {
+                Key::Char('y') | Key::Enter => self.answer_reply_to(true),
+                Key::Char('n') => self.answer_reply_to(false),
+                _ => {
+                    self.cancel_setup();
+                    self.note("reply cancelled");
+                    None
+                }
+            },
+            KeyAsk::Security => {
+                let opportunistic = self.config.pgp.opportunistic_encrypt;
+                if let Some(draft) = self.draft_mut() {
+                    let chosen = match key {
+                        Key::Char('e') => Some(Security::Encrypt),
+                        Key::Char('s') => Some(Security::Sign),
+                        Key::Char('b') => Some(Security::Both),
+                        Key::Char('c') => Some(Security::None),
+                        _ => None,
+                    };
+                    // A choice made by hand takes over from the
+                    // opportunistic one; o hands it back.
+                    if let Some(chosen) = chosen {
+                        draft.security = chosen;
+                        draft.opportunistic = false;
+                    } else if key == Key::Char('o') && opportunistic {
+                        draft.opportunistic = true;
+                    }
+                }
+                self.opportunistic_encrypt();
+                None
+            }
+            KeyAsk::PostponeAsk { default_yes } => {
+                // mutt_yesorno: y, n or Enter answer, Esc and Ctrl+G
+                // (Key::Other) go back to the menu, and any other
+                // key leaves the question standing - a second q must
+                // not quietly put the draft back.
+                let postpone = match key {
+                    Key::Char('y' | 'Y') => true,
+                    Key::Char('n' | 'N') => false,
+                    Key::Enter => default_yes,
+                    Key::Char(_) => return Some(postpone_question(default_yes)),
+                    Key::Other => {
+                        self.requests.push(Request::ShowDraft);
+                        return None;
+                    }
+                };
+                if let Some(draft) = self.take_draft() {
+                    if postpone {
+                        self.postpone_draft(draft);
+                    } else {
+                        let _ = std::fs::remove_file(&draft.path);
+                        self.note("message discarded");
+                    }
+                }
+                None
+            }
+            KeyAsk::FccAttach { default_yes } => {
+                let keep = match key {
+                    Key::Char('y') => true,
+                    Key::Char('n') => false,
+                    Key::Enter => default_yes,
+                    _ => {
+                        self.note("not sent");
+                        self.requests.push(Request::ShowDraft);
+                        return None;
+                    }
+                };
+                self.fcc_attach_answer = Some(keep);
+                self.send_draft()
+            }
+            KeyAsk::NoAttach => match key {
+                // ask-no: Enter goes back to the menu, where `a`
+                // attaches the file that was forgotten.
+                Key::Char('y') => {
+                    self.confirm_attachment();
+                    self.send_draft()
+                }
+                _ => {
+                    self.note("not sent; a attaches a file");
+                    self.requests.push(Request::ShowDraft);
+                    None
+                }
+            },
+            KeyAsk::Unreadable => match key {
+                Key::Char('y') => {
+                    self.confirm_unreadable();
+                    self.send_draft()
+                }
+                _ => {
+                    self.note("not sent; p changes the encryption");
+                    self.requests.push(Request::ShowDraft);
+                    None
+                }
+            },
+            KeyAsk::DeleteParts { path, indices } => {
+                if key == Key::Char('y') {
+                    self.delete_parts(&path, &indices);
+                }
+                None
+            }
+            KeyAsk::NoSubject { default_yes } => match key {
+                Key::Char('n') => self.answer_subject_kept(),
+                Key::Char('y') => {
+                    self.cancel_setup();
+                    self.error("aborted (no subject)");
+                    None
+                }
+                // ask-yes: Enter aborts, like mutt; ask-no keeps it.
+                Key::Enter if !default_yes => self.answer_subject_kept(),
+                _ => {
+                    self.cancel_setup();
+                    self.error("aborted (no subject)");
+                    None
+                }
+            },
+            KeyAsk::IncludeReply { default_yes } => match key {
+                Key::Char('n') => self.answer_include(false),
+                Key::Char('y') => self.answer_include(true),
+                Key::Enter => self.answer_include(default_yes),
+                _ => {
+                    self.cancel_setup();
+                    self.note("reply cancelled");
+                    None
+                }
+            },
+            KeyAsk::ForwardAttach => match key {
+                // ask-yes: Enter takes the attachment.
+                Key::Char('n') => self.answer_forward_attach(false),
+                Key::Char('y') | Key::Enter => self.answer_forward_attach(true),
+                _ => {
+                    self.cancel_setup();
+                    self.note("forward cancelled");
+                    None
+                }
+            },
+            KeyAsk::ForwardEdit { default_yes } => self.answer_forward_edit(match key {
+                Key::Char('y') => Some(true),
+                Key::Char('n') => Some(false),
+                Key::Enter => Some(default_yes),
+                _ => None,
+            }),
+            KeyAsk::BounceConfirm { to, tagged } => {
+                if key == Key::Char('y') {
+                    self.bounce_current(&to, tagged);
+                }
+                None
+            }
+            KeyAsk::PrintConfirm {
+                tagged,
+                default_yes,
+            } => {
+                if key == Key::Char('y') || (default_yes && key == Key::Enter) {
+                    self.print_current(tagged);
+                }
+                None
+            }
+            KeyAsk::Purge { quit } => {
+                // ask-yes, like mutt's $delete: Enter takes the yes.
+                // n writes flag changes but keeps the messages marked
+                // deleted; anything else calls the whole thing off,
+                // including the quit that asked.
+                if matches!(key, Key::Char('y') | Key::Char('n') | Key::Enter) {
+                    self.sync(key != Key::Char('n'));
+                    if quit {
+                        self.requests.push(Request::Quit);
+                    }
+                }
+                None
+            }
+            KeyAsk::ListAction { actions } => {
                 let Key::Char(c) = key else {
                     return None;
                 };
@@ -1244,7 +1250,7 @@ impl Session {
                 }
                 None
             }
-            (AskKind::Sort, Answer::Key(key)) => {
+            KeyAsk::Sort => {
                 let (sort, rev) = match key {
                     Key::Char('d') => (SortKey::Date, false),
                     Key::Char('D') => (SortKey::Date, true),
@@ -1273,9 +1279,6 @@ impl Session {
                 ));
                 None
             }
-            // A key answer to a line question, or the other way round:
-            // nothing to do with it.
-            _ => None,
         }
     }
 

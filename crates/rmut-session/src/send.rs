@@ -54,7 +54,7 @@ impl Session {
                         label:
                             "The body mentions an attachment and none is attached. Send? (y/n): "
                                 .into(),
-                        what: AskKind::NoAttach,
+                        what: KeyAsk::NoAttach,
                     });
                 }
             }
@@ -72,7 +72,7 @@ impl Session {
                 label: format!(
                     "Your copy goes to {key}, with no secret key here: you could not read it. Send? (y/n): "
                 ),
-                what: AskKind::Unreadable,
+                what: KeyAsk::Unreadable,
             });
         }
         // mutt's $fcc_attach: asked about only when there is an
@@ -88,7 +88,7 @@ impl Session {
                     self.draft = Some(compose_state);
                     return Some(Ask::Key {
                         label: "Save attachments in Fcc? (y/n): ".into(),
-                        what: AskKind::FccAttach {
+                        what: KeyAsk::FccAttach {
                             default_yes: ask == Quad::AskYes,
                         },
                     });

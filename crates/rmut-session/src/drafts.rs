@@ -13,7 +13,7 @@ use rmut_core::config::Quad;
 use rmut_core::{alias, compose, message};
 
 use crate::{
-    Ask, AskKind, Compose, ComposeBase, ComposeKind, ComposeSetup, Request, Session, Wants,
+    Ask, Compose, ComposeBase, ComposeKind, ComposeSetup, KeyAsk, LineAsk, Request, Session, Wants,
 };
 
 impl Session {
@@ -89,7 +89,7 @@ impl Session {
             label: "Mail the PGP key of (key id or address): ".into(),
             prefill: String::new(),
             wants: Wants::Other,
-            what: AskKind::MailKey,
+            what: LineAsk::MailKey,
         })
     }
 
@@ -213,7 +213,7 @@ impl Session {
                 .unwrap_or_default();
             return Some(Ask::Key {
                 label: format!("Reply to {addr}? (y/n): "),
-                what: AskKind::ReplyTo,
+                what: KeyAsk::ReplyTo,
             });
         }
         self.ask_to(true)
@@ -265,7 +265,7 @@ impl Session {
             label: "To: ".into(),
             prefill: to_prefill,
             wants: Wants::Address,
-            what: AskKind::ComposeTo,
+            what: LineAsk::ComposeTo,
         })
     }
 
@@ -302,7 +302,7 @@ impl Session {
             label: "Cc: ".into(),
             prefill,
             wants: Wants::Address,
-            what: AskKind::ComposeCc,
+            what: LineAsk::ComposeCc,
         })
     }
 
@@ -315,7 +315,7 @@ impl Session {
             label: "Bcc: ".into(),
             prefill: String::new(),
             wants: Wants::Address,
-            what: AskKind::ComposeBcc,
+            what: LineAsk::ComposeBcc,
         })
     }
 
@@ -330,7 +330,7 @@ impl Session {
             label: "Subject: ".into(),
             prefill,
             wants: Wants::Other,
-            what: AskKind::ComposeSubject,
+            what: LineAsk::ComposeSubject,
         })
     }
 
@@ -407,7 +407,7 @@ impl Session {
                 quad @ (Quad::AskYes | Quad::AskNo) => {
                     return Some(Ask::Key {
                         label: "No subject, abort? (y/n): ".into(),
-                        what: AskKind::NoSubject {
+                        what: KeyAsk::NoSubject {
                             default_yes: quad == Quad::AskYes,
                         },
                     });
@@ -441,7 +441,7 @@ impl Session {
                     }
                     return Some(Ask::Key {
                         label: "Include message in reply? (y/n): ".into(),
-                        what: AskKind::IncludeReply {
+                        what: KeyAsk::IncludeReply {
                             default_yes: include == Quad::AskYes,
                         },
                     });
@@ -455,7 +455,7 @@ impl Session {
             }
             return Some(Ask::Key {
                 label: "Forward as attachment? (y/n): ".into(),
-                what: AskKind::ForwardAttach,
+                what: KeyAsk::ForwardAttach,
             });
         }
         self.finish_compose_setup(&subject, true)
@@ -641,7 +641,7 @@ impl Session {
                         self.parked_forward = Some(draft);
                         return Some(Ask::Key {
                             label: "Edit forwarded message? (y/n): ".into(),
-                            what: AskKind::ForwardEdit {
+                            what: KeyAsk::ForwardEdit {
                                 default_yes: ask == Quad::AskYes,
                             },
                         });

@@ -361,7 +361,7 @@ impl Gui {
         for path in paths {
             let typed = files::tilde(path);
             self.history.push("file", &typed);
-            self.answer_ask(AskKind::AttachFile, Answer::Line(&typed));
+            self.answer_ask(Answer::Line(LineAsk::AttachFile, &typed));
         }
         if paths.len() > 1 {
             self.note(format!("attached {} files", paths.len()));

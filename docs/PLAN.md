@@ -3058,8 +3058,15 @@ Goal: states the code forbids become states the compiler forbids.
       (a failed folder switch used to leave the watcher running with
       none). Public API: `Session::mbox` and `Session::idle` are gone;
       `is_mbox()` is what the fronts asked
-- [ ] `AskKind` split into line and key questions, each matched
-      exhaustively; `answer`'s closing `_ => None` goes
+- [x] `AskKind` split into line and key questions, each matched
+      exhaustively; `answer`'s closing `_ => None` goes. Done as
+      `LineAsk` (23 questions) on `Ask::Line` and `KeyAsk` (18) on
+      `Ask::Key`; the answer carries its token,
+      `Answer::Line(LineAsk, &str)` / `Answer::Key(KeyAsk, Key)`, so
+      the fronts cannot cross them, and `answer` hands each to
+      `answer_line` / `answer_key`, both full matches. Public API:
+      `AskKind` is gone and `Session::answer` takes the `Answer`
+      alone
 - [x] Window: `enum Editor { Terminal(Child), Nvim(Embedded) }` in one
       `Option<(Editor, PendingEdit)>`; `about` / `prefs` / `what_key`
       as `Option<Overlay>`. Terminal: the five `pending_*` fields as

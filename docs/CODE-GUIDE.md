@@ -180,19 +180,20 @@ Putting a lint on a single function instead of the whole crate is a good techniq
 
 ### Enums that carry the state of a half-finished operation
 
-A question on the prompt line ("Bounce to?", then "Bounce message to jane@example.com? (y/n)") is a small state machine. rmut keeps all of its state *in the token handed to the front end*: `AskKind::BounceConfirm { to, tagged }` (`crates/rmut-session/src/ask.rs`). The front end hands it back unchanged with the user's answer, and `answer` matches on the pair (`ask.rs:852`):
+A question on the prompt line ("Bounce to?", then "Bounce message to jane@example.com? (y/n)") is a small state machine. rmut keeps all of its state *in the token handed to the front end*: `KeyAsk::BounceConfirm { to, tagged }` (`crates/rmut-session/src/ask.rs`). A question is either a line or a key, and so is its token: `LineAsk` rides on `Ask::Line`, `KeyAsk` on `Ask::Key`. The front end hands the token back unchanged inside the answer, `Answer::Line(LineAsk, &str)` or `Answer::Key(KeyAsk, Key)`, so a key cannot answer a line question, and `answer_line` and `answer_key` each match their token exhaustively:
 
 ```rust
-match (what, answer) {
-    (AskKind::Limit, Answer::Line(input)) => { self.set_limit(input); None }
+match what {
+    LineAsk::Limit => { self.set_limit(input); None }
     // ..
-    (AskKind::BounceTo { tagged }, Answer::Line(input)) => { /* ask: "Bounce message to {to}? (y/n)" */ }
-    (AskKind::BounceConfirm { to, tagged }, Answer::Key(key)) => { /* bounce on y */ }
+    LineAsk::BounceTo { tagged } => { /* ask: "Bounce message to {to}? (y/n)" */ }
     // ..
 }
+// and in answer_key:
+    KeyAsk::BounceConfirm { to, tagged } => { /* bounce on y */ }
 ```
 
-Matching on a tuple of two enums is a compact way to write a state machine. Each arm reads as "in this state, on this input".
+Each arm reads as "in this state, on this input", and a new question that no arm handles does not compile.
 
 ### An enum instead of a trait object
 
@@ -252,7 +253,7 @@ The argument for it is that two symmetric branches that each produce a value lin
 - **Anonymous tuples.** `opened: Option<(String, u64, Option<SystemTime>, Vec<u8>)>` (`lib.rs:551`). Nobody can tell what the `u64` is at a use site. A named struct costs four lines.
 - **Strings where an enum belongs.** mutt's "quad options" (`yes`, `no`, `ask-yes`, `ask-no`) are kept as `Option<String>` and compared by hand at more than eight sites. Some test `quad != "ask-no"` (`crates/rmut-session/src/ask.rs:595`) and others test `== "ask-yes"` (`ask.rs:529`), so an unknown value behaves differently depending on where it is read. A `#[derive(Deserialize)] #[serde(rename_all = "kebab-case")] enum Quad { Yes, No, AskYes, AskNo }` would reject typos when the config loads.
 - **Meaning hidden in text.** An expired or revoked signing key comes back as `Sig::Good(format!("{} (revoked key)", uid()))` (`crates/rmut-core/src/pgp.rs:106`). A caller cannot tell a revoked key from a good one without searching the string. `Sig::Good { uid, caveat: Option<KeyState> }` puts it in the type.
-- **A wildcard where exhaustiveness was promised.** `answer` ends with `_ => None` (`ask.rs:1294`), so a new `AskKind` that no arm handles is silently ignored. Splitting it into `AskKind::Line(..)` and `AskKind::Key(..)`, each matched exhaustively, would let the compiler catch it.
+- **A wildcard where exhaustiveness was promised.** `answer` ends with `_ => None` (`ask.rs:1294`), so a new `AskKind` that no arm handles is silently ignored. Splitting it into `AskKind::Line(..)` and `AskKind::Key(..)`, each matched exhaustively, would let the compiler catch it. (Done in R112: `LineAsk` and `KeyAsk`, described above.)
 - **Bare `bool` arguments.** `step_message(true, true)` and `thread_mark(true, ThreadOp::Delete)` cannot be read at the call site. Two-variant enums (`Direction::Forward`, `Skip::Deleted`) cost nothing at runtime and make the call self-describing.
 - **Lists kept in sync by hand.** `PagerAction::name()`, `describe()` and `all()` each list 53 variants (`crates/rmut-front/src/keymap.rs:182`, `:241`, `:300`). A variant missing from `all()` still compiles. A small `macro_rules!` that generates the enum and its tables from one list removes the risk.
 

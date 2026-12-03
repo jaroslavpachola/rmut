@@ -14,7 +14,7 @@ use rmut_core::config::Config;
 use rmut_core::notice::{Log, Notice};
 
 use crate::{
-    Answer, Ask, AskKind, FrontOp, Function, Key, Outcome, PatternOp, Session, SortKey,
+    Answer, Ask, FrontOp, Function, Key, KeyAsk, LineAsk, Outcome, PatternOp, Session, SortKey,
     subject_key, wrap_order,
 };
 
@@ -113,25 +113,33 @@ impl Fixture {
     /// Answer the question the session just asked, and hand back the
     /// next one.
     fn answer_line(&mut self, ask: Option<Ask>, input: &str) -> Option<Ask> {
-        let what = ask_kind(ask.expect("a question was asked"));
-        self.session.answer(what, Answer::Line(input))
+        let what = line_ask(ask.expect("a question was asked"));
+        self.session.answer(Answer::Line(what, input))
     }
 
     fn answer_key(&mut self, ask: Option<Ask>, key: char) -> Option<Ask> {
-        let what = ask_kind(ask.expect("a question was asked"));
-        self.session.answer(what, Answer::Key(Key::Char(key)))
+        let what = key_ask(ask.expect("a question was asked"));
+        self.session.answer(Answer::Key(what, Key::Char(key)))
     }
 
     /// Enter at a y/n question: whichever way the quadoption leans.
     fn answer_enter(&mut self, ask: Option<Ask>) -> Option<Ask> {
-        let what = ask_kind(ask.expect("a question was asked"));
-        self.session.answer(what, Answer::Key(Key::Enter))
+        let what = key_ask(ask.expect("a question was asked"));
+        self.session.answer(Answer::Key(what, Key::Enter))
     }
 }
 
-fn ask_kind(ask: Ask) -> AskKind {
+fn line_ask(ask: Ask) -> LineAsk {
     match ask {
-        Ask::Line { what, .. } | Ask::Key { what, .. } => what,
+        Ask::Line { what, .. } => what,
+        Ask::Key { label, .. } => panic!("a line question, not {label:?}"),
+    }
+}
+
+fn key_ask(ask: Ask) -> KeyAsk {
+    match ask {
+        Ask::Key { what, .. } => what,
+        Ask::Line { label, .. } => panic!("a key question, not {label:?}"),
     }
 }
 
@@ -1253,8 +1261,8 @@ fn ask_no_makes_enter_mean_no() {
         ask_label(ask.as_ref().unwrap()),
         "Include message in reply? (y/n): "
     );
-    let what = ask_kind(ask.unwrap());
-    f.session.answer(what, Answer::Key(Key::Enter));
+    let what = key_ask(ask.unwrap());
+    f.session.answer(Answer::Key(what, Key::Enter));
     let draft = draft_from_requests(&mut f.session);
     let text = crate::draft_full(&draft).unwrap();
     assert!(!text.contains("body of Lunch"), "Enter took the no: {text}");
@@ -1369,18 +1377,18 @@ fn quit_no_refuses_and_ask_yes_asks_first() {
     f.answer_key(ask, 'n');
     assert!(f.session.take_request().is_none(), "n stayed");
     let ask = f.session.leave().unwrap();
-    let again = f.session.answer(ask_kind(ask), Answer::Key(Key::Char('q')));
+    let again = f.session.answer(Answer::Key(key_ask(ask), Key::Char('q')));
     assert!(matches!(&again, Some(Ask::Key { label, .. }) if label.starts_with("Quit rmut?")));
     assert!(f.session.take_request().is_none(), "q is no answer");
     assert!(
         f.session
-            .answer(ask_kind(again.unwrap()), Answer::Key(Key::Other))
+            .answer(Answer::Key(key_ask(again.unwrap()), Key::Other))
             .is_none()
     );
     assert!(f.session.take_request().is_none(), "Esc stayed");
     let ask = f.session.leave();
-    let what = ask_kind(ask.unwrap());
-    f.session.answer(what, Answer::Key(Key::Enter));
+    let what = key_ask(ask.unwrap());
+    f.session.answer(Answer::Key(what, Key::Enter));
     assert!(
         matches!(f.session.take_request(), Some(crate::Request::Quit)),
         "Enter took the yes"
@@ -2116,12 +2124,12 @@ fn postpone_quadoption_decides_without_asking() {
     // menu with the draft kept.
     let mut f = stage("ask-yes");
     let ask = f.session.ask_postpone().unwrap();
-    let again = f.session.answer(ask_kind(ask), Answer::Key(Key::Char('q')));
+    let again = f.session.answer(Answer::Key(key_ask(ask), Key::Char('q')));
     assert!(matches!(&again, Some(Ask::Key { label, .. }) if label.starts_with("Postpone")));
     assert!(f.session.draft().is_some(), "still composing");
     assert!(
         f.session
-            .answer(ask_kind(again.unwrap()), Answer::Key(Key::Other))
+            .answer(Answer::Key(key_ask(again.unwrap()), Key::Other))
             .is_none()
     );
     assert!(f.session.draft().is_some(), "Esc keeps the draft");

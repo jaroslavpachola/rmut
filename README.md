@@ -1400,7 +1400,9 @@ a test reads the values. A session with no sink installed is silent.
 
 When an operation needs an answer it hands back an `Ask` ("Save to
 mailbox: ", "Purge 3 deleted message(s)? (y/n): ") rather than opening
-a prompt, and the front end answers with the `AskKind` it came with;
+a prompt, and the front end answers with the `LineAsk` or `KeyAsk`
+it came with, inside an `Answer` that pairs it with the line or the
+key;
 answering can produce the next question. What only a front end can do
 comes back as a `Request`: quit, run an editor or a shell command,
 suspend, show the draft again. A front end that cannot do one of them
