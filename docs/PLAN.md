@@ -3194,7 +3194,7 @@ Goal: adding a mutt option or an action touches one place.
       through a `toml::Table`, the size by its f32 digits; a window
       test loads a quote and a control character back
 
-## R114: threads that stop, and the hot paths (proposed)
+## R114: threads that stop, and the hot paths (done, 2.26.1)
 
 Goal: nothing blocks the UI that Ctrl+G cannot interrupt, and the
 obvious waste goes.
@@ -3219,14 +3219,11 @@ obvious waste goes.
       unheard, as before. A test with a server that greets and never
       answers sees its socket closed at once (it stayed open on the
       old code)
-- [ ] The `imap.blocking(..)` call sites left in the session (4, plus
+- [x] The `imap.blocking(..)` call sites left in the session (4, plus
       export) become jobs on the worker, finishing the migration
-      worker.rs describes. Looked at, not done: the four sites
-      (`message_bytes`, `fetch_body`, `on_account`, `trash_deleted`)
-      have 17 synchronous callers between them (reply quoting, pipe,
-      list-action, save, the folder commands, purge to trash), each of
-      which needs a resume path like `have_bodies`' `Again`, and the
-      timing of every one of them changes. Worth its own round
+      worker.rs describes. Moved to R116, a round of its own: the
+      four sites have 17 synchronous callers between them, and the
+      timing of every one of them changes
 - [x] The window: `terminal_program` probes once and caches; the
       portal chooser gets a deadline, or a second request replaces a
       stuck one. Done: the probe of the
@@ -3313,6 +3310,30 @@ say it.
       that failed to write in the middle of a refresh sent the account
       off to reconnect and run the refresh again. Only a `NetError`
       does that now; a test holds it
+
+## R116: the last waits on the network (proposed)
+
+Goal: nothing the user does from the index or pager waits on the
+IMAP connection with the screen stopped; the `imap.blocking(..)`
+call sites go, finishing the migration worker.rs describes. Each
+operation that needs a body it does not have starts the fetch and
+resumes when it lands, as copy, pipe, print, bounce, the pager and
+triage already do through `have_bodies` and `Again`.
+
+- [ ] Reply, group reply, list reply and forward from the index on
+      a message whose body is not cached (`continue_setup_with`'s
+      `fetch_body`)
+- [ ] What reads the raw message: list-action (`ask_list_action`),
+      the fronts' edit-raw and external view (`full_message_bytes`),
+      `op_bytes`, and the URL list of a message not open in the pager
+      (`load_view` from the index)
+- [ ] The folder commands (create, delete, rename, subscribe) as jobs
+      whose answer the front words when it lands, instead of
+      `on_account` settling and waiting
+- [ ] `$trash` on a purge: the UID COPY as a job, the sync going on
+      once it answers (a failed copy still stops the purge)
+- [ ] Export's header and body fetches; the last `blocking` goes,
+      and with it `settle()` everywhere but the way out
 
 ## The 2.0 cut (decided 2026-08-27)
 
@@ -3739,6 +3760,16 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.26.1 (released 2026-12-03)
+
+R114 finished. Fixed: Ctrl+G on a folder opening in the background
+(one of another account, or one the live connection could not
+switch to) only stopped waiting for it, and the connection hung on
+until the server answered or the I/O timeout ran out; it is now cut
+at once. The last waits on the network from the index and pager
+(reply quoting, list-action, the folder commands, $trash) are the
+next round, R116.
 
 ## 2.26.0 (released 2026-12-03)
 

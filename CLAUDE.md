@@ -21,11 +21,12 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   down; "Still open inside rounds marked done" keeps what a done
   heading hides. Bugs and paper cuts from daily use outrank every
   round; "Beyond mutt" is frozen, picked up only on explicit request.
-- **Current plan: "Code health" (R108 to R115)**, from what the code
+- **Current plan: "Code health" (R108 to R116)**, from what the code
   guide found. R108 done (2.23.1); R109, R110, R111 done (2.24.0);
   R112 done (2.24.1); R113 (one table per fact) done (2.26.0); R114
-  (threads that stop, hot paths) mostly done, its open items noted
-  there; R115 (errors as values) done (2.25.0). Its "Decisions, made going in" hold for every
+  (threads that stop, hot paths) done (2.26.1); R115 (errors as
+  values) done (2.25.0); R116 (the last waits on the network) is
+  next. Its "Decisions, made going in" hold for every
   change in it: behaviour stays put (a refactor that changes a test's
   expectation is wrong), no new dependencies, mechanical before
   semantic.
