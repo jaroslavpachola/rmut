@@ -946,11 +946,14 @@ impl App {
             return;
         }
         let keep = self.sidebar.get(self.sidebar_sel).map(|e| e.0.clone());
-        let mut entries: Vec<(String, usize)> = Vec::new();
-        for spec in self.session.config.mail.mailboxes.clone() {
-            let count = self.session.unseen_count(&spec);
-            entries.push((spec, count));
-        }
+        let mut entries: Vec<(String, usize)> = self
+            .session
+            .config
+            .mail
+            .mailboxes
+            .iter()
+            .map(|spec| (spec.clone(), self.session.unseen_count(spec)))
+            .collect();
         let (title, dir) = (self.session.title.clone(), self.session.dir.clone());
         let open = |e: &(String, usize)| e.0 == title || expand_tilde(&e.0) == dir;
         if !entries.iter().any(&open) {

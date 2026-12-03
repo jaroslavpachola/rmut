@@ -3181,7 +3181,12 @@ obvious waste goes.
       too), and the undo stack's two bounds and its running count
 - [ ] Clones only there to satisfy the borrow checker:
       `imap.facts.cache.clone()` passed by reference, config lists
-      cloned to loop over them, muttrc's `aliases` moved, not cloned
+      cloned to loop over them, muttrc's `aliases` moved, not cloned. So far:
+      the cache path goes by reference; both sidebars collect the
+      mailbox counts from an iterator instead of cloning the list; the
+      window's `gui_colored` copies entries, not the whole map.
+      `check_other_mailboxes` keeps its clone: its loop calls
+      `&mut self` methods. Open: muttrc's `aliases`
 
 ## R115: errors as values (proposed)
 

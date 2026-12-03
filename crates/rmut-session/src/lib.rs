@@ -1118,7 +1118,7 @@ impl Session {
         let Backend::Imap { imap, .. } = mem::replace(&mut self.backend, Backend::Maildir) else {
             return;
         };
-        match Session::open(&imap.facts.cache.clone(), self.config.clone()) {
+        match Session::open(&imap.facts.cache, self.config.clone()) {
             Ok((mut next, warnings)) => {
                 next.title = imap.facts.spec.clone();
                 // A second connection for IDLE, as the first open makes.

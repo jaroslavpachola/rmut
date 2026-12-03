@@ -524,11 +524,14 @@ impl Gui {
             return;
         }
         let keep = self.sidebar.get(self.sidebar_sel).map(|e| e.0.clone());
-        let mut entries: Vec<(String, usize)> = Vec::new();
-        for spec in self.session.config.mail.mailboxes.clone() {
-            let count = self.session.unseen_count(&spec);
-            entries.push((spec, count));
-        }
+        let mut entries: Vec<(String, usize)> = self
+            .session
+            .config
+            .mail
+            .mailboxes
+            .iter()
+            .map(|spec| (spec.clone(), self.session.unseen_count(spec)))
+            .collect();
         let (title, dir) = (self.session.title.clone(), self.session.dir.clone());
         let open = |e: &(String, usize)| e.0 == title || rmut_session::expand_tilde(&e.0) == dir;
         if !entries.iter().any(&open) {
@@ -1278,8 +1281,8 @@ pub fn saved_zoom() -> Option<f32> {
 /// terminal keeps the shared one.
 fn gui_colored(config: &rmut_core::config::Config) -> rmut_core::config::Config {
     let mut config = config.clone();
-    for (key, value) in config.gui.colors.clone() {
-        config.colors.insert(key, value);
+    for (key, value) in &config.gui.colors {
+        config.colors.insert(key.clone(), value.clone());
     }
     config
 }
