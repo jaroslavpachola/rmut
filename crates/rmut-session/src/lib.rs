@@ -629,6 +629,9 @@ pub struct Session {
     /// ignore/unignore/hdr_order and the `[filters]` table: how a
     /// message's parts turn into the text a reader sees.
     pub display: message::Display,
+    /// The mailcap files, in search order: `$MAILCAPS` or mutt's
+    /// list, read once at open (see [`Session::set_mailcaps`]).
+    mailcaps: Vec<PathBuf>,
     /// The last message opened by PGP, as it reads decrypted. Replies,
     /// forwards and the attachment menu read it from here instead of
     /// asking gpg again. Kept in memory only.
@@ -870,6 +873,7 @@ impl Session {
         {
             *spec = remote::canonical_spec(spec);
         }
+        let mailcaps = rmut_core::mailcap::paths();
         let mut session = Session {
             dir: dir.to_path_buf(),
             title: dir.display().to_string(),
@@ -907,7 +911,8 @@ impl Session {
             reply_hooks: Vec::new(),
             fcc_hooks: Vec::new(),
             crypt_hooks: Vec::new(),
-            display: display_from_config(&config),
+            display: display_from_config(&config, &mailcaps),
+            mailcaps,
             opened: None,
             decrypted: HashMap::new(),
             key_known: HashMap::new(),
@@ -1033,12 +1038,27 @@ impl Session {
         Ok((session, warnings))
     }
 
+    /// Every entry of the session's mailcap files, in search order,
+    /// for a viewer to look a type up in.
+    pub fn mailcap(&self) -> Vec<rmut_core::mailcap::Entry> {
+        rmut_core::mailcap::load(&self.mailcaps)
+    }
+
+    /// Read mailcap entries from these files instead, and take the
+    /// auto_view commands they give from them too. The environment is
+    /// read once, at open; a test hands its own file in here rather
+    /// than setting `MAILCAPS` under the other tests' feet.
+    pub fn set_mailcaps(&mut self, paths: Vec<PathBuf>) {
+        self.mailcaps = paths;
+        self.display = display_from_config(&self.config, &self.mailcaps);
+    }
+
     /// Recompile what the session derives from the config, after a
     /// command changed it.
     pub fn recompile(&mut self) -> Vec<String> {
         let mut warnings = Vec::new();
         self.apply_timeouts();
-        self.display = display_from_config(&self.config);
+        self.display = display_from_config(&self.config, &self.mailcaps);
         self.quote_re = quote_re_from_config(&self.config, &mut warnings);
         self.reply_re = reply_re_from_config(&self.config, &mut warnings);
         self.attach_re = attach_re_from_config(&self.config, &mut warnings);
@@ -1919,7 +1939,7 @@ fn quote_re_from_config(config: &Config, warnings: &mut Vec<String>) -> regex_li
 
 /// What the pager needs from the config: the header rules and the
 /// auto_view filter table.
-fn display_from_config(config: &Config) -> message::Display {
+fn display_from_config(config: &Config, mailcaps: &[PathBuf]) -> message::Display {
     // [pager] ignore/unignore/hdr_order override the classic
     // five-header view field by field; entries are lowercased and
     // hdr_order accepts mutt's trailing colons.
@@ -1950,7 +1970,7 @@ fn display_from_config(config: &Config) -> message::Display {
             filters.insert(mimetype, command.clone());
             continue;
         }
-        let entries = mailcap.get_or_insert_with(rmut_core::mailcap::load);
+        let entries = mailcap.get_or_insert_with(|| rmut_core::mailcap::load(mailcaps));
         if let Some(command) = rmut_core::mailcap::command_for(entries, &mimetype) {
             filters.insert(mimetype, command);
         }

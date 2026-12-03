@@ -181,7 +181,7 @@ impl Gui {
             // mutt's view-attach on a type that needs mailcap goes
             // through it; with no entry, mutt says so and shows the
             // bytes as text.
-            let entries = rmut_core::mailcap::load();
+            let entries = self.session.mailcap();
             if rmut_core::mailcap::viewer_for(&entries, &mimetype).is_some() {
                 self.view_part_mailcap();
             } else {
@@ -239,7 +239,7 @@ impl Gui {
             }
             _ => return,
         };
-        let entries = rmut_core::mailcap::load();
+        let entries = self.session.mailcap();
         let Some(viewer) = rmut_core::mailcap::viewer_for(&entries, &mimetype) else {
             self.error(format!("no mailcap entry for {mimetype}"));
             return;

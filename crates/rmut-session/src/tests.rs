@@ -4165,3 +4165,28 @@ fn ctrl_g_cuts_a_background_open_short() {
     gone.recv_timeout(std::time::Duration::from_secs(5))
         .expect("the connection was cut, not left to time out");
 }
+
+/// The session reads its mailcap files from the list it was handed,
+/// for the viewers and for an auto_view type whose command is left to
+/// mailcap, without anyone setting `MAILCAPS`.
+#[test]
+fn the_mailcap_list_is_the_sessions_own() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mailcap = tmp.path().join("mailcap");
+    fs::write(&mailcap, "text/x-sample; sample-view %s; copiousoutput\n").unwrap();
+    let mut config = Config::default();
+    config.filters.insert("text/x-sample".into(), String::new());
+    let mut f = Fixture::with_config(&["one"], config);
+    f.session.set_mailcaps(vec![mailcap]);
+    let entries = f.session.mailcap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].mimetype, "text/x-sample");
+    assert_eq!(
+        f.session
+            .display
+            .filters
+            .get("text/x-sample")
+            .map(String::as_str),
+        Some("sample-view %s")
+    );
+}

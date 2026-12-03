@@ -167,7 +167,7 @@ pub fn view_entry(session: &mut Session, sel: usize, how: View) -> Shown {
                 Err(err) => Shown::Error(format!("cannot read {name}: {err}")),
             };
         }
-        let entries = rmut_core::mailcap::load();
+        let entries = session.mailcap();
         let Some(viewer) = rmut_core::mailcap::viewer_for(&entries, &mimetype) else {
             return Shown::Error(format!("no mailcap entry for {mimetype}"));
         };

@@ -39,14 +39,6 @@ fn fixture(subjects: &[&str]) -> (tempfile::TempDir, Gui) {
     (dir, Gui::new(session, Vec::new(), false))
 }
 
-/// MAILCAPS is process-global: every test that sets it holds this
-/// lock for its whole body, so two never race.
-static MAILCAPS: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-fn mailcaps_guard() -> std::sync::MutexGuard<'static, ()> {
-    MAILCAPS.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 fn press(gui: &mut Gui, keys: &str) {
     let events = keys
         .chars()
@@ -335,7 +327,6 @@ fn pager_decodes_image_parts_for_inlining() {
 
 #[test]
 fn attach_menu_views_through_mailcap_and_as_text() {
-    let _guard = mailcaps_guard();
     let dir = tempfile::tempdir().unwrap();
     for sub in ["cur", "new", "tmp"] {
         fs::create_dir_all(dir.path().join(sub)).unwrap();
@@ -355,12 +346,8 @@ fn attach_menu_views_through_mailcap_and_as_text() {
         "application/octet-stream; cat %s; copiousoutput\n",
     )
     .unwrap();
-    // SAFETY: only partly met. The tests that set MAILCAPS hold the
-    // lock above, so they never race each other, but tests that read
-    // other variables run meanwhile. R114 hands the session its
-    // mailcap list instead and this goes.
-    unsafe { std::env::set_var("MAILCAPS", &mailcap) };
-    let (session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let (mut session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    session.set_mailcaps(vec![mailcap.clone()]);
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "vj");
     // T: the bytes as text, whatever the type claims.
@@ -736,7 +723,6 @@ fn saving_a_part_never_writes_through_a_link() {
 fn closing_the_window_runs_the_way_out() {
     // However the window goes, dropping the app runs the way out: here
     // a viewer still open, whose private copy of the part must go.
-    let _guard = mailcaps_guard();
     let dir = tempfile::tempdir().unwrap();
     for sub in ["cur", "new", "tmp"] {
         fs::create_dir_all(dir.path().join(sub)).unwrap();
@@ -759,12 +745,8 @@ fn closing_the_window_runs_the_way_out() {
         ),
     )
     .unwrap();
-    // SAFETY: only partly met. The tests that set MAILCAPS hold the
-    // lock above, so they never race each other, but tests that read
-    // other variables run meanwhile. R114 hands the session its
-    // mailcap list instead and this goes.
-    unsafe { std::env::set_var("MAILCAPS", &mailcap) };
-    let (session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let (mut session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    session.set_mailcaps(vec![mailcap.clone()]);
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "vj");
     press(&mut gui, "m");
@@ -786,7 +768,6 @@ fn closing_the_window_runs_the_way_out() {
 
 #[test]
 fn attach_menu_runs_a_windowed_viewer_outside_the_terminal() {
-    let _guard = mailcaps_guard();
     let dir = tempfile::tempdir().unwrap();
     for sub in ["cur", "new", "tmp"] {
         fs::create_dir_all(dir.path().join(sub)).unwrap();
@@ -815,12 +796,8 @@ fn attach_menu_runs_a_windowed_viewer_outside_the_terminal() {
         ),
     )
     .unwrap();
-    // SAFETY: only partly met. The tests that set MAILCAPS hold the
-    // lock above, so they never race each other, but tests that read
-    // other variables run meanwhile. R114 hands the session its
-    // mailcap list instead and this goes.
-    unsafe { std::env::set_var("MAILCAPS", &mailcap) };
-    let (session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let (mut session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    session.set_mailcaps(vec![mailcap.clone()]);
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "vj");
     press(&mut gui, "m");
@@ -880,7 +857,6 @@ fn attach_menu_runs_a_windowed_viewer_outside_the_terminal() {
 
 #[test]
 fn compose_menu_views_an_attachment_as_text_and_through_mailcap() {
-    let _guard = mailcaps_guard();
     let dir = tempfile::tempdir().unwrap();
     for sub in ["cur", "new", "tmp"] {
         fs::create_dir_all(dir.path().join(sub)).unwrap();
@@ -890,13 +866,9 @@ fn compose_menu_views_an_attachment_as_text_and_through_mailcap() {
     fs::write(&attachment, "the attached words\n").unwrap();
     let mailcap = dir.path().join("mailcap");
     fs::write(&mailcap, "text/plain; cat %s; copiousoutput\n").unwrap();
-    // SAFETY: only partly met. The tests that set MAILCAPS hold the
-    // lock above, so they never race each other, but tests that read
-    // other variables run meanwhile. R114 hands the session its
-    // mailcap list instead and this goes.
-    unsafe { std::env::set_var("MAILCAPS", &mailcap) };
     let config: Config = toml::from_str("[gui]\neditor = \"builtin\"\n").unwrap();
-    let (session, _) = Session::open(dir.path(), config).unwrap();
+    let (mut session, _) = Session::open(dir.path(), config).unwrap();
+    session.set_mailcaps(vec![mailcap.clone()]);
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "m");
     press(&mut gui, "jane@example.com");

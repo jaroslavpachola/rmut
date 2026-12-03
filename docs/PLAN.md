@@ -2870,11 +2870,18 @@ Goal: the bugs the guide found, each with a test that fails first.
       treatment for the same reason (`Remote::open_in`; the 14 IMAP
       tests no longer queue on one lock: rmut-core's suite 2.3 s ->
       0.5 s)
-- [ ] Left over, for R114: rmut-egui's mailcap tests still `set_var`
+- [x] Left over, for R114: rmut-egui's mailcap tests still `set_var`
       `MAILCAPS` (4 sites, under their own lock, racing the tests that
       read the environment). The session finds mailcap files only
       through the environment; a config or session field for the list
-      would let the tests hand it in
+      would let the tests hand it in. Done after 2.27.0 (missed when
+      R114 closed): the session reads `$MAILCAPS` (or mutt's list)
+      once at open into a list of its own, `mailcap::load` takes the
+      list, and `Session::mailcap()` is what both fronts' viewers and
+      the compose menu read; `set_mailcaps` hands a test its file and
+      rebuilds the auto_view commands from it. The four window tests
+      do that, their lock and their `unsafe` blocks gone, and a
+      session test holds the list for viewers and auto_view alike
 
 ## R109: lints and hygiene (done, 2.24.0)
 

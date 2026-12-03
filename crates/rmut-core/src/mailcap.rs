@@ -54,12 +54,12 @@ pub fn paths() -> Vec<PathBuf> {
     out
 }
 
-/// Every entry from every readable mailcap file, in search order. A
-/// missing file is not an error, like mutt.
-pub fn load() -> Vec<Entry> {
+/// Every entry from every readable mailcap file of `paths`, in search
+/// order. A missing file is not an error, like mutt.
+pub fn load(paths: &[PathBuf]) -> Vec<Entry> {
     let mut out = Vec::new();
-    for path in paths() {
-        if let Ok(text) = std::fs::read_to_string(&path) {
+    for path in paths {
+        if let Ok(text) = std::fs::read_to_string(path) {
             out.extend(parse(&text));
         }
     }
