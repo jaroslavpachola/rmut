@@ -240,8 +240,11 @@ impl Imap {
     }
 
     /// Run a job and wait for it, the way the operations did when they
-    /// held the connection themselves. Every caller that learns to
-    /// collect its answer later stops calling this.
+    /// held the connection themselves. Two callers are left, neither
+    /// on a screen's path: `rmut --export`, which has no screen to
+    /// keep drawing, and `fetch_body`, the fallback for a read that
+    /// finds a body missing although every operation the fronts start
+    /// fetches through `have_bodies` first.
     pub fn blocking(&mut self, job: Job) -> Result<Done> {
         self.start(job)?;
         self.wait()

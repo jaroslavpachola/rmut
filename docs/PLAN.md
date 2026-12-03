@@ -3386,8 +3386,24 @@ triage already do through `have_bodies` and `Again`.
       progress line, Ctrl+G (no EXPUNGE sent), the copy before the
       purge, and a purge on quit with the copy still out (the first
       IMAP test of $trash; on the old code no progress line showed)
-- [ ] Export's header and body fetches; the last `blocking` goes,
-      and with it `settle()` everywhere but the way out
+- [x] Export's header and body fetches; the last `blocking` goes,
+      and with it `settle()` everywhere but the way out. Done, with
+      one change of mind: export is `rmut --export`, a command with no
+      screen, so its fetches keep `blocking` and its `settle`; that
+      wait is the command's whole job. The `settle()` calls were there
+      so that a blocking job would not read another job's answer
+      (27aa963), so only the ones before a `blocking` stay: `load_view`
+      settled ahead of `fetch_body`, which settles itself when it has
+      to fetch; `message_bytes` settled always and now goes through
+      `fetch_body` (and sets the %l count as it does); `deliver`
+      settled for an Fcc append that has since moved to the
+      background, so a send falling due while a long job (a backfill)
+      was out stopped the screen until it ended (an e2e scenario sends
+      a held message with a 20 second fetch out, and fails with that
+      settle put back). Left: `fetch_body`
+      as the fallback for a read that finds a body missing, which no
+      operation a front starts reaches now, and `wind_down` and
+      `flush_on_exit` on the way out
 
 ## The 2.0 cut (decided 2026-08-27)
 

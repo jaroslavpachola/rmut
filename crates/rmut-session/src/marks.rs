@@ -160,16 +160,9 @@ impl Session {
     /// The raw message on disk, fetched first when the IMAP cache
     /// holds headers only.
     pub fn message_bytes(&mut self, i: usize) -> Option<Vec<u8>> {
-        // One connection, one conversation: whatever the tick has in
-        // flight is collected first, so the answer waited for is this
-        // job's own.
-        self.settle();
         let path = self.msgs.get(i)?.env.file.path.clone();
-        if remote::is_partial(&path)
-            && let Backend::Imap { imap, .. } = &mut self.backend
-            && let Err(err) = imap.blocking(Job::FetchBodies(vec![path.clone()]))
-        {
-            self.error(format!("cannot fetch message: {err:#}"));
+        if let Err(err) = self.fetch_body(&path) {
+            self.error(format!("{err:#}"));
             return None;
         }
         match std::fs::read(&path) {

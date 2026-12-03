@@ -5388,6 +5388,74 @@ imap_tls = false
     imap.copy_delay = 0
     r.close()
 
+def scenario_held_send_does_not_wait_for_a_fetch(tmp):
+    """R116: a message held by undo_send goes out when its window ends,
+    even with a slow fetch out on the IMAP connection; it used to wait
+    for the fetch to finish, with the screen stopped meanwhile."""
+    imap = FakeImap()
+    imap.add(1, {"\\Seen"}, IMAP_MSG.format(
+        sender="sam@remote.example", subject="slow one",
+        date="Mon, 6 Jul 2026 10:00:00 +0200", mid="h1", body="a body"))
+    imap.start()
+    sent_file = os.path.join(tmp, "sent-held.eml")
+    sendmail = os.path.join(tmp, "sendmail-held.sh")
+    with open(sendmail, "w") as f:
+        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    os.chmod(sendmail, 0o755)
+    editor = os.path.join(tmp, "held-editor.sh")
+    with open(editor, "w") as f:
+        f.write('#!/bin/sh\nprintf "body of the held message\\n" >> "$1"\n')
+    os.chmod(editor, 0o755)
+    cfg = os.path.join(tmp, "held-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f"""
+[identity]
+email = "alex@example.com"
+[mail]
+poll_seconds = 600
+sendmail = "{sendmail}"
+editor = "{editor}"
+undo_send = 2
+copy = false
+[[accounts]]
+name = "slow"
+user = "jane"
+password = "x"
+imap_host = "127.0.0.1"
+imap_port = {imap.port}
+imap_tls = false
+""")
+    env = base_env(tmp, {
+        "RMUT_CONFIG": cfg,
+        "XDG_CACHE_HOME": os.path.join(tmp, "cache"),
+    })
+    r = Rmut("imap:slow", env)
+    r.expect("imap:slow/INBOX", "Msgs:1", "slow one")
+    r.keys(b"m")
+    r.expect("To:")
+    r.keys(b"bob@example.org\r")
+    r.settle()
+    r.keys(b"held past a fetch\r")
+    r.expect("y:Send")
+    r.keys(b"y")
+    r.expect("in 2s (z cancels)")
+    # The fetch takes far longer than the window: the send goes out
+    # when the window ends, the fetch still out.
+    imap.body_delay = 20
+    r.keys(b"\r")
+    # The window's note is unread, so no progress line replaces it:
+    # the server says the fetch is out.
+    wait_for(lambda: any("BODY.PEEK[]" in c.upper() for c in imap.commands),
+             desc="the body fetch reached the server")
+    wait_for(lambda: os.path.exists(sent_file)
+             and "Subject: held past a fetch" in open(sent_file).read(),
+             timeout=10, desc="the held message sent with the fetch out")
+    r.keys(b"\x07")
+    r.expect("aborted: fetching the message")
+    imap.body_delay = 0
+    r.keys(b"qy")
+    r.close()
+
 def scenario_imap_utf7_folders(tmp):
     """2.16.8: IMAP folder names in modified UTF-7 show as text in the
     browser, and a name typed with accents goes to the server encoded."""
@@ -6546,6 +6614,7 @@ SCENARIOS = [
     scenario_index_functions_wait_for_the_body,
     scenario_folder_commands_do_not_stop_the_screen,
     scenario_imap_trash_does_not_stop_the_screen,
+    scenario_held_send_does_not_wait_for_a_fetch,
     scenario_network_open,
     scenario_reply_text,
     scenario_reading_habits,

@@ -122,7 +122,6 @@ impl Session {
     /// Fetch (IMAP), parse, and PGP-process a message the way the
     /// pager shows it.
     pub fn load_view(&mut self, path: &Path) -> Result<message::MessageView> {
-        self.settle();
         self.fetch_body(path)?;
         let mut view = message::load_with(path, &self.display)?;
         // PGP messages: decrypt/verify via gpg, prepend the verdict

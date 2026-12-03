@@ -109,10 +109,8 @@ impl Session {
     /// fails hands the draft back, for the front end to put on screen
     /// again, and comes back as the error, for the caller to say.
     pub fn deliver(&mut self, held: Held) -> anyhow::Result<()> {
-        // One connection, one conversation: whatever the tick has in
-        // flight is collected first, so the answer waited for is this
-        // job's own.
-        self.settle();
+        // Nothing here waits on the connection: the server's Fcc copy
+        // queues behind whatever is in flight (fcc_to_sent).
         let Held {
             state: compose_state,
             text: final_text,
