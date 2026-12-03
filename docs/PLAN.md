@@ -3137,8 +3137,22 @@ Goal: adding a mutt option or an action touches one place.
       and 2309 generated ones (each option name `set` knows with
       twelve values, three mixed files), equal as parsed TOML before
       and after, and every one loads
-- [ ] One option table (mutt name → `Slot` accessor) shared by
-      `:set`'s `slot()` and the importer's `State::set`
+- [x] One option table (mutt name → `Slot` accessor) shared by
+      `:set`'s `slot()` and the importer's `State::set`. Done:
+      `State::set` keeps the arms that do more than set a field (a
+      "satisfied" or "its own way" note for a default, a rename such
+      as ts_icon_format or envelope_from, a translated value, a pin,
+      the server settings) and hands every other name to `set_plain`,
+      which takes the field from `command::slot`; 45 arms went. A
+      number that does not parse is still skipped as "not a number"
+      rather than clamped the way `:set` does. Found on the way: the
+      table already held options the importer never had an arm for,
+      so `pipe_decode`, `print_decode`, `pipe_split`, `print_split`,
+      `pipe_sep` and `error_history` now import instead of reading
+      "no rmut equivalent" (a test holds it). The outputs of the
+      2390 muttrcs item one was checked on are byte for byte the
+      same. Most of `State::set` (about 740 lines) stays: the notes
+      are a table of their own, one reason per option
 - [x] A `macro_rules!` generating `PagerAction` and `Function` with
       `name()`, `describe()` and `all()` from one list, so a variant
       cannot be missing from `all()`. Done as

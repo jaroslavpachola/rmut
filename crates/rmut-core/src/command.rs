@@ -311,7 +311,7 @@ fn one_set((name, value): (String, String)) -> Command {
 }
 
 /// A settable option as a mutable handle into the live config.
-enum Slot<'a> {
+pub(crate) enum Slot<'a> {
     Text(&'a mut Option<String>),
     Quad(&'a mut Option<crate::config::Quad>),
     Flag(&'a mut bool),
@@ -323,10 +323,12 @@ enum Slot<'a> {
     NumI64Opt(&'a mut Option<i64>),
 }
 
-/// mutt's option name to the config field it drives. Options whose
-/// value needs decoding first (`from`, `mime_forward`) are handled by
-/// the caller, and anything not listed here is not runtime-settable.
-fn slot<'a>(cfg: &'a mut Config, name: &str) -> Option<Slot<'a>> {
+/// mutt's option name to the config field it drives: the one table of
+/// them, read by `:set` and by the muttrc importer, so an option added
+/// here is both settable at runtime and imported. Options whose value
+/// needs decoding first (`from`, `mime_forward`) are handled by the
+/// caller, and anything not listed here is not runtime-settable.
+pub(crate) fn slot<'a>(cfg: &'a mut Config, name: &str) -> Option<Slot<'a>> {
     use Slot::*;
     Some(match name {
         "index_format" => Text(&mut cfg.index.format),

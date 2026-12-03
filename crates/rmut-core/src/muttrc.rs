@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use crate::command::header_named;
+use crate::command::{Slot, slot};
 use crate::config::{
     Account, AuthKind, ColorRule, Config, CryptHook, FccHook, FolderHook, IdentityRule,
     MessageHook, Quad,
@@ -214,6 +215,29 @@ fn parse_into(text: &str, dir: &Path, depth: usize, st: &mut State) {
             }
             _ => st.skip(&line, "no rmut equivalent"),
         }
+    }
+}
+
+/// A number into its field; false, and the field untouched, when
+/// `value` is not one of its type.
+fn parse_into_field<T: std::str::FromStr>(field: &mut T, value: &str) -> bool {
+    match value.parse() {
+        Ok(n) => {
+            *field = n;
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// The same for a field that may be unset.
+fn parse_into_option<T: std::str::FromStr>(field: &mut Option<T>, value: &str) -> bool {
+    match value.parse() {
+        Ok(n) => {
+            *field = Some(n);
+            true
+        }
+        Err(_) => false,
     }
 }
 
@@ -504,16 +528,12 @@ impl State {
     fn set(&mut self, name: &str, value: &str, line: &str) {
         let v = value.to_string();
         match name {
-            "realname" => self.cfg.identity.name = Some(v),
             "from" => {
                 let (n, e) = split_from(&v);
                 if let Some(n) = n {
                     self.cfg.identity.name.get_or_insert(n);
                 }
                 self.cfg.identity.email = Some(e);
-            }
-            "metoo" => {
-                self.cfg.mail.metoo = is_yes(value);
             }
             "delete" => {
                 // A quadoption: ask-yes and ask-no are rmut's "ask",
@@ -533,9 +553,6 @@ impl State {
                 });
             }
             "abort_noattach_regex" => self.cfg.mail.attach_keyword = Some(word_boundaries(&v)),
-            "text_flowed" => {
-                self.cfg.mail.text_flowed = is_yes(value);
-            }
             "reflow_text" => {
                 self.cfg.pager.reflow_text = (!is_yes(value)).then_some(false);
             }
@@ -548,41 +565,18 @@ impl State {
             }
             "folder" => self.folder = Some(v),
             "spoolfile" => self.spoolfile = Some(v),
-            "record" => self.cfg.mail.sent = Some(v),
-            "postponed" => self.cfg.mail.postponed = Some(v),
-            "sendmail" => self.cfg.mail.sendmail = Some(v),
-            "editor" | "visual" => self.cfg.mail.editor = Some(v),
-            "mail_check" => match v.parse() {
-                Ok(n) => self.cfg.mail.poll_seconds = Some(n),
-                Err(_) => self.skip(line, "not a number"),
-            },
-            "index_format" => self.cfg.index.format = Some(v),
-            "pgp_sign_as" | "pgp_default_key" => self.cfg.pgp.sign_key = Some(v),
-            "crypt_autosign" | "pgp_autosign" => self.cfg.pgp.sign_by_default = is_yes(&v),
-            "crypt_autoencrypt" | "pgp_autoencrypt" => self.cfg.pgp.encrypt_by_default = is_yes(&v),
-            "crypt_replysign" => self.cfg.pgp.reply_sign = is_yes(&v),
-            "crypt_replyencrypt" => self.cfg.pgp.reply_encrypt = is_yes(&v),
-            "crypt_replysignencrypted" => self.cfg.pgp.reply_sign_encrypted = is_yes(&v),
-            "crypt_opportunistic_encrypt" => self.cfg.pgp.opportunistic_encrypt = is_yes(&v),
             "crypt_protected_headers_write" => {
                 self.cfg.pgp.protect_subject = is_yes(&v);
                 self.pin("pgp", "protect_subject", is_yes(&v));
             }
-            "crypt_protected_headers_subject" => self.cfg.pgp.subject_placeholder = Some(v),
             "crypt_protected_headers_read" => match is_yes(&v) {
                 true => self.satisfy(line, "rmut always reads protected headers"),
                 false => self.skip(line, "rmut always reads protected headers"),
             },
-            "postpone_encrypt" => self.cfg.pgp.postpone_encrypt = is_yes(&v),
-            "crypt_protected_headers_save" => self.cfg.pgp.save_protected_subject = is_yes(&v),
             "assumed_charset" => self.differently(
                 line,
                 "rmut lets mailparse decode declared charsets; undeclared 8-bit is read as UTF-8",
             ),
-            "print_command" => self.cfg.mail.print = Some(v),
-            "query_command" => self.cfg.mail.query_command = Some(v),
-            "display_filter" => self.cfg.mail.display_filter = Some(v),
-            "trash" => self.cfg.mail.trash = Some(v),
             "edit_headers" => {
                 if is_yes(&v) {
                     self.cfg.mail.edit_headers = Some(true);
@@ -590,10 +584,8 @@ impl State {
                     self.satisfy(line, "off is rmut's default too");
                 }
             }
-            "status_format" => self.cfg.ui.status_format = Some(v),
-            "status_chars" => self.cfg.ui.status_chars = Some(v),
-            "ts_status_format" | "ts_icon_format" => self.cfg.ui.title_format = Some(v),
-            "history_file" => self.cfg.ui.history_file = Some(v),
+            // One title format sets both, the window's and the icon's.
+            "ts_icon_format" => self.set("ts_status_format", value, line),
             "status_on_top" => {
                 if is_yes(value) {
                     self.cfg.ui.status_on_top = Some(true);
@@ -721,13 +713,6 @@ impl State {
                     self.cfg.pager.search_context = n;
                     self.pin("pager", "search_context", n);
                 }
-                Err(_) => self.skip(line, "not a number"),
-            },
-            "quote_regexp" => self.cfg.pager.quote_regexp = Some(v.to_string()),
-            "new_mail_command" => self.cfg.mail.new_mail_command = Some(v.to_string()),
-            "pager_format" => self.cfg.pager.format = Some(v.to_string()),
-            "wrap" => match v.parse() {
-                Ok(n) => self.cfg.pager.wrap = Some(n),
                 Err(_) => self.skip(line, "not a number"),
             },
             "tilde" => {
@@ -872,12 +857,10 @@ impl State {
                 "address" => self.satisfy(line, "completion sorts by address by default"),
                 _ => self.cfg.mail.sort_alias = Some(v.clone()),
             },
-            "shell" => self.cfg.mail.shell = Some(v.clone()),
             "ispell" => match v.as_str() {
                 "ispell" => self.satisfy(line, "ispell is the default"),
                 _ => self.cfg.mail.ispell = Some(v.clone()),
             },
-            "tmpdir" => self.cfg.mail.tmpdir = Some(v.clone()),
             "sleep_time" => {
                 self.differently(line, "rmut never pauses on a message; it stays until the next key");
             }
@@ -1086,10 +1069,6 @@ impl State {
                 line,
                 "an empty [filters] command takes the mailcap one, per type",
             ),
-            "attribution" => self.cfg.mail.attribution = Some(v),
-            "indent_string" => self.cfg.mail.indent_string = Some(v),
-            "reply_regexp" => self.cfg.mail.reply_regexp = Some(v),
-            "simple_search" => self.cfg.mail.simple_search = Some(v),
             "wrap_search" => {
                 if is_yes(value) {
                     self.satisfy(line, "search wraps around by default, as in mutt");
@@ -1104,7 +1083,6 @@ impl State {
                     self.cfg.index.sort_re = Some(false);
                 }
             }
-            "forward_format" => self.cfg.mail.forward_format = Some(v),
             "include" => {
                 // mutt's quadoption: yes / no / ask-yes / ask-no.
                 let want = v.trim().to_lowercase();
@@ -1120,7 +1098,6 @@ impl State {
                     self.satisfy(line, "a forward comes in unquoted, as in mutt");
                 }
             }
-            "signature" => self.cfg.mail.signature = Some(v),
             "sig_on_top" => {
                 if is_yes(value) {
                     self.cfg.mail.sig_on_top = Some(true);
@@ -1128,7 +1105,6 @@ impl State {
                     self.satisfy(line, "the signature goes below the quote, as in mutt");
                 }
             }
-            "hostname" => self.cfg.mail.hostname = Some(v),
             "use_domain" => self.differently(
                 line,
                 "rmut takes the Message-ID host from the system name or [mail] hostname",
@@ -1178,8 +1154,6 @@ impl State {
                     self.skip(line, "rmut always honors a sender's Mail-Followup-To");
                 }
             }
-            "askcc" => self.cfg.mail.ask_cc = is_yes(value),
-            "askbcc" => self.cfg.mail.ask_bcc = is_yes(value),
             "imap_list_subscribed" => {
                 if is_yes(&v) {
                     self.cfg.mail.imap_list_subscribed = true;
@@ -1217,9 +1191,6 @@ impl State {
             }
             // mutt's older name for use_envelope_from is envelope_from.
             "envelope_from" => self.set("use_envelope_from", value, line),
-            "envelope_from_address" => self.cfg.mail.envelope_from_address = Some(v),
-            "dsn_notify" => self.cfg.mail.dsn_notify = Some(v),
-            "dsn_return" => self.cfg.mail.dsn_return = Some(v),
             "fcc_attach" | "forward_edit" => {
                 let want = match v.trim().to_lowercase().as_str() {
                     "yes" => Quad::Yes,
@@ -1252,7 +1223,6 @@ impl State {
                 };
                 self.pin("mail", key, on);
             }
-            "mime_forward_rest" => self.cfg.mail.mime_forward_rest = Some(is_yes(&v)),
             "imap_peek" => {
                 if is_yes(&v) {
                     self.satisfy(line, "fetches use BODY.PEEK; \\Seen is set only on sync");
@@ -1282,7 +1252,47 @@ impl State {
                     );
                 }
             }
-            _ => self.skip(line, "no rmut equivalent"),
+            // The rest: the options `:set` knows, from the same table.
+            _ => self.set_plain(name, value, line),
+        }
+    }
+
+    /// An option as `:set` finds it (`command::slot`), the value taken
+    /// the way the importer takes them: a number that does not parse
+    /// is skipped rather than clamped. Not in that table, it has no
+    /// rmut equivalent.
+    fn set_plain(&mut self, name: &str, value: &str, line: &str) {
+        let Some(slot) = slot(&mut self.cfg, name) else {
+            return self.skip(line, "no rmut equivalent");
+        };
+        let is_number = match slot {
+            Slot::Text(field) => {
+                *field = Some(value.to_string());
+                return;
+            }
+            Slot::Flag(field) => {
+                *field = is_yes(value);
+                return;
+            }
+            Slot::FlagOpt(field) => {
+                *field = Some(is_yes(value));
+                return;
+            }
+            Slot::Quad(field) => match value.parse() {
+                Ok(quad) => {
+                    *field = Some(quad);
+                    return;
+                }
+                Err(err) => return self.skip(line, &format!("{name} {err}")),
+            },
+            Slot::Num16(field) => parse_into_field(field, value),
+            Slot::NumUsize(field) => parse_into_field(field, value),
+            Slot::NumU64(field) => parse_into_field(field, value),
+            Slot::NumU64Opt(field) => parse_into_option(field, value),
+            Slot::NumI64Opt(field) => parse_into_option(field, value),
+        };
+        if !is_number {
+            self.skip(line, "not a number");
         }
     }
 
@@ -2859,6 +2869,27 @@ mod tests {
         let (cfg, toml) = to_config("set status_on_top = yes\nset arrow_cursor = yes\n");
         assert_eq!(cfg.ui.status_on_top, Some(true), "{toml}");
         assert_eq!(cfg.ui.arrow_cursor, Some(true));
+    }
+
+    #[test]
+    fn what_set_knows_is_imported_from_the_same_table() {
+        // pipe_decode and friends never had an arm here; the table
+        // :set reads brings them along.
+        let (cfg, toml) = to_config(concat!(
+            "set pipe_decode\n",
+            "set print_split = yes\n",
+            "set pipe_sep = \"--\"\n",
+            "set error_history = 10\n",
+            "set error_history = lots\n",
+        ));
+        assert_eq!(cfg.mail.pipe_decode, Some(true));
+        assert_eq!(cfg.mail.print_split, Some(true));
+        assert_eq!(cfg.mail.pipe_sep.as_deref(), Some("--"));
+        assert_eq!(cfg.ui.error_history, 10);
+        assert!(
+            toml.contains("set error_history = lots  (not a number)"),
+            "{toml}"
+        );
     }
 
     #[test]
