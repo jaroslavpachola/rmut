@@ -3311,7 +3311,7 @@ say it.
       off to reconnect and run the refresh again. Only a `NetError`
       does that now; a test holds it
 
-## R116: the last waits on the network (proposed)
+## R116: the last waits on the network (done, 2.27.0)
 
 Goal: nothing the user does from the index or pager waits on the
 IMAP connection with the screen stopped; the `imap.blocking(..)`
@@ -3830,6 +3830,23 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.27.0 (released 2026-12-03)
+
+R116 finished, and with it the code health rounds. On an IMAP
+account, nothing you start from the index or pager waits on the
+server with the screen stopped any more. A reply, group reply, list
+reply or forward of a message whose body is not cached yet, and
+list-action, urls, copy-body, resend and edit, fetch the body with
+"fetching the message... (Ctrl+G aborts)" on the message line, then
+carry on; keys typed meanwhile wait for the question or screen that
+comes. Creating, deleting, renaming and (un)subscribing a folder on
+the server, and $trash's copy before a purge, go the same way, and
+Ctrl+G gives up on them (an abandoned trash copy purges nothing). A
+purge on the way out still copies to the trash and then purges.
+Fixed: a message held by undo_send waited for any slow IMAP job in
+flight before it went out, with the screen stopped; and the %l line
+count now shows once a body has been fetched in the background.
 
 ## 2.26.1 (released 2026-12-03)
 

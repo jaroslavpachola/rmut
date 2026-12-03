@@ -1,6 +1,6 @@
 # rmut code guide: Rust through a real mail client
 
-Written against rmut 2.23.0 (tag `v2.23.0`); R108 to R112 have since fixed much of what it lists, and `docs/PLAN.md` (Code health) says which.
+Written against rmut 2.23.0 (tag `v2.23.0`); R108 to R116 have since fixed much of what it lists, and `docs/PLAN.md` (Code health) says which.
 
 ## How to read this guide
 
@@ -516,9 +516,9 @@ Two other pieces are worth reading:
 
 ### Where it falls short
 
-- **`Imap::drop` joins without cutting the socket.** If a job is still running when you switch mailboxes, the UI thread blocks until the network times out. The cancel switch exists (`cutoff.cut()`, used by Ctrl+G), so `drop` should call it before `join`.
-- **Detached threads with no way to stop them.** `open_in_background` (`lib.rs:1047`), the triage command (`triage.rs:291`) and `Boot::open` drop their `JoinHandle`. A hung `triage_command` stays "still running" for the rest of the session. Keep the handle, and check `is_finished()` or set a cancel flag.
-- **Blocking calls still on the UI thread.** `imap.blocking(..)` is still used at `lib.rs:2004`, `2922`, `3273` and `4009`. `worker.rs:241` itself calls the move to background jobs "a migration in progress". In the window, `terminal_program` runs up to nine `sh -c 'command -v ..'` probes every time it is called (`crates/rmut-egui/src/app.rs:1306`), and the result should be cached.
+- **`Imap::drop` joins without cutting the socket.** If a job is still running when you switch mailboxes, the UI thread blocks until the network times out. The cancel switch exists (`cutoff.cut()`, used by Ctrl+G), so `drop` should call it before `join`. (Done in R108: switching away from a slow fetch cuts the socket, then joins.)
+- **Detached threads with no way to stop them.** `open_in_background` (`lib.rs:1047`), the triage command (`triage.rs:291`) and `Boot::open` drop their `JoinHandle`. A hung `triage_command` stays "still running" for the rest of the session. Keep the handle, and check `is_finished()` or set a cancel flag. (Done in R114 another way: Ctrl+G kills a hung triage command's whole process group, and cuts a background open's socket through its `Cutoff`, so neither thread is left waiting.)
+- **Blocking calls still on the UI thread.** `imap.blocking(..)` is still used at `lib.rs:2004`, `2922`, `3273` and `4009`. `worker.rs:241` itself calls the move to background jobs "a migration in progress". In the window, `terminal_program` runs up to nine `sh -c 'command -v ..'` probes every time it is called (`crates/rmut-egui/src/app.rs:1306`), and the result should be cached. (Done: the probe is cached in R114; in R116 reply, list-action, urls, copy-body, resend, edit, the folder commands and `$trash` fetch on the worker and carry on when the answer lands, and `blocking` is left to `rmut --export` and one fallback.)
 - **A process-global lock held across a subprocess.** The password cache, `static CACHE: Mutex<Option<HashMap<..>>>` (`lib.rs:6007`), stays locked while `password_command` runs. Wrap it in `LazyLock<Mutex<HashMap<..>>>` and release the lock before calling out.
 - **A zombie per desktop notification.** `notify-send` is spawned and its `Child` dropped (`crates/rmut-egui/src/app.rs:3697`). In Rust, dropping a `Child` neither waits for nor kills the process, so each one lingers as a zombie until rmut exits.
 - **Hidden terminal I/O in the screen-less crate.** `notify` writes a BEL byte straight to stdout (`lib.rs:5926`), even under the egui window. That contradicts the crate's own promise that "everything here works without a screen". It should be a `Request::Bell` that the front end performs.

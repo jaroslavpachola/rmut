@@ -1,4 +1,4 @@
-.TH RMUT 1 "December 2026" "rmut 2.26.1" "User Commands"
+.TH RMUT 1 "December 2026" "rmut 2.27.0" "User Commands"
 .SH NAME
 rmut \- a mutt-like terminal mail client
 .SH SYNOPSIS
@@ -666,10 +666,16 @@ drawing and the keys keep working while it talks. The message line
 says what it is doing ("fetching the message...", "syncing..."), and
 .B Ctrl+G
 gives up on it, as it does in mutt: the socket goes down, the
-operation says it was aborted, and the next one reconnects. The poll
-tick, a sync, and fetching a message body all work this way; opening
-a mailbox and the folder browser's listing still wait, bounded by
-.B [net] connect_timeout .
+operation says it was aborted, and the next one reconnects. Everything
+the index and pager do on the server works this way: the poll tick, a
+sync and $trash's copy before a purge (given up, nothing is purged),
+opening a mailbox, the folder browser's listing, creating, deleting,
+renaming and subscribing a folder, and fetching a body that is not
+cached yet, whether to read the message, reply to it or forward it,
+or for copy, pipe, print, bounce, urls, copy\-body, resend, edit or
+list\-action. Keys typed while a mailbox opens, a folder command or a
+purge's trash copy is out, or a reply, urls, copy\-body, resend, edit
+or list\-action waits for its body, wait for it in turn.
 .SS Prompts
 Every line prompt is a small line editor: Left/Right, Home/End (also
 ctrl+a / ctrl+e), Backspace and Del (ctrl+d) around the cursor,
