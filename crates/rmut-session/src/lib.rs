@@ -133,6 +133,29 @@ impl SortKey {
     }
 }
 
+/// What a thread operation covers: the selected message's whole
+/// thread, or mutt's subthread (the message and its replies).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ThreadScope {
+    Thread,
+    Subthread,
+}
+
+/// Which way a step through the index goes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Direction {
+    Next,
+    Prev,
+}
+
+/// Which messages a step stops on: any, or mutt's next-undeleted /
+/// previous-undeleted, which pass over the ones marked deleted.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Landing {
+    Any,
+    Undeleted,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ThreadOp {
     Delete,
@@ -216,6 +239,24 @@ pub struct ComposeSetup {
     /// mutt's mail-key: the Attach line carrying the exported key,
     /// and the subject the prompt offers.
     pub mail_key: Option<(String, String)>,
+}
+
+/// mutt's save versus copy: a save marks the originals deleted
+/// afterwards (s), a copy leaves them be (C).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CopyOp {
+    Copy,
+    Save,
+}
+
+impl CopyOp {
+    /// The word the report and the undo step use.
+    pub(crate) fn verb(self) -> &'static str {
+        match self {
+            CopyOp::Copy => "copy",
+            CopyOp::Save => "save",
+        }
+    }
 }
 
 /// What a save or copy delivers: the message as it is, decoded as the
@@ -413,7 +454,7 @@ struct Copied {
     target: String,
     /// What undo has to say about what it cannot take back.
     note: Option<String>,
-    delete: bool,
+    op: CopyOp,
     tagged: bool,
 }
 
@@ -425,7 +466,7 @@ enum Again {
     View,
     Copy {
         input: String,
-        delete: bool,
+        op: CopyOp,
         tagged: bool,
         form: CopyForm,
     },

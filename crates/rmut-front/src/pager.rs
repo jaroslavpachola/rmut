@@ -3,6 +3,7 @@
 //! toolkit; both front ends draw from this.
 
 use rmut_core::message::MessageView;
+use rmut_session::{Direction, Landing};
 
 use crate::keymap::PagerAction;
 
@@ -142,8 +143,10 @@ pub fn apply(
         return Some(PagerEffect::Error("Not available in this menu."));
     }
     Some(match action {
-        NextMsg | NextUndeleted => step(session, true, action == NextUndeleted),
-        PrevMsg | PrevUndeleted => step(session, false, action == PrevUndeleted),
+        NextMsg => step(session, Direction::Next, Landing::Any),
+        NextUndeleted => step(session, Direction::Next, Landing::Undeleted),
+        PrevMsg => step(session, Direction::Prev, Landing::Any),
+        PrevUndeleted => step(session, Direction::Prev, Landing::Undeleted),
         Delete => {
             if session.deny_readonly() {
                 return Some(PagerEffect::Stay);
@@ -155,7 +158,7 @@ pub fn apply(
             }
             // mutt's $resolve: on to the next undeleted, or out to the
             // index from the last message.
-            match session.step_message(true, true) {
+            match session.step_message(Direction::Next, Landing::Undeleted) {
                 Some(pos) => {
                     session.sel = pos;
                     PagerEffect::Open
@@ -184,16 +187,18 @@ pub fn apply(
     })
 }
 
-/// To the next (`forward`) or previous message, the selection moved;
-/// the end of the list said instead.
-pub fn step(session: &mut rmut_session::Session, forward: bool, skip_deleted: bool) -> PagerEffect {
-    match session.step_message(forward, skip_deleted) {
+/// To the next or previous message, the selection moved; the end of
+/// the list said instead.
+pub fn step(session: &mut rmut_session::Session, dir: Direction, landing: Landing) -> PagerEffect {
+    match session.step_message(dir, landing) {
         Some(pos) => {
             session.sel = pos;
             PagerEffect::Open
         }
-        None if forward => PagerEffect::Error("last message"),
-        None => PagerEffect::Error("first message"),
+        None => match dir {
+            Direction::Next => PagerEffect::Error("last message"),
+            Direction::Prev => PagerEffect::Error("first message"),
+        },
     }
 }
 

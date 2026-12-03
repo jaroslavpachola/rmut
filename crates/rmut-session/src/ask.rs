@@ -16,7 +16,7 @@
 use rmut_core::config::Quad;
 use std::path::PathBuf;
 
-use crate::{CopyForm, Msg, Security, Session, SortKey, mailbox_exists};
+use crate::{CopyForm, CopyOp, Msg, Security, Session, SortKey, mailbox_exists};
 
 /// A question waiting on an answer.
 pub enum Ask {
@@ -91,7 +91,7 @@ pub enum LineAsk {
     /// Where to copy the messages, and whether the originals are
     /// marked deleted afterwards (mutt's save).
     CopyTo {
-        delete: bool,
+        op: CopyOp,
         tagged: bool,
         /// Raw bytes, or mutt's decode-save / decode-copy (the
         /// message as the pager shows it) or decrypt-save /
@@ -221,7 +221,7 @@ pub enum KeyAsk {
     /// mutt's $confirmappend: the target mailbox exists; add to it?
     AppendConfirm {
         input: String,
-        delete: bool,
+        op: CopyOp,
         tagged: bool,
         form: CopyForm,
     },
@@ -429,37 +429,33 @@ impl Session {
 
     /// Where to save or copy. None when there is nothing to copy, or
     /// when saving would have to write a read-only mailbox.
-    pub fn ask_copy(&mut self, delete: bool, tagged: bool) -> Option<Ask> {
-        self.ask_copy_decode(delete, tagged, CopyForm::Raw)
+    pub fn ask_copy(&mut self, op: CopyOp, tagged: bool) -> Option<Ask> {
+        self.ask_copy_decode(op, tagged, CopyForm::Raw)
     }
 
     /// mutt's decode-save / decode-copy and decrypt-save /
     /// decrypt-copy, which are save / copy of the message in `form`.
-    pub fn ask_copy_decode(&mut self, delete: bool, tagged: bool, form: CopyForm) -> Option<Ask> {
+    pub fn ask_copy_decode(&mut self, op: CopyOp, tagged: bool, form: CopyForm) -> Option<Ask> {
         self.visible.get(self.sel)?;
         // Save marks the original deleted; a plain copy is fine.
-        if delete && self.deny_readonly() {
+        if op == CopyOp::Save && self.deny_readonly() {
             return None;
         }
         Some(Ask::Line {
-            label: match (delete, form) {
-                (true, CopyForm::Raw) => "Save to mailbox: ".into(),
-                (false, CopyForm::Raw) => "Copy to mailbox: ".into(),
-                (true, CopyForm::Decoded) => "Decode-save to mailbox: ".into(),
-                (false, CopyForm::Decoded) => "Decode-copy to mailbox: ".into(),
-                (true, CopyForm::Decrypted) => "Decrypt-save to mailbox: ".into(),
-                (false, CopyForm::Decrypted) => "Decrypt-copy to mailbox: ".into(),
+            label: match (op, form) {
+                (CopyOp::Save, CopyForm::Raw) => "Save to mailbox: ".into(),
+                (CopyOp::Copy, CopyForm::Raw) => "Copy to mailbox: ".into(),
+                (CopyOp::Save, CopyForm::Decoded) => "Decode-save to mailbox: ".into(),
+                (CopyOp::Copy, CopyForm::Decoded) => "Decode-copy to mailbox: ".into(),
+                (CopyOp::Save, CopyForm::Decrypted) => "Decrypt-save to mailbox: ".into(),
+                (CopyOp::Copy, CopyForm::Decrypted) => "Decrypt-copy to mailbox: ".into(),
             },
             prefill: self
                 .save_name_target()
                 .or_else(|| self.config.mail.save.clone())
                 .unwrap_or_default(),
             wants: Wants::Mailbox,
-            what: LineAsk::CopyTo {
-                delete,
-                tagged,
-                form,
-            },
+            what: LineAsk::CopyTo { op, tagged, form },
         })
     }
 
@@ -873,11 +869,7 @@ impl Session {
                 self.apply_pattern(input, op);
                 None
             }
-            LineAsk::CopyTo {
-                delete,
-                tagged,
-                form,
-            } => {
+            LineAsk::CopyTo { op, tagged, form } => {
                 let input = self.expand_folder(input);
                 // mutt's $confirmappend: adding to a mailbox that is
                 // already there is worth a question.
@@ -886,13 +878,13 @@ impl Session {
                         label: format!("Append messages to {input}? (y/n): "),
                         what: KeyAsk::AppendConfirm {
                             input,
-                            delete,
+                            op,
                             tagged,
                             form,
                         },
                     });
                 }
-                self.copy_message(&input, delete, tagged, form);
+                self.copy_message(&input, op, tagged, form);
                 None
             }
             LineAsk::Pipe { tagged } => {
@@ -1036,13 +1028,13 @@ impl Session {
         match what {
             KeyAsk::AppendConfirm {
                 input,
-                delete,
+                op,
                 tagged,
                 form,
             } => {
                 // ask-yes, like mutt's: Enter takes the yes.
                 if matches!(key, Key::Char('y') | Key::Enter) {
-                    self.copy_message(&input, delete, tagged, form);
+                    self.copy_message(&input, op, tagged, form);
                 }
                 None
             }

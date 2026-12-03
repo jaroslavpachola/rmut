@@ -420,7 +420,7 @@ fn saving_copies_the_message_and_marks_the_original() {
     let target = tempfile::tempdir().unwrap();
     let mut f = Fixture::new(&["keep me", "other"]);
     f.select("keep me");
-    let ask = f.session.ask_copy(true, false);
+    let ask = f.session.ask_copy(crate::CopyOp::Save, false);
     assert_eq!(ask_label(ask.as_ref().unwrap()), "Save to mailbox: ");
     f.answer_line(ask, target.path().to_str().unwrap());
     assert!(f.is_deleted("keep me"));
@@ -437,10 +437,13 @@ fn saving_copies_the_message_and_marks_the_original() {
 fn a_read_only_mailbox_refuses_the_operations_that_write() {
     let mut f = Fixture::new(&["one"]);
     f.session.read_only = true;
-    assert!(f.session.ask_copy(true, false).is_none(), "no save prompt");
+    assert!(
+        f.session.ask_copy(crate::CopyOp::Save, false).is_none(),
+        "no save prompt"
+    );
     assert_eq!(f.log.last_text(), "Mailbox is read-only.");
     // A plain copy writes nothing here, so it still asks.
-    assert!(f.session.ask_copy(false, false).is_some());
+    assert!(f.session.ask_copy(crate::CopyOp::Copy, false).is_some());
 }
 
 // ---- the helpers that came with the logic
@@ -507,7 +510,8 @@ fn thread_fixture_with(config: Config) -> Fixture {
 fn a_thread_op_takes_the_whole_thread() {
     let mut f = thread_fixture();
     f.select("Re: root");
-    f.session.thread_mark(false, crate::ThreadOp::Delete);
+    f.session
+        .thread_mark(crate::ThreadScope::Thread, crate::ThreadOp::Delete);
     assert!(f.is_deleted("root") && f.is_deleted("Re: root") && f.is_deleted("Re: root again"));
     assert!(!f.is_deleted("unrelated"));
     f.session.undo_last();
@@ -518,7 +522,8 @@ fn a_thread_op_takes_the_whole_thread() {
 fn a_subthread_op_stops_at_the_message_it_starts_from() {
     let mut f = thread_fixture();
     f.select("Re: root");
-    f.session.thread_mark(true, crate::ThreadOp::Delete);
+    f.session
+        .thread_mark(crate::ThreadScope::Subthread, crate::ThreadOp::Delete);
     assert!(!f.is_deleted("root"), "the parent stays");
     assert!(f.is_deleted("Re: root") && f.is_deleted("Re: root again"));
 }
@@ -1445,7 +1450,7 @@ fn confirmappend_asks_before_adding_to_a_mailbox_that_exists() {
     config.mail.confirmappend = true;
     let mut f = Fixture::with_config(&["one"], config);
     let path = target.path().to_str().unwrap().to_string();
-    let ask = f.session.ask_copy(false, false);
+    let ask = f.session.ask_copy(crate::CopyOp::Copy, false);
     let ask = f.answer_line(ask, &path);
     assert_eq!(
         ask_label(ask.as_ref().unwrap()),
@@ -1454,7 +1459,7 @@ fn confirmappend_asks_before_adding_to_a_mailbox_that_exists() {
     // n leaves the mailbox alone.
     f.answer_key(ask, 'n');
     assert_eq!(fs::read_dir(target.path().join("cur")).unwrap().count(), 0);
-    let ask = f.session.ask_copy(false, false);
+    let ask = f.session.ask_copy(crate::CopyOp::Copy, false);
     let ask = f.answer_line(ask, &path);
     f.answer_key(ask, 'y');
     assert_eq!(fs::read_dir(target.path().join("cur")).unwrap().count(), 1);
@@ -1471,7 +1476,7 @@ fn save_name_offers_the_mailbox_named_after_the_sender() {
     config.mail.folder = Some(folder.path().display().to_string());
     config.mail.save_name = true;
     let mut f = Fixture::with_config(&["one"], config);
-    let ask = f.session.ask_copy(true, false).unwrap();
+    let ask = f.session.ask_copy(crate::CopyOp::Save, false).unwrap();
     match &ask {
         Ask::Line { prefill, .. } => assert_eq!(prefill, "=s0"),
         _ => panic!("a line was asked for"),
@@ -1481,7 +1486,7 @@ fn save_name_offers_the_mailbox_named_after_the_sender() {
     f.session.config.mail.save_name = false;
     f.session.config.mail.force_name = true;
     fs::remove_dir_all(folder.path().join("s0")).unwrap();
-    match f.session.ask_copy(true, false).unwrap() {
+    match f.session.ask_copy(crate::CopyOp::Save, false).unwrap() {
         Ask::Line { prefill, .. } => assert_eq!(prefill, "=s0"),
         _ => panic!("a line was asked for"),
     }
@@ -1769,7 +1774,8 @@ fn read_thread_and_parent_message() {
     }
     // Ctrl+R on the reply: its whole thread, three messages.
     f.select("reply");
-    f.session.thread_mark(false, crate::ThreadOp::Read);
+    f.session
+        .thread_mark(crate::ThreadScope::Thread, crate::ThreadOp::Read);
     assert_eq!(f.log.last_text(), "3 marked read");
     let unread = |f: &Fixture| {
         f.session
@@ -1784,7 +1790,8 @@ fn read_thread_and_parent_message() {
     assert_eq!(unread(&f).len(), 4);
     // Esc r: the message and its replies only.
     f.select("reply");
-    f.session.thread_mark(true, crate::ThreadOp::Read);
+    f.session
+        .thread_mark(crate::ThreadScope::Subthread, crate::ThreadOp::Read);
     assert_eq!(unread(&f), ["root", "loner"]);
 
     // P walks up, root-message goes straight to the top.
@@ -1972,7 +1979,7 @@ fn decode_save_writes_the_decoded_message() {
     // decode-save: the delivered copy holds the decoded body.
     let ask = f
         .session
-        .ask_copy_decode(true, false, crate::CopyForm::Decoded);
+        .ask_copy_decode(crate::CopyOp::Save, false, crate::CopyForm::Decoded);
     f.answer_line(ask, out.to_str().unwrap());
     assert!(
         f.log.last_text().starts_with("saved to"),
@@ -2000,7 +2007,7 @@ fn decode_save_writes_the_decoded_message() {
 
     // A plain copy keeps the raw base64.
     let out2 = d.join("raw");
-    let ask = f.session.ask_copy(false, false);
+    let ask = f.session.ask_copy(crate::CopyOp::Copy, false);
     f.answer_line(ask, out2.to_str().unwrap());
     let raw = fs::read_to_string(
         fs::read_dir(out2.join("cur"))
@@ -3054,22 +3061,22 @@ fn save_advances_like_delete() {
     // The open positions on first-new; the test starts from the top.
     f.session.sel = 0;
     f.session
-        .copy_message(&spec, true, false, crate::CopyForm::Raw);
+        .copy_message(&spec, crate::CopyOp::Save, false, crate::CopyForm::Raw);
     assert_eq!(f.session.sel, 1, "save moved to the next message");
     assert!(f.session.msgs[0].env.file.flags.deleted);
     // A copy stays put, like mutt's copy-message.
     f.session
-        .copy_message(&spec, false, false, crate::CopyForm::Raw);
+        .copy_message(&spec, crate::CopyOp::Copy, false, crate::CopyForm::Raw);
     assert_eq!(f.session.sel, 1, "copy stays");
     // A tagged save stays put too (mutt advances only untagged).
     f.session.msgs[2].env.tagged = true;
     f.session
-        .copy_message(&spec, true, true, crate::CopyForm::Raw);
+        .copy_message(&spec, crate::CopyOp::Save, true, crate::CopyForm::Raw);
     assert_eq!(f.session.sel, 1, "tagged save stays");
     // On the last undeleted message there is nowhere to go.
     f.session.sel = 1;
     f.session
-        .copy_message(&spec, true, false, crate::CopyForm::Raw);
+        .copy_message(&spec, crate::CopyOp::Save, false, crate::CopyForm::Raw);
     assert_eq!(f.session.sel, 1, "the last one stays put");
 }
 

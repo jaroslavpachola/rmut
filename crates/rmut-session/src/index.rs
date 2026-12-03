@@ -223,16 +223,15 @@ impl Session {
 
     /// The next/previous visible position from the selection; mutt's
     /// next-/previous-undeleted skips messages flagged for deletion.
-    pub fn step_message(&self, forward: bool, skip_deleted: bool) -> Option<usize> {
+    pub fn step_message(&self, dir: Direction, landing: Landing) -> Option<usize> {
         let mut pos = self.sel;
         loop {
-            pos = if forward {
-                pos + 1
-            } else {
-                pos.checked_sub(1)?
+            pos = match dir {
+                Direction::Next => pos + 1,
+                Direction::Prev => pos.checked_sub(1)?,
             };
             let &i = self.visible.get(pos)?;
-            if !skip_deleted || !self.msgs[i].env.file.flags.deleted {
+            if landing == Landing::Any || !self.msgs[i].env.file.flags.deleted {
                 return Some(pos);
             }
         }
@@ -242,16 +241,16 @@ impl Session {
     /// message, wrapping around with a note (mutt's
     /// next-new-then-unread).
     /// The messages a thread operation applies to: the selected
-    /// message's whole thread, or (with `sub`) the selected message
+    /// message's whole thread, or (a subthread) the selected message
     /// and its replies. None when the index is not thread-sorted,
     /// which is also when mutt refuses.
-    pub(crate) fn thread_targets(&mut self, sub: bool) -> Option<Vec<usize>> {
+    pub(crate) fn thread_targets(&mut self, scope: ThreadScope) -> Option<Vec<usize>> {
         if self.sort != SortKey::Threads {
             self.error("thread operations need thread sort (o t)");
             return None;
         }
         let &mi = self.visible.get(self.sel)?;
-        if !sub {
+        if scope == ThreadScope::Thread {
             let root = self.root_of(mi);
             return Some(
                 (0..self.msgs.len())
@@ -275,17 +274,20 @@ impl Session {
     /// mutt's delete-thread / undelete-thread / tag-thread and their
     /// subthread halves: one keystroke, one undo step, however many
     /// messages hang off it.
-    pub fn thread_mark(&mut self, sub: bool, op: ThreadOp) {
+    pub fn thread_mark(&mut self, scope: ThreadScope, op: ThreadOp) {
         if op != ThreadOp::Tag && self.deny_readonly() {
             return;
         }
         let Some(&mi) = self.visible.get(self.sel) else {
             return;
         };
-        let Some(targets) = self.thread_targets(sub) else {
+        let Some(targets) = self.thread_targets(scope) else {
             return;
         };
-        let scope = if sub { "subthread" } else { "thread" };
+        let scope = match scope {
+            ThreadScope::Thread => "thread",
+            ThreadScope::Subthread => "subthread",
+        };
         let (what, verb) = match op {
             ThreadOp::Delete => (format!("delete {scope}"), "deleted"),
             ThreadOp::Undelete => (format!("undelete {scope}"), "undeleted"),
@@ -324,7 +326,7 @@ impl Session {
         // mutt's $resolve, which is what makes deleting thread after
         // thread one repeated key; a rescue stays where it is.
         if op == ThreadOp::Delete
-            && let Some(pos) = self.step_message(true, true)
+            && let Some(pos) = self.step_message(Direction::Next, Landing::Undeleted)
         {
             self.sel = pos;
         }

@@ -5,9 +5,9 @@ use super::*;
 
 impl Session {
     /// Copy the message to a mailbox (local maildir path or a folder
-    /// of the open IMAP account); with `delete` the original is marked
-    /// deleted afterwards, mutt's s versus C.
-    pub fn copy_message(&mut self, input: &str, delete: bool, tagged: bool, form: CopyForm) {
+    /// of the open IMAP account); a save marks the original deleted
+    /// afterwards, mutt's s versus C.
+    pub fn copy_message(&mut self, input: &str, op: CopyOp, tagged: bool, form: CopyForm) {
         if input.is_empty() {
             self.error("no mailbox given");
             return;
@@ -22,7 +22,7 @@ impl Session {
             &paths,
             Again::Copy {
                 input: input.to_string(),
-                delete,
+                op,
                 tagged,
                 form,
             },
@@ -50,8 +50,7 @@ impl Session {
                 }
             }
             if messages.is_empty() {
-                let verb = if delete { "save" } else { "copy" };
-                self.error(format!("cannot {verb}: {}", errors.join("; ")));
+                self.error(format!("cannot {}: {}", op.verb(), errors.join("; ")));
                 return;
             }
             let job = Job::AppendAll {
@@ -88,7 +87,7 @@ impl Session {
                         created: Vec::new(),
                         target,
                         note,
-                        delete,
+                        op,
                         tagged,
                     });
                 }),
@@ -118,7 +117,7 @@ impl Session {
             created,
             target,
             note: None,
-            delete,
+            op,
             tagged,
         });
     }
@@ -132,10 +131,10 @@ impl Session {
             created,
             target,
             note,
-            delete,
+            op,
             tagged,
         } = done;
-        let verb = if delete { "save" } else { "copy" };
+        let verb = op.verb();
         if copied.is_empty() {
             self.error(format!("cannot {verb}: {}", errors.join("; ")));
             return;
@@ -150,7 +149,7 @@ impl Session {
             rewritten: Vec::new(),
         });
         let n = copied.len();
-        if delete {
+        if op == CopyOp::Save {
             let rules = self.delete_rules();
             for &i in &copied {
                 if rules.mark(&mut self.msgs[i]) {
@@ -161,18 +160,18 @@ impl Session {
         // mutt's $resolve, as the save path has it: a successful
         // untagged save steps to the next undeleted message, exactly
         // like delete, staying put on the last one.
-        if delete
+        if op == CopyOp::Save
             && !tagged
             && errors.is_empty()
-            && let Some(pos) = self.step_message(true, true)
+            && let Some(pos) = self.step_message(Direction::Next, Landing::Undeleted)
         {
             self.sel = pos;
         }
-        let mut status = match (delete, n) {
-            (true, 1) => format!("saved to {target} (original marked deleted)"),
-            (true, _) => format!("saved {n} to {target} (originals marked deleted)"),
-            (false, 1) => format!("copied to {target}"),
-            (false, _) => format!("copied {n} to {target}"),
+        let mut status = match (op, n) {
+            (CopyOp::Save, 1) => format!("saved to {target} (original marked deleted)"),
+            (CopyOp::Save, _) => format!("saved {n} to {target} (originals marked deleted)"),
+            (CopyOp::Copy, 1) => format!("copied to {target}"),
+            (CopyOp::Copy, _) => format!("copied {n} to {target}"),
         };
         if !errors.is_empty() {
             status += &format!("; {} failed: {}", errors.len(), errors.join("; "));

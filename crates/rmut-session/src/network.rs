@@ -362,10 +362,10 @@ impl Session {
             Again::View => self.open_message(),
             Again::Copy {
                 input,
-                delete,
+                op,
                 tagged,
                 form,
-            } => self.copy_message(&input, delete, tagged, form),
+            } => self.copy_message(&input, op, tagged, form),
             Again::Pipe { command, tagged } => self.pipe_message(&command, tagged),
             Again::Print { tagged } => self.print_current(tagged),
             Again::Bounce { to, tagged } => self.bounce_current(&to, tagged),

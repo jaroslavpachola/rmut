@@ -254,7 +254,7 @@ The argument for it is that two symmetric branches that each produce a value lin
 - **Strings where an enum belongs.** mutt's "quad options" (`yes`, `no`, `ask-yes`, `ask-no`) are kept as `Option<String>` and compared by hand at more than eight sites. Some test `quad != "ask-no"` (`crates/rmut-session/src/ask.rs:595`) and others test `== "ask-yes"` (`ask.rs:529`), so an unknown value behaves differently depending on where it is read. A `#[derive(Deserialize)] #[serde(rename_all = "kebab-case")] enum Quad { Yes, No, AskYes, AskNo }` would reject typos when the config loads.
 - **Meaning hidden in text.** An expired or revoked signing key comes back as `Sig::Good(format!("{} (revoked key)", uid()))` (`crates/rmut-core/src/pgp.rs:106`). A caller cannot tell a revoked key from a good one without searching the string. `Sig::Good { uid, caveat: Option<KeyState> }` puts it in the type.
 - **A wildcard where exhaustiveness was promised.** `answer` ends with `_ => None` (`ask.rs:1294`), so a new `AskKind` that no arm handles is silently ignored. Splitting it into `AskKind::Line(..)` and `AskKind::Key(..)`, each matched exhaustively, would let the compiler catch it. (Done in R112: `LineAsk` and `KeyAsk`, described above.)
-- **Bare `bool` arguments.** `step_message(true, true)` and `thread_mark(true, ThreadOp::Delete)` cannot be read at the call site. Two-variant enums (`Direction::Forward`, `Skip::Deleted`) cost nothing at runtime and make the call self-describing.
+- **Bare `bool` arguments.** `step_message(true, true)` and `thread_mark(true, ThreadOp::Delete)` cannot be read at the call site. Two-variant enums (`Direction::Forward`, `Skip::Deleted`) cost nothing at runtime and make the call self-describing. (Done in R112 for these and for save/copy: `step_message(Direction::Next, Landing::Undeleted)`, `thread_mark(ThreadScope::Subthread, ..)`, `ask_copy(CopyOp::Save, ..)`.)
 - **Lists kept in sync by hand.** `PagerAction::name()`, `describe()` and `all()` each list 53 variants (`crates/rmut-front/src/keymap.rs:182`, `:241`, `:300`). A variant missing from `all()` still compiles. A small `macro_rules!` that generates the enum and its tables from one list removes the risk.
 
 ## Errors
@@ -547,7 +547,7 @@ pub enum Outcome { Done, Ask(Ask), Front(FrontOp) }
 A small idiom makes the dispatch read like a table. `impl From<Option<Ask>> for Outcome` (`crates/rmut-session/src/function.rs:505`) lets a helper that may or may not ask a question become an outcome with `.into()`:
 
 ```rust
-Save => return self.ask_copy(true, tagged).into(),
+Save => return self.ask_copy(CopyOp::Save, tagged).into(),
 ```
 
 ### Why `rmut-front` has its own `KeyCode` and `Color`

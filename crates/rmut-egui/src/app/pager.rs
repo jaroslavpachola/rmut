@@ -179,7 +179,11 @@ impl Gui {
                 } else {
                     // mutt's default: paging past the end reads on,
                     // falling through to next-undeleted.
-                    let effect = rmut_front::pager::step(&mut self.session, true, true);
+                    let effect = rmut_front::pager::step(
+                        &mut self.session,
+                        rmut_session::Direction::Next,
+                        rmut_session::Landing::Undeleted,
+                    );
                     self.follow(effect);
                 }
             }
@@ -291,18 +295,21 @@ impl Gui {
                 self.open_ask(ask);
             }
             PagerAction::Save => {
-                let ask = self.session.ask_copy(true, false);
+                let ask = self.session.ask_copy(rmut_session::CopyOp::Save, false);
                 self.open_ask(ask);
             }
             PagerAction::Copy => {
-                let ask = self.session.ask_copy(false, false);
+                let ask = self.session.ask_copy(rmut_session::CopyOp::Copy, false);
                 self.open_ask(ask);
             }
             PagerAction::DecryptSave | PagerAction::DecryptCopy => {
-                let delete = action == PagerAction::DecryptSave;
+                let op = match action == PagerAction::DecryptSave {
+                    true => rmut_session::CopyOp::Save,
+                    false => rmut_session::CopyOp::Copy,
+                };
                 let ask =
                     self.session
-                        .ask_copy_decode(delete, false, rmut_session::CopyForm::Decrypted);
+                        .ask_copy_decode(op, false, rmut_session::CopyForm::Decrypted);
                 self.open_ask(ask);
             }
             PagerAction::ExtractKeys => self.session.extract_keys(false),

@@ -3019,7 +3019,7 @@ tested there; each front end keeps drawing and I/O. The pattern is
       editor lookup order is not tested: it would mean setting
       $VISUAL under the other tests, the race R108 took out
 
-## R112: types that say what they mean (mostly done, 2.24.0)
+## R112: types that say what they mean (done, unreleased)
 
 Goal: states the code forbids become states the compiler forbids.
 
@@ -3077,10 +3077,23 @@ Goal: states the code forbids become states the compiler forbids.
       terminal to the compose menu. The overlays and the terminal's
       `pending_*` stay as they are: each is read in one place, and
       the precedence the if-ladders give is the behaviour wanted
-- [ ] Bool parameters at the worst call sites: `step_message(forward,
+- [x] Bool parameters at the worst call sites: `step_message(forward,
       skip_deleted)`, `thread_mark`, `ask_copy_decode`,
       `switch_mailbox(.., read_only)`, `body_entity(.., flowed,
-      markdown)` take small enums
+      markdown)` take small enums. Done where the call sites
+      read as literals: `step_message(Direction, Landing)` (Next /
+      Prev, Any / Undeleted), also rmut-front's `pager::step`;
+      `thread_mark` and `thread_targets` take `ThreadScope::{Thread,
+      Subthread}`; save versus copy is `CopyOp::{Copy, Save}` through
+      `ask_copy`, `ask_copy_decode`, `copy_message`, the `CopyTo` and
+      `AppendConfirm` questions and the undo report (`CopyOp::verb`).
+      Left as they are: `switch_mailbox(.., read_only)` and
+      `body_entity(.., flowed, markdown)`, whose callers pass named
+      values (a `LineKind` field, `$text_flowed`) rather than literals,
+      so an enum would only rename them; and `tagged: bool`, which
+      runs through every operation that takes the tagged set (op_targets,
+      pipe, bounce, print, label, copy) and is a round of its own if
+      it is worth one
 - [x] `NoticeSink::latest` returns `Option<Notice>`, so the
       mutex-backed sinks can answer instead of returning `None`. More
       than a smell: every real sink answered None, so the session's

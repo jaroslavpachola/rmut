@@ -16,7 +16,7 @@
 //! neither a screen nor an editor.
 
 use crate::ask::{Ask, PatternOp};
-use crate::{ComposeKind, CopyForm, Session, ThreadOp};
+use crate::{ComposeKind, CopyForm, CopyOp, Session, ThreadOp, ThreadScope};
 
 /// One thing the index can be told to do, under the name mutt gives
 /// it. A front end binds keys or menu items to these; `bind` and
@@ -692,14 +692,14 @@ impl Session {
             }
 
             // ---- threads ----
-            DeleteThread => self.thread_mark(false, ThreadOp::Delete),
-            UndeleteThread => self.thread_mark(false, ThreadOp::Undelete),
-            TagThread => self.thread_mark(false, ThreadOp::Tag),
-            ReadThread => self.thread_mark(false, ThreadOp::Read),
-            DeleteSubthread => self.thread_mark(true, ThreadOp::Delete),
-            UndeleteSubthread => self.thread_mark(true, ThreadOp::Undelete),
-            TagSubthread => self.thread_mark(true, ThreadOp::Tag),
-            ReadSubthread => self.thread_mark(true, ThreadOp::Read),
+            DeleteThread => self.thread_mark(ThreadScope::Thread, ThreadOp::Delete),
+            UndeleteThread => self.thread_mark(ThreadScope::Thread, ThreadOp::Undelete),
+            TagThread => self.thread_mark(ThreadScope::Thread, ThreadOp::Tag),
+            ReadThread => self.thread_mark(ThreadScope::Thread, ThreadOp::Read),
+            DeleteSubthread => self.thread_mark(ThreadScope::Subthread, ThreadOp::Delete),
+            UndeleteSubthread => self.thread_mark(ThreadScope::Subthread, ThreadOp::Undelete),
+            TagSubthread => self.thread_mark(ThreadScope::Subthread, ThreadOp::Tag),
+            ReadSubthread => self.thread_mark(ThreadScope::Subthread, ThreadOp::Read),
             BreakThread => self.break_thread(),
             LinkThreads => self.link_threads(),
             FoldThread => self.toggle_collapse(false),
@@ -743,22 +743,26 @@ impl Session {
             UndeletePattern => return self.ask_pattern(PatternOp::Undelete).into(),
             TagPattern => return self.ask_pattern(PatternOp::Tag).into(),
             UntagPattern => return self.ask_pattern(PatternOp::Untag).into(),
-            Save => return self.ask_copy(true, tagged).into(),
-            Copy => return self.ask_copy(false, tagged).into(),
-            DecodeSave => return self.ask_copy_decode(true, tagged, CopyForm::Decoded).into(),
+            Save => return self.ask_copy(CopyOp::Save, tagged).into(),
+            Copy => return self.ask_copy(CopyOp::Copy, tagged).into(),
+            DecodeSave => {
+                return self
+                    .ask_copy_decode(CopyOp::Save, tagged, CopyForm::Decoded)
+                    .into();
+            }
             DecodeCopy => {
                 return self
-                    .ask_copy_decode(false, tagged, CopyForm::Decoded)
+                    .ask_copy_decode(CopyOp::Copy, tagged, CopyForm::Decoded)
                     .into();
             }
             DecryptSave => {
                 return self
-                    .ask_copy_decode(true, tagged, CopyForm::Decrypted)
+                    .ask_copy_decode(CopyOp::Save, tagged, CopyForm::Decrypted)
                     .into();
             }
             DecryptCopy => {
                 return self
-                    .ask_copy_decode(false, tagged, CopyForm::Decrypted)
+                    .ask_copy_decode(CopyOp::Copy, tagged, CopyForm::Decrypted)
                     .into();
             }
             ExtractKeys => self.extract_keys(tagged),
