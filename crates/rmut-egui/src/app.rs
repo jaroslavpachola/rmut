@@ -630,6 +630,7 @@ impl Gui {
                 Request::Editor(compose) => self.start_editor(compose),
                 Request::ShowDraft => self.open_compose_menu(),
                 Request::Mailto(mailto) => self.start_mailto(&mailto),
+                Request::Ask(ask) => self.open_ask(Some(ask)),
                 Request::EditFile(path) => self.start_file_edit(&path),
                 Request::Shell(command) => self.start_shell(&command),
                 Request::Suspend => self.not_yet("suspend (minimize the window)"),

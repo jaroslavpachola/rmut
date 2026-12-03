@@ -364,9 +364,12 @@ impl Session {
                     self.requests.push_back(Request::MailboxesChanged);
                 }
             }
-            Pending::Again(again) => match done {
+            Pending::Again(again, paths) => match done {
                 Err(err) => self.error(format!("cannot fetch message: {err:#}")),
-                Ok(_) => self.run_again(again),
+                Ok(_) => {
+                    self.count_body_lines(&paths);
+                    self.run_again(again)
+                }
             },
             Pending::Then { then, .. } => then(self, done),
         }
@@ -388,6 +391,11 @@ impl Session {
             Again::Bounce { to, tagged } => self.bounce_current(&to, tagged),
             Again::ExtractKeys { tagged } => self.extract_keys(tagged),
             Again::Triage => self.triage(),
+            Again::Compose { kind, base, part } => {
+                if let Some(ask) = self.continue_setup_with(kind, Some(*base), part, None) {
+                    self.requests.push_back(Request::Ask(ask));
+                }
+            }
         }
     }
 
@@ -416,7 +424,10 @@ impl Session {
             self.deferred.push_back(Deferred::Again(again));
             return false;
         }
-        !self.start(Job::FetchBodies(missing), Pending::Again(again))
+        !self.start(
+            Job::FetchBodies(missing.clone()),
+            Pending::Again(again, missing),
+        )
     }
 
     /// The paths an operation is about, for the fetch that comes

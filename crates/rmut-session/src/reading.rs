@@ -101,13 +101,22 @@ impl Session {
             imap.blocking(Job::FetchBodies(vec![path.to_path_buf()]))
                 .context("cannot fetch message")?;
         }
-        // The body is here now: %l can show its line count.
-        if let Some(m) = self.msgs.iter_mut().find(|m| m.env.file.path == path)
-            && let Ok(raw) = std::fs::read(path)
-        {
-            m.env.lines = Some(message::body_lines(&raw));
-        }
+        self.count_body_lines(std::slice::from_ref(&path.to_path_buf()));
         Ok(())
+    }
+
+    /// The bodies of these messages are here now: %l can show their
+    /// line counts.
+    pub(crate) fn count_body_lines(&mut self, paths: &[PathBuf]) {
+        for m in self
+            .msgs
+            .iter_mut()
+            .filter(|m| paths.contains(&m.env.file.path))
+        {
+            if let Ok(raw) = std::fs::read(&m.env.file.path) {
+                m.env.lines = Some(message::body_lines(&raw));
+            }
+        }
     }
 
     /// Fetch (IMAP), parse, and PGP-process a message the way the

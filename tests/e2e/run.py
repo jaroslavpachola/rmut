@@ -5173,6 +5173,56 @@ imap_tls = false
 
 
 
+def scenario_reply_waits_for_its_body(tmp):
+    """R116: a reply from the index to a message whose body is not
+    cached fetches it without stopping the screen. The message line
+    says so, a key typed meanwhile waits for the To: question it
+    answers, and Ctrl+G gives up on the fetch with no question put."""
+    imap = FakeImap()
+    imap.add(1, {"\\Seen"}, IMAP_MSG.format(
+        sender="sam@remote.example", subject="slow one",
+        date="Mon, 6 Jul 2026 10:00:00 +0200", mid="r1", body="the quoted body"))
+    imap.start()
+    cfg = os.path.join(tmp, "reply-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f"""
+[identity]
+email = "alex@example.com"
+[mail]
+poll_seconds = 600
+[[accounts]]
+name = "slow"
+user = "jane"
+password = "x"
+imap_host = "127.0.0.1"
+imap_port = {imap.port}
+imap_tls = false
+""")
+    env = base_env(tmp, {
+        "RMUT_CONFIG": cfg,
+        "XDG_CACHE_HOME": os.path.join(tmp, "cache"),
+    })
+    imap.body_delay = 3
+    r = Rmut("imap:slow", env)
+    r.expect("imap:slow/INBOX", "Msgs:1", "slow one")
+    # Ctrl+G first: the fetch is given up and nothing is asked.
+    r.keys(b"r")
+    r.expect("fetching", "Ctrl+G aborts")
+    r.keys(b"\x07")
+    r.expect("aborted: fetching the message")
+    r.settle(1.0)
+    assert "To:" not in squash(r.buf), "a question came after the abort"
+    # Again, with Enter typed while the body is on its way: it waits,
+    # and answers To: when the question comes.
+    r.keys(b"r")
+    r.expect("fetching", "Ctrl+G aborts")
+    r.keys(b"\r")
+    r.expect("Subject: Re: slow one", timeout=8)
+    r.keys(b"\x07")
+    imap.body_delay = 0
+    r.keys(b"qy")
+    r.close()
+
 def scenario_imap_utf7_folders(tmp):
     """2.16.8: IMAP folder names in modified UTF-7 show as text in the
     browser, and a name typed with accents goes to the server encoded."""
@@ -6327,6 +6377,7 @@ SCENARIOS = [
     scenario_network_timeouts,
     scenario_network_abort,
     scenario_switch_away_from_a_slow_fetch,
+    scenario_reply_waits_for_its_body,
     scenario_network_open,
     scenario_reply_text,
     scenario_reading_habits,

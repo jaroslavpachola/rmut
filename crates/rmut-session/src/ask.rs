@@ -325,6 +325,10 @@ pub enum Request {
     /// for review, and hand back what was accepted with
     /// [`Session::apply_triage`].
     Triage(Box<crate::Triage>),
+    /// Put this question up, as though the key that started the
+    /// operation had answered it: a reply whose original had to be
+    /// fetched first asks its first question when the body lands.
+    Ask(Ask),
 }
 
 /// "Postpone this message?", the default in brackets as mutt shows it

@@ -580,6 +580,7 @@ impl App {
                 }
                 Request::ShowDraft => self.open_compose_menu(),
                 Request::Mailto(mailto) => self.start_mailto(&mailto),
+                Request::Ask(ask) => self.open_ask(Some(ask)),
                 Request::EditFile(path) => self.pending_file_edit = Some(path),
                 Request::Triage(triage) => {
                     self.triage_waiting = Some(triage);

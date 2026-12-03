@@ -3320,9 +3320,22 @@ operation that needs a body it does not have starts the fetch and
 resumes when it lands, as copy, pipe, print, bounce, the pager and
 triage already do through `have_bodies` and `Again`.
 
-- [ ] Reply, group reply, list reply and forward from the index on
+- [x] Reply, group reply, list reply and forward from the index on
       a message whose body is not cached (`continue_setup_with`'s
-      `fetch_body`)
+      `fetch_body`). Done: the setup fetches through `have_bodies`
+      with `Again::Compose` (the `ComposeBase` snapshot, the kind, the
+      part) and carries on when the body lands; its first question
+      goes to the front as the new `Request::Ask`, which both fronts
+      hand to `open_ask`. It is the first `Again` that holds the keys
+      typed meanwhile, since they answer the question coming, as they
+      did when the fetch blocked. A failed fetch says "cannot fetch
+      message: ..." as before. `fetch_body` set the message's %l line
+      count once the body was in; the background fetches never did,
+      so `Pending::Again` now carries the paths it fetched and
+      `count_body_lines` does it for all of them (the pager's fetch
+      included). An e2e scenario holds the fetch line, the key typed
+      ahead and Ctrl+G (on the old code the screen stopped and no
+      fetch line ever showed)
 - [ ] What reads the raw message: list-action (`ask_list_action`),
       the fronts' edit-raw and external view (`full_message_bytes`),
       `op_bytes`, and the URL list of a message not open in the pager

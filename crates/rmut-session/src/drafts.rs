@@ -12,8 +12,11 @@ use anyhow::Result;
 use rmut_core::config::Quad;
 use rmut_core::{alias, compose, message};
 
+use rmut_core::remote;
+
 use crate::{
-    Ask, Compose, ComposeBase, ComposeKind, ComposeSetup, KeyAsk, LineAsk, Request, Session, Wants,
+    Again, Ask, Compose, ComposeBase, ComposeKind, ComposeSetup, KeyAsk, LineAsk, Request, Session,
+    Wants,
 };
 
 impl Session {
@@ -139,7 +142,7 @@ impl Session {
         self.continue_setup_with(kind, base, part, None)
     }
 
-    fn continue_setup_with(
+    pub(crate) fn continue_setup_with(
         &mut self,
         kind: ComposeKind,
         base: Option<ComposeBase>,
@@ -148,11 +151,23 @@ impl Session {
     ) -> Option<Ask> {
         // The original is quoted or attached further on: a cached IMAP
         // message that holds headers only would give an empty quote,
-        // or attach as a message without its body.
-        if let Some(b) = &base
-            && let Err(err) = self.fetch_body(&b.path)
+        // or attach as a message without its body. Its body is fetched
+        // first, and the setup carried on when it lands, its first
+        // question coming as a Request::Ask.
+        if let Some(b) = base.as_ref()
+            && self.imap().is_some()
+            && remote::is_partial(&b.path)
+            && let Some(b) = base
         {
-            self.error(format!("{err:#}"));
+            let path = b.path.clone();
+            let again = Again::Compose {
+                kind,
+                base: Box::new(b),
+                part,
+            };
+            // A partial body and a connection: the fetch goes off (or
+            // waits its turn), and never answers true.
+            self.have_bodies(&[path], again);
             return None;
         }
         // mutt's $autoedit (with edit_headers): no prompts, no

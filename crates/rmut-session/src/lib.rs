@@ -399,8 +399,9 @@ enum Pending {
     /// purge, and the local half follows, for what was sent alone.
     Sync { purge: bool, sent: Sent },
     /// The bodies an operation needed are here: run it again, and
-    /// this time it finds everything it wants on disk.
-    Again(Again),
+    /// this time it finds everything it wants on disk. The paths are
+    /// the ones fetched.
+    Again(Again, Vec<PathBuf>),
     /// The unread counts of these mailboxes, in this order.
     Counts(Vec<String>),
     /// Anything else: the answer goes to `then`. With `hold` the user
@@ -410,7 +411,11 @@ enum Pending {
 
 impl Pending {
     fn holds(&self) -> bool {
-        matches!(self, Pending::Then { hold: true, .. })
+        match self {
+            Pending::Then { hold, .. } => *hold,
+            Pending::Again(again, _) => again.holds(),
+            _ => false,
+        }
     }
 }
 
@@ -437,7 +442,10 @@ enum Deferred {
 
 impl Deferred {
     fn holds(&self) -> bool {
-        matches!(self, Deferred::Job(_, pending) if pending.holds())
+        match self {
+            Deferred::Again(again) => again.holds(),
+            Deferred::Job(_, pending) => pending.holds(),
+        }
     }
 
     /// Whether a Ctrl+G leaves it be: a copy kept in the background
@@ -475,7 +483,6 @@ struct Copied {
 
 /// An operation that asked for message bodies before it could run.
 /// It carries what it was told, since the front end has moved on.
-#[derive(Clone)]
 enum Again {
     /// Open the selected message.
     View,
@@ -501,6 +508,22 @@ enum Again {
     },
     /// The visible messages, for `$triage_command`.
     Triage,
+    /// A reply or forward, whose first question comes back as
+    /// [`Request::Ask`].
+    Compose {
+        kind: ComposeKind,
+        base: Box<ComposeBase>,
+        part: Option<usize>,
+    },
+}
+
+impl Again {
+    /// Whether the user is waiting on it, so the keys typed meanwhile
+    /// wait too: a reply's first question is coming, and what is
+    /// typed ahead is its answer, as when mutt fetched in place.
+    fn holds(&self) -> bool {
+        matches!(self, Again::Compose { .. })
+    }
 }
 
 /// One open mailbox and everything rmut knows about it.
