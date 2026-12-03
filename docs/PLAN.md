@@ -3156,8 +3156,15 @@ obvious waste goes.
 - [ ] The window: `terminal_program` probes once and caches; the
       portal chooser gets a deadline, or a second request replaces a
       stuck one
-- [ ] TLS: the root store loaded once (`OnceLock<Arc<ClientConfig>>`,
-      cleared by `set_trust`) instead of on every connection
+- [x] TLS: the root store loaded once (`OnceLock<Arc<ClientConfig>>`,
+      cleared by `set_trust`) instead of on every connection. Done as an
+      `Option<Arc<ClientConfig>>` beside the trust settings under their
+      one mutex (a `OnceLock` cannot be cleared): built on the first
+      connection, cleared only when `set_trust` is handed settings that
+      differ (the session hands them over after every `:set`), and a
+      failure is not kept. The trust test now also holds the sharing,
+      the rebuild and the retry. Found on the way: `MAX_LINE`, added
+      in this round, had taken `Conn`'s doc comment; it is back
 - [ ] net.rs's timeout and trust statics, whose defaults
       `Net::default()` repeats, become one `const` source of truth,
       or an `Arc<NetSettings>` handed to each connection

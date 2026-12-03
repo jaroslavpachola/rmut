@@ -199,11 +199,16 @@ fn connect_tcp(host: &str, port: u16) -> Result<TcpStream> {
 static TRUST: Mutex<Trust> = Mutex::new(Trust {
     system: true,
     extra_pem: None,
+    config: None,
 });
 
 struct Trust {
     system: bool,
     extra_pem: Option<PathBuf>,
+    /// The TLS client config built from the two above, made on the
+    /// first connection and shared by every one after it, until
+    /// [`set_trust`] changes what it was built from.
+    config: Option<Arc<rustls::ClientConfig>>,
 }
 
 /// Install the trust settings from the config, once, before any
@@ -211,18 +216,40 @@ struct Trust {
 /// cannot take the default roots away.
 pub fn set_trust(system: bool, certificate_file: Option<PathBuf>) {
     let mut trust = TRUST.lock().unwrap();
-    trust.system = system;
-    trust.extra_pem = certificate_file;
+    // The session hands these over again after every `:set`; the
+    // config built from them stands unless they moved.
+    if trust.system != system || trust.extra_pem != certificate_file {
+        trust.system = system;
+        trust.extra_pem = certificate_file;
+        trust.config = None;
+    }
+}
+
+/// The shared TLS client config, built once (the OS store and the
+/// certificate file read then) rather than on every connection. A
+/// failure is not kept: the next connection tries again.
+fn tls_config() -> Result<Arc<rustls::ClientConfig>> {
+    let mut trust = TRUST.lock().unwrap();
+    if let Some(config) = &trust.config {
+        return Ok(Arc::clone(config));
+    }
+    let roots = root_store(&trust)?;
+    let config = Arc::new(
+        rustls::ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    );
+    trust.config = Some(Arc::clone(&config));
+    Ok(config)
 }
 
 /// The root store: the Mozilla roots always, then (opt-in) the OS
 /// trust store and a PEM file of extra roots. A cert that will not
 /// parse is skipped, not fatal: one bad line in a bundle should not
 /// drop every good root with it.
-fn root_store() -> Result<rustls::RootCertStore> {
+fn root_store(trust: &Trust) -> Result<rustls::RootCertStore> {
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let trust = TRUST.lock().unwrap();
     if trust.system {
         // native-certs reads the OS store; per-cert parse errors are
         // returned in `errors`, which we ignore, keeping the rest.
@@ -251,22 +278,19 @@ fn parse_pem_certs(pem: &[u8]) -> Result<Vec<rustls::pki_types::CertificateDer<'
 }
 
 pub(crate) fn wrap_tls(tcp: TcpStream, host: &str) -> Result<Stream> {
-    let roots = root_store()?;
-    let config = rustls::ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let config = tls_config()?;
     let name = rustls::pki_types::ServerName::try_from(host.to_string())
         .with_context(|| format!("invalid server name {host}"))?;
-    let conn = rustls::ClientConnection::new(Arc::new(config), name)
+    let conn = rustls::ClientConnection::new(config, name)
         .with_context(|| format!("setting up TLS to {host}"))?;
     Ok(Stream::Tls(Box::new(rustls::StreamOwned::new(conn, tcp))))
 }
 
-/// Buffered reader over a `Stream`; writes bypass the read buffer.
 /// The longest line a server may send (IMAP, SMTP), so a hostile one
 /// cannot grow a line without bound.
 pub(crate) const MAX_LINE: usize = 1 << 20;
 
+/// Buffered reader over a `Stream`; writes bypass the read buffer.
 pub(crate) struct Conn {
     stream: Stream,
     /// Who is on the other end, for anything that goes wrong.
@@ -437,8 +461,18 @@ mod tests {
         // Even with the OS store off and no extra file, the Mozilla
         // roots make a non-empty store; the settings only add.
         set_trust(false, None);
-        let store = root_store().unwrap();
+        let store = root_store(&TRUST.lock().unwrap()).unwrap();
         assert!(store.len() > 50, "webpki roots present: {}", store.len());
+
+        // The client config is built once and shared; handing over
+        // the same settings again keeps it, new ones rebuild it.
+        let first = tls_config().unwrap();
+        assert!(Arc::ptr_eq(&first, &tls_config().unwrap()));
+        set_trust(false, None);
+        assert!(Arc::ptr_eq(&first, &tls_config().unwrap()));
+        set_trust(true, None);
+        assert!(!Arc::ptr_eq(&first, &tls_config().unwrap()));
+        set_trust(false, None);
 
         // A certificate_file that holds no PEM is an error, not a
         // silent empty store.
@@ -447,8 +481,13 @@ mod tests {
         let path = dir.join("garbage.pem");
         std::fs::write(&path, b"not a certificate\n").unwrap();
         set_trust(false, Some(path.clone()));
-        let err = root_store().unwrap_err().to_string();
+        let err = tls_config().unwrap_err().to_string();
         assert!(err.contains("no certificates"), "{err}");
+        // A failure is not kept: each try reads the file again, and
+        // settings that work build a config at once.
+        assert!(tls_config().is_err());
+        set_trust(false, None);
+        assert!(tls_config().is_ok());
 
         // Put the trust back so nothing else in the process trips.
         set_trust(true, None);
