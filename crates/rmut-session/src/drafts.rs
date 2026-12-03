@@ -646,7 +646,7 @@ impl Session {
                             },
                         });
                     }
-                    Quad::Yes => self.requests.push(Request::Editor(draft)),
+                    Quad::Yes => self.requests.push_back(Request::Editor(draft)),
                 }
             }
             Err(err) => self.error(format!("cannot write draft: {err:#}")),
@@ -660,7 +660,7 @@ impl Session {
         // Nobody edited it, and that is not $abort_unmodified's case.
         self.staged = None;
         self.set_draft(draft);
-        self.requests.push(Request::ShowDraft);
+        self.requests.push_back(Request::ShowDraft);
     }
 
     /// $forward_edit asked: the parked forward goes to the editor or
@@ -669,7 +669,7 @@ impl Session {
     pub(crate) fn answer_forward_edit(&mut self, edit: Option<bool>) -> Option<Ask> {
         let draft = self.parked_forward.take()?;
         match edit {
-            Some(true) => self.requests.push(Request::Editor(draft)),
+            Some(true) => self.requests.push_back(Request::Editor(draft)),
             Some(false) => self.skip_editor(draft),
             None => {
                 let _ = std::fs::remove_file(&draft.path);

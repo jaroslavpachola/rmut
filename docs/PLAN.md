@@ -3161,10 +3161,17 @@ obvious waste goes.
 - [ ] net.rs's timeout and trust statics, whose defaults
       `Net::default()` repeats, become one `const` source of truth,
       or an `Arc<NetSettings>` handed to each connection
-- [ ] `apply_sort` uses `sort_by_cached_key` for the lowercased keys
+- [x] `apply_sort` uses `sort_by_cached_key` for the lowercased keys
       (it allocates two strings per comparison now); `Vec::remove(0)`
       queues (requests, undo, outbox) become `VecDeque`; the undo
-      total kept running instead of re-summed
+      total kept running instead of re-summed. Done: From, Subject,
+      Label and To sort on a key worked out once per message
+      (`sort_cached`, stable both ways, `Reverse` for a reversed
+      sort); Date, Size and Unsorted still compare in place. The
+      requests, the undo stack and the outbox are `VecDeque`s, and the
+      stack keeps `undo_marks` as it changes. Tests for what had none:
+      a reversed sort keeps ties in place (it passes on the old code
+      too), and the undo stack's two bounds and its running count
 - [ ] Clones only there to satisfy the borrow checker:
       `imap.facts.cache.clone()` passed by reference, config lists
       cloned to loop over them, muttrc's `aliases` moved, not cloned

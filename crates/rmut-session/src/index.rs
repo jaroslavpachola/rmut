@@ -3,6 +3,15 @@
 
 use super::*;
 
+/// A stable sort on a key worked out once per message; reversed, the
+/// order of equal keys is kept, as a reversed comparison keeps it.
+fn sort_cached<K: Ord>(msgs: &mut [Msg], rev: bool, key: impl Fn(&Msg) -> K) {
+    match rev {
+        true => msgs.sort_by_cached_key(|m| std::cmp::Reverse(key(m))),
+        false => msgs.sort_by_cached_key(key),
+    }
+}
+
 impl Session {
     /// Rebuild `visible` from the limit and collapsed threads, keeping
     /// the selection on the message at `keep` when still visible.
@@ -91,37 +100,41 @@ impl Session {
             self.index_threads();
         } else {
             let (sort, rev) = (self.sort, self.sort_rev);
-            self.msgs.sort_by(|a, b| {
-                let ord = match sort {
-                    SortKey::Date => a.env.date.cmp(&b.env.date),
-                    SortKey::From => a.env.from.to_lowercase().cmp(&b.env.from.to_lowercase()),
-                    SortKey::Subject => {
-                        subject_key(&a.env.subject).cmp(&subject_key(&b.env.subject))
-                    }
-                    SortKey::Size => a.env.file.size.cmp(&b.env.file.size),
-                    SortKey::Label => {
-                        // Unlabelled sorts last, as mutt has it.
-                        let key = |e: &Envelope| {
-                            let l = e.label.clone().unwrap_or_default().to_lowercase();
-                            (l.is_empty(), l)
-                        };
-                        key(&a.env).cmp(&key(&b.env))
-                    }
-                    SortKey::To => {
-                        let first_to =
-                            |e: &Envelope| e.to.first().cloned().unwrap_or_default().to_lowercase();
-                        first_to(&a.env).cmp(&first_to(&b.env))
-                    }
-                    SortKey::Unsorted => a
+            let dir = |ord: std::cmp::Ordering| if rev { ord.reverse() } else { ord };
+            // The keys that cost an allocation (lowercased, stripped)
+            // are worked out once per message, not twice per
+            // comparison; the cheap ones compare in place.
+            match sort {
+                SortKey::Date => self.msgs.sort_by(|a, b| dir(a.env.date.cmp(&b.env.date))),
+                SortKey::From => sort_cached(&mut self.msgs, rev, |m| m.env.from.to_lowercase()),
+                SortKey::Subject => {
+                    sort_cached(&mut self.msgs, rev, |m| subject_key(&m.env.subject))
+                }
+                SortKey::Size => self
+                    .msgs
+                    .sort_by(|a, b| dir(a.env.file.size.cmp(&b.env.file.size))),
+                // Unlabelled sorts last, as mutt has it.
+                SortKey::Label => sort_cached(&mut self.msgs, rev, |m| {
+                    let l = m.env.label.as_deref().unwrap_or_default().to_lowercase();
+                    (l.is_empty(), l)
+                }),
+                SortKey::To => sort_cached(&mut self.msgs, rev, |m| {
+                    m.env
+                        .to
+                        .first()
+                        .map(|to| to.to_lowercase())
+                        .unwrap_or_default()
+                }),
+                SortKey::Unsorted => self.msgs.sort_by(|a, b| {
+                    dir(a
                         .env
                         .file
                         .path
                         .file_name()
-                        .cmp(&b.env.file.path.file_name()),
-                    SortKey::Threads => unreachable!(),
-                };
-                if rev { ord.reverse() } else { ord }
-            });
+                        .cmp(&b.env.file.path.file_name()))
+                }),
+                SortKey::Threads => unreachable!(),
+            }
             self.thread = (0..self.msgs.len()).map(ThreadInfo::alone).collect();
             self.index_threads();
         }

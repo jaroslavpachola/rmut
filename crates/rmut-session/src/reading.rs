@@ -74,7 +74,8 @@ impl Session {
         match self.load_view(&path) {
             Ok(view) => {
                 let view = self.display_filtered(view);
-                self.requests.push(Request::ShowMessage(Box::new(view)))
+                self.requests
+                    .push_back(Request::ShowMessage(Box::new(view)))
             }
             Err(err) => self.error(format!("cannot open message: {err:#}")),
         }

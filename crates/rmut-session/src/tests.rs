@@ -2076,6 +2076,86 @@ fn sort_by_to_and_unsorted() {
     assert_eq!(f.session.sort, SortKey::Unsorted);
 }
 
+/// The undo stack drops its oldest steps past 32 steps or past
+/// 100,000 marks in all, and the running count of marks follows every
+/// push, undo and drop.
+#[test]
+fn the_undo_stack_keeps_its_bounds() {
+    let mut f = Fixture::new(&["one"]);
+    let step = |what: &str, n: usize| crate::UndoStep {
+        what: what.to_string(),
+        marks: (0..n)
+            .map(|i| crate::MsgMark {
+                path: PathBuf::from(format!("/nowhere/{i}")),
+                flags: Default::default(),
+                is_new: false,
+                tagged: false,
+                dirty: false,
+            })
+            .collect(),
+        sel: None,
+        created: Vec::new(),
+        note: None,
+        rewritten: Vec::new(),
+    };
+    for i in 0..40 {
+        f.session.push_undo_step(step(&format!("step {i}"), 1));
+    }
+    assert_eq!(f.session.undo.len(), 32);
+    assert_eq!(f.session.undo_marks, 32);
+    assert_eq!(f.session.undo.front().unwrap().what, "step 8");
+
+    for n in [40_000, 40_000, 40_000] {
+        f.session.push_undo_step(step("big", n));
+    }
+    // The 32 small steps and the first big one went to make room.
+    assert_eq!(f.session.undo.len(), 2);
+    assert_eq!(f.session.undo_marks, 80_000);
+    f.session.undo_last();
+    assert_eq!(f.session.undo_marks, 40_000);
+    // One step alone is kept, however big.
+    f.session.push_undo_step(step("huge", 200_000));
+    assert_eq!(f.session.undo.len(), 1);
+    assert_eq!(f.session.undo_marks, 200_000);
+    f.session.undo_last();
+    assert_eq!(f.session.undo_marks, 0);
+}
+
+/// A reversed sort on a computed key (lowercased, prefixes stripped)
+/// keeps messages with equal keys in the order they were in, as the
+/// reversed comparison it replaced did.
+#[test]
+fn a_reversed_sort_keeps_ties_in_place() {
+    let mut f = Fixture::new(&[]);
+    let d = f._dir.path().to_path_buf();
+    let write = |name: &str, to: &str, subj: &str| {
+        fs::write(
+            d.join("cur").join(format!("{name}:2,S")),
+            format!("From: s@x\nTo: {to}\nSubject: {subj}\nDate: Mon, 10 Mar 2024 10:00:00 +0000\nMessage-ID: <{name}@x>\n\nbody\n"),
+        )
+        .unwrap();
+    };
+    write("0001", "Zoe@example.com", "Re: lunch");
+    write("0002", "amy@example.com", "dinner");
+    write("0003", "zoe@example.com", "lunch");
+    touch_dirs(&d);
+    f.session.check_new_mail();
+    f.session.sort = SortKey::Unsorted;
+    f.session.apply_sort();
+
+    f.session.sort = SortKey::To;
+    f.session.sort_rev = true;
+    f.session.apply_sort();
+    assert_eq!(f.subjects(), ["Re: lunch", "lunch", "dinner"]);
+
+    f.session.sort = SortKey::Subject;
+    f.session.apply_sort();
+    assert_eq!(f.subjects(), ["Re: lunch", "lunch", "dinner"]);
+    f.session.sort_rev = false;
+    f.session.apply_sort();
+    assert_eq!(f.subjects(), ["dinner", "Re: lunch", "lunch"]);
+}
+
 #[test]
 fn postpone_quadoption_decides_without_asking() {
     // Stage a draft the way the compose flow does, then leave it.

@@ -639,7 +639,7 @@ impl Session {
         if self.pending_count() > 0 {
             self.sync(true);
         }
-        self.requests.push(Request::Quit);
+        self.requests.push_back(Request::Quit);
         None
     }
 
@@ -653,7 +653,7 @@ impl Session {
             Some(decided @ (Quad::Yes | Quad::No)) => {
                 self.sync(decided == Quad::Yes);
                 if quit {
-                    self.requests.push(Request::Quit);
+                    self.requests.push_back(Request::Quit);
                 }
                 None
             }
@@ -823,7 +823,7 @@ impl Session {
     /// Ctrl+Z: ask to be put in the background. A front end that
     /// cannot be suspended simply does not honour it.
     pub fn request_suspend(&mut self) {
-        self.requests.push(Request::Suspend);
+        self.requests.push_back(Request::Suspend);
     }
 
     /// Hand back an answer. The next question, when there is one.
@@ -913,7 +913,7 @@ impl Session {
             LineAsk::Shell => {
                 // Empty is mutt's bare `!`: an interactive $shell.
                 {
-                    self.requests.push(Request::Shell(input.to_string()));
+                    self.requests.push_back(Request::Shell(input.to_string()));
                 }
                 None
             }
@@ -938,13 +938,13 @@ impl Session {
                     let own = a.path.file_name().and_then(|n| n.to_str()).unwrap_or("");
                     a.name = (!name.is_empty() && name != own).then(|| name.clone());
                 });
-                self.requests.push(Request::ShowDraft);
+                self.requests.push_back(Request::ShowDraft);
                 None
             }
             LineAsk::NewMimeFile => {
                 let path = input.trim().to_string();
                 if path.is_empty() {
-                    self.requests.push(Request::ShowDraft);
+                    self.requests.push_back(Request::ShowDraft);
                     return None;
                 }
                 Some(Ask::Line {
@@ -963,7 +963,7 @@ impl Session {
                 if !mailbox.is_empty() {
                     self.write_draft_to(&mailbox);
                 }
-                self.requests.push(Request::ShowDraft);
+                self.requests.push_back(Request::ShowDraft);
                 None
             }
             LineAsk::ComposeTo => self.answer_to(input),
@@ -1006,7 +1006,7 @@ impl Session {
                     })
                     .collect();
                 self.requests
-                    .push(Request::Command(rmut_core::command::Command::Macro {
+                    .push_back(Request::Command(rmut_core::command::Command::Macro {
                         menu: rmut_core::command::Menu::Index,
                         key: stroke.to_string(),
                         seq: format!("/~i {id}<enter>"),
@@ -1096,7 +1096,7 @@ impl Session {
                     Key::Enter => default_yes,
                     Key::Char(_) => return Some(postpone_question(default_yes)),
                     Key::Other => {
-                        self.requests.push(Request::ShowDraft);
+                        self.requests.push_back(Request::ShowDraft);
                         return None;
                     }
                 };
@@ -1117,7 +1117,7 @@ impl Session {
                     Key::Enter => default_yes,
                     _ => {
                         self.note("not sent");
-                        self.requests.push(Request::ShowDraft);
+                        self.requests.push_back(Request::ShowDraft);
                         return None;
                     }
                 };
@@ -1133,7 +1133,7 @@ impl Session {
                 }
                 _ => {
                     self.note("not sent; a attaches a file");
-                    self.requests.push(Request::ShowDraft);
+                    self.requests.push_back(Request::ShowDraft);
                     None
                 }
             },
@@ -1144,7 +1144,7 @@ impl Session {
                 }
                 _ => {
                     self.note("not sent; p changes the encryption");
-                    self.requests.push(Request::ShowDraft);
+                    self.requests.push_back(Request::ShowDraft);
                     None
                 }
             },
@@ -1218,7 +1218,7 @@ impl Session {
                 if matches!(key, Key::Char('y') | Key::Char('n') | Key::Enter) {
                     self.sync(key != Key::Char('n'));
                     if quit {
-                        self.requests.push(Request::Quit);
+                        self.requests.push_back(Request::Quit);
                     }
                 }
                 None
@@ -1236,7 +1236,7 @@ impl Session {
                         self.error("List actions only support mailto: URIs. (Try a browser?)");
                     }
                     Some(url) => match rmut_core::mailto::parse(url) {
-                        Some(mailto) => self.requests.push(Request::Mailto(mailto)),
+                        Some(mailto) => self.requests.push_back(Request::Mailto(mailto)),
                         None => self.error("Could not parse mailto: URI."),
                     },
                 }
@@ -1276,10 +1276,7 @@ impl Session {
 
     /// Anything the session wants the front end to do, oldest first.
     pub fn take_request(&mut self) -> Option<Request> {
-        match self.requests.is_empty() {
-            true => None,
-            false => Some(self.requests.remove(0)),
-        }
+        self.requests.pop_front()
     }
 
     /// mutt's `+x` / `=x`: a mailbox under $folder.

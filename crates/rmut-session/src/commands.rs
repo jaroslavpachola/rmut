@@ -57,7 +57,7 @@ impl Session {
                 | command::Command::Push(_)
                 | command::Command::Exec(_) => {
                     // The front end's: it has the key tables.
-                    self.requests.push(Request::Command(cmd));
+                    self.requests.push_back(Request::Command(cmd));
                     continue;
                 }
                 command::Command::Alias { nick, expansion } => self.alias_command(nick, expansion),
@@ -65,7 +65,7 @@ impl Session {
                 command::Command::Unmailboxes(_) => {
                     let outcome = command::apply(&mut self.config, &cmd);
                     // Whatever shows the watched mailboxes redraws.
-                    self.requests.push(Request::MailboxesChanged);
+                    self.requests.push_back(Request::MailboxesChanged);
                     outcome
                 }
                 config_command => command::apply(&mut self.config, config_command),
@@ -100,7 +100,7 @@ impl Session {
             }
             self.apply_sort();
         }
-        self.requests.push(Request::ConfigChanged);
+        self.requests.push_back(Request::ConfigChanged);
         run
     }
 
@@ -199,7 +199,7 @@ impl Session {
         if !warnings.is_empty() {
             self.error(warnings.join("; "));
         }
-        self.requests.push(Request::ConfigChanged);
+        self.requests.push_back(Request::ConfigChanged);
     }
 
     /// mutt's reply-hook: the lines matching the message being replied
@@ -238,6 +238,6 @@ impl Session {
         if !warnings.is_empty() {
             self.error(warnings.join("; "));
         }
-        self.requests.push(Request::ConfigChanged);
+        self.requests.push_back(Request::ConfigChanged);
     }
 }

@@ -122,7 +122,7 @@ impl Session {
         }
         self.check_other_mailboxes();
         // The counts moved: whatever shows them wants redrawing.
-        self.requests.push(Request::MailboxesChanged);
+        self.requests.push_back(Request::MailboxesChanged);
         // mutt's $check_new: off, a local maildir is not rescanned
         // while open; what the server says still lands (IMAP is
         // unaffected, as in mutt).
@@ -344,7 +344,7 @@ impl Session {
                     for (spec, count) in specs.into_iter().zip(counts) {
                         self.unseen.insert(spec, count);
                     }
-                    self.requests.push(Request::MailboxesChanged);
+                    self.requests.push_back(Request::MailboxesChanged);
                 }
             }
             Pending::Again(again) => match done {

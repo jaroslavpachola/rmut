@@ -240,7 +240,7 @@ impl Session {
                         session.server_folders = Some(folders);
                         session.server_subscribed =
                             subscribed.map(|names| names.into_iter().collect());
-                        session.requests.push(Request::FoldersChanged);
+                        session.requests.push_back(Request::FoldersChanged);
                     }
                     Ok(_) => {}
                     Err(err) => session.error(format!("imap: {err:#}")),

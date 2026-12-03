@@ -397,7 +397,7 @@ impl Session {
                     return;
                 }
                 self.clear_notice();
-                self.requests.push(Request::Triage(Box::new(triage)));
+                self.requests.push_back(Request::Triage(Box::new(triage)));
             }
         }
     }

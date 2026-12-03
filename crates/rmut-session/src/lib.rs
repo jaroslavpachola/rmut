@@ -6,7 +6,7 @@
 //! did. Outcomes leave as [`Notice`]s through the sink the front end
 //! installs, so an operation never has to know how it will be shown.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Write as _;
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -518,7 +518,10 @@ pub struct Session {
     pub collapsed: HashSet<PathBuf>,
     /// Undo stack, oldest first: delete/flag/tag/read marks and the
     /// copies a save made, back to the state before each step.
-    undo: Vec<UndoStep>,
+    undo: VecDeque<UndoStep>,
+    /// The marks the undo stack holds, all steps together, kept as
+    /// the stack changes rather than summed on every push.
+    undo_marks: usize,
     pub config: Config,
     /// My own addresses (identity, accounts, $EMAIL), lowercase; the
     /// exact half of `me()`, which adds `alternates` on top.
@@ -595,7 +598,7 @@ pub struct Session {
     decrypted: HashMap<String, String>,
     /// Messages sent but still inside their $undo_send window, oldest
     /// first. They go out when the timer runs out or rmut leaves.
-    outbox: Vec<Held>,
+    outbox: VecDeque<Held>,
     /// Compiled $quote_regexp classifying quoted body lines: a pager
     /// colours by it, and the attachment reminder skips them.
     pub quote_re: regex_lite::Regex,
@@ -657,7 +660,7 @@ pub struct Session {
     /// here is what triggers restore-and-reapply.
     active_message_hooks: Vec<usize>,
     /// What the session wants the front end to do, oldest first.
-    requests: Vec<Request>,
+    requests: VecDeque<Request>,
     /// Where outcomes go. Nothing is kept until a front end installs
     /// a sink, so a session used as a library is silent by default.
     notices: Box<dyn NoticeSink>,
@@ -834,7 +837,8 @@ impl Session {
             search_rev: false,
             thread: (0..count).map(ThreadInfo::alone).collect(),
             collapsed: HashSet::new(),
-            undo: Vec::new(),
+            undo: VecDeque::new(),
+            undo_marks: 0,
             lists: config.list_matchers(),
             subscribed: config.subscribed_matchers(),
             alternates: config.alternate_matchers(),
@@ -861,7 +865,7 @@ impl Session {
             decrypted: HashMap::new(),
             key_known: HashMap::new(),
             part_marks: None,
-            outbox: Vec::new(),
+            outbox: VecDeque::new(),
             quote_re: default_quote_re(),
             reply_re: compose::default_reply_regexp(),
             attach_re: default_attach_re(),
@@ -883,7 +887,7 @@ impl Session {
             unreadable_confirmed: false,
             hook_base: None,
             active_message_hooks: Vec::new(),
-            requests: Vec::new(),
+            requests: VecDeque::new(),
             notices: Box::new(Silence),
         };
         session.apply_timeouts();
@@ -1198,7 +1202,7 @@ impl Session {
         *self = next;
         // A huge IMAP folder mirrors its tail in the background.
         self.maybe_backfill();
-        self.requests.push(Request::Opened(warnings));
+        self.requests.push_back(Request::Opened(warnings));
     }
 
     /// Hand the session the front end's notice sink. Until this is

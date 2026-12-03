@@ -212,6 +212,7 @@ impl Session {
         // The marks are on disk now, and the paths the stack keyed on
         // have been renamed away: there is nothing left to walk back.
         self.undo.clear();
+        self.undo_marks = 0;
         // A folded thread is keyed on its root's path too.
         for (was, now) in &renamed {
             if self.collapsed.remove(was) {

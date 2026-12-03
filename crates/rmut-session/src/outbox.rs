@@ -15,11 +15,13 @@ impl Session {
         if self.holding() {
             return;
         }
-        while self.outbox.first().is_some_and(|h| h.due <= Instant::now()) {
-            let held = self.outbox.remove(0);
+        while self.outbox.front().is_some_and(|h| h.due <= Instant::now()) {
+            let Some(held) = self.outbox.pop_front() else {
+                break;
+            };
             self.deliver(held);
         }
-        if let Some(next) = self.outbox.first()
+        if let Some(next) = self.outbox.front()
             && !self.notice().is_some_and(|n| n.is_error())
         {
             let left = next.due.saturating_duration_since(Instant::now()).as_secs() + 1;
@@ -35,8 +37,7 @@ impl Session {
     /// nobody would see a message line by then.
     pub fn flush_on_exit(&mut self) -> Vec<String> {
         let mut trouble = Vec::new();
-        while !self.outbox.is_empty() {
-            let held = self.outbox.remove(0);
+        while let Some(held) = self.outbox.pop_front() {
             let label = held.label.clone();
             self.deliver(held);
             if let Some(err) = self.take_error() {
@@ -86,13 +87,13 @@ impl Session {
     /// the next tick after it falls due, or when the session is
     /// flushed on the way out.
     pub fn hold_send(&mut self, held: Held) {
-        self.outbox.push(held);
+        self.outbox.push_back(held);
     }
 
     /// Take the newest held message back, draft and all. False when
     /// nothing was waiting.
     pub fn cancel_send(&mut self) -> bool {
-        let Some(held) = self.outbox.pop() else {
+        let Some(held) = self.outbox.pop_back() else {
             return false;
         };
         self.note(format!("send cancelled: {}", held.label));

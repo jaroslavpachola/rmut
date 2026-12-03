@@ -60,13 +60,15 @@ impl Session {
     }
 
     pub fn push_undo_step(&mut self, step: UndoStep) {
-        self.undo.push(step);
+        self.undo_marks += step.marks.len();
+        self.undo.push_back(step);
         // Oldest first out, on either bound.
         while self.undo.len() > UNDO_MAX_STEPS
-            || (self.undo.len() > 1
-                && self.undo.iter().map(|s| s.marks.len()).sum::<usize>() > UNDO_MAX_MARKS)
+            || (self.undo.len() > 1 && self.undo_marks > UNDO_MAX_MARKS)
         {
-            self.undo.remove(0);
+            if let Some(old) = self.undo.pop_front() {
+                self.undo_marks -= old.marks.len();
+            }
         }
     }
 
@@ -87,10 +89,11 @@ impl Session {
     /// is always one that has not reached disk.
     /// Walk back the last step on the stack.
     pub fn undo_last(&mut self) {
-        let Some(step) = self.undo.pop() else {
+        let Some(step) = self.undo.pop_back() else {
             self.note("nothing to undo");
             return;
         };
+        self.undo_marks -= step.marks.len();
         let mut restored = 0usize;
         let mut rewrite_failed = Vec::new();
         let mut resort = false;

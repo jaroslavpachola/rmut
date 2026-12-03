@@ -46,7 +46,7 @@ impl Session {
                 // or take the word out of the body.
                 Some(Quad::Yes) => {
                     self.error("no attachment: not sent (abort_noattach); a attaches one");
-                    self.requests.push(Request::ShowDraft);
+                    self.requests.push_back(Request::ShowDraft);
                     return None;
                 }
                 _ => {
@@ -269,7 +269,7 @@ impl Session {
     /// A draft that could not go: back in hand, and back on screen.
     pub(crate) fn hand_back(&mut self, draft: Compose) {
         self.draft = Some(draft);
-        self.requests.push(Request::ShowDraft);
+        self.requests.push_back(Request::ShowDraft);
     }
 
     /// The draft in hand, for a front end showing it.
@@ -503,7 +503,7 @@ impl Session {
         if attached > 0 {
             self.note(format!("attached {attached} message(s)"));
         }
-        self.requests.push(Request::ShowDraft);
+        self.requests.push_back(Request::ShowDraft);
     }
 
     /// mutt's new-mime, both halves answered: the file exists (made
@@ -511,12 +511,12 @@ impl Session {
     /// goes to the editor.
     pub fn new_mime(&mut self, path: &str, mime: &str) {
         if mime.is_empty() {
-            self.requests.push(Request::ShowDraft);
+            self.requests.push_back(Request::ShowDraft);
             return;
         }
         if !mime.contains('/') || mime.starts_with('/') || mime.ends_with('/') {
             self.error("Content-Type is of the form base/sub");
-            self.requests.push(Request::ShowDraft);
+            self.requests.push_back(Request::ShowDraft);
             return;
         }
         let file = expand_tilde(path);
@@ -524,7 +524,7 @@ impl Session {
             && let Err(err) = std::fs::write(&file, b"")
         {
             self.error(format!("cannot create {}: {err}", file.display()));
-            self.requests.push(Request::ShowDraft);
+            self.requests.push_back(Request::ShowDraft);
             return;
         }
         let mut a = compose::Attachment::of(file.clone());
@@ -533,9 +533,9 @@ impl Session {
         if let Err(err) = self.push_attach_line(&line) {
             self.error(format!("cannot attach: {err}"));
         } else {
-            self.requests.push(Request::EditFile(file));
+            self.requests.push_back(Request::EditFile(file));
         }
-        self.requests.push(Request::ShowDraft);
+        self.requests.push_back(Request::ShowDraft);
     }
 
     /// mutt's ispell (i): the command that spell-checks the draft on
@@ -690,6 +690,6 @@ impl Session {
                 }
             }
         }
-        self.requests.push(Request::ShowDraft);
+        self.requests.push_back(Request::ShowDraft);
     }
 }
