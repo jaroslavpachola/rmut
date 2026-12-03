@@ -3019,7 +3019,7 @@ tested there; each front end keeps drawing and I/O. The pattern is
       editor lookup order is not tested: it would mean setting
       $VISUAL under the other tests, the race R108 took out
 
-## R112: types that say what they mean (done, unreleased)
+## R112: types that say what they mean (done, 2.24.1)
 
 Goal: states the code forbids become states the compiler forbids.
 
@@ -3595,6 +3595,17 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.24.1 (released 2026-12-03)
+
+R112 finished; nothing changes in what rmut does. For crates that
+drive rmut-session: a question's token is a `LineAsk` or a `KeyAsk`
+now, and `Session::answer` takes an `Answer` that carries it
+(`Answer::Line(LineAsk, &str)`, `Answer::Key(KeyAsk, Key)`), so a key
+can no longer be handed to a line question; `AskKind` is gone. Save
+versus copy is `CopyOp`, a thread operation's reach is `ThreadScope`,
+and `step_message` takes a `Direction` and a `Landing` instead of two
+bools.
 
 ## 2.24.0 (released 2026-12-01)
 
