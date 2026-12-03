@@ -391,6 +391,11 @@ impl Session {
             Again::Bounce { to, tagged } => self.bounce_current(&to, tagged),
             Again::ExtractKeys { tagged } => self.extract_keys(tagged),
             Again::Triage => self.triage(),
+            Again::Function(function) => match self.run_function(function, false, 0) {
+                Outcome::Done => {}
+                Outcome::Ask(ask) => self.requests.push_back(Request::Ask(ask)),
+                Outcome::Front(op) => self.requests.push_back(Request::Front(op)),
+            },
             Again::Compose { kind, base, part } => {
                 if let Some(ask) = self.continue_setup_with(kind, Some(*base), part, None) {
                     self.requests.push_back(Request::Ask(ask));
@@ -428,6 +433,16 @@ impl Session {
             Job::FetchBodies(missing.clone()),
             Pending::Again(again, missing),
         )
+    }
+
+    /// The selected message's body, here before `function` reads it.
+    /// False when the fetch went off, and `function` runs again when
+    /// it lands.
+    pub(crate) fn selected_body_here(&mut self, function: Function) -> bool {
+        match self.selected_path() {
+            Some(path) => self.have_bodies(&[path], Again::Function(function)),
+            None => true,
+        }
     }
 
     /// The paths an operation is about, for the fetch that comes

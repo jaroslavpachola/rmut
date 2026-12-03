@@ -631,6 +631,7 @@ impl Gui {
                 Request::ShowDraft => self.open_compose_menu(),
                 Request::Mailto(mailto) => self.start_mailto(&mailto),
                 Request::Ask(ask) => self.open_ask(Some(ask)),
+                Request::Front(op) => self.run_front_op(op),
                 Request::EditFile(path) => self.start_file_edit(&path),
                 Request::Shell(command) => self.start_shell(&command),
                 Request::Suspend => self.not_yet("suspend (minimize the window)"),
@@ -913,7 +914,7 @@ impl Gui {
         self.run_index_action(action, tagged);
     }
 
-    fn run_index_action(&mut self, action: Function, tagged: bool) {
+    pub(crate) fn run_index_action(&mut self, action: Function, tagged: bool) {
         if tagged && !action.takes_tagged() {
             self.error(format!("{} does not take the tagged set", action.name()));
             return;

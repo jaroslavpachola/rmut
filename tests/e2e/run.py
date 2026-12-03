@@ -5223,6 +5223,50 @@ imap_tls = false
     r.keys(b"qy")
     r.close()
 
+def scenario_index_functions_wait_for_the_body(tmp):
+    """R116: urls (:exec urls) from the index on a message whose body is
+    not cached fetches it without stopping the screen, and the list
+    comes up when it lands, a key typed meanwhile kept for it."""
+    imap = FakeImap()
+    imap.add(1, {"\\Seen"}, IMAP_MSG.format(
+        sender="sam@remote.example", subject="slow links",
+        date="Mon, 6 Jul 2026 10:00:00 +0200", mid="u1",
+        body="the docs: https://example.com/docs"))
+    imap.start()
+    cfg = os.path.join(tmp, "urls-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f"""
+[identity]
+email = "alex@example.com"
+[mail]
+poll_seconds = 600
+[[accounts]]
+name = "slow"
+user = "jane"
+password = "x"
+imap_host = "127.0.0.1"
+imap_port = {imap.port}
+imap_tls = false
+""")
+    env = base_env(tmp, {
+        "RMUT_CONFIG": cfg,
+        "XDG_CACHE_HOME": os.path.join(tmp, "cache"),
+    })
+    imap.body_delay = 3
+    r = Rmut("imap:slow", env)
+    r.expect("imap:slow/INBOX", "Msgs:1", "slow links")
+    r.keys(b":exec urls\r")
+    r.expect("fetching", "Ctrl+G aborts")
+    # y, typed while the body is on its way, copies the link once the
+    # list is up.
+    r.keys(b"y")
+    r.expect("links [URLs:1]", timeout=8)
+    r.expect("copied https://example.com/docs")
+    imap.body_delay = 0
+    r.keys(b"q")
+    r.keys(b"qy")
+    r.close()
+
 def scenario_imap_utf7_folders(tmp):
     """2.16.8: IMAP folder names in modified UTF-7 show as text in the
     browser, and a name typed with accents goes to the server encoded."""
@@ -6378,6 +6422,7 @@ SCENARIOS = [
     scenario_network_abort,
     scenario_switch_away_from_a_slow_fetch,
     scenario_reply_waits_for_its_body,
+    scenario_index_functions_wait_for_the_body,
     scenario_network_open,
     scenario_reply_text,
     scenario_reading_habits,

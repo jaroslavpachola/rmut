@@ -3336,10 +3336,24 @@ triage already do through `have_bodies` and `Again`.
       included). An e2e scenario holds the fetch line, the key typed
       ahead and Ctrl+G (on the old code the screen stopped and no
       fetch line ever showed)
-- [ ] What reads the raw message: list-action (`ask_list_action`),
+- [x] What reads the raw message: list-action (`ask_list_action`),
       the fronts' edit-raw and external view (`full_message_bytes`),
       `op_bytes`, and the URL list of a message not open in the pager
-      (`load_view` from the index)
+      (`load_view` from the index). Done: `run_function` sends
+      list-action, urls, copy-body, resend and edit through
+      `selected_body_here` first, which fetches with
+      `Again::Function` (holding the keys typed meanwhile) and runs
+      the function again when the body lands; what it hands back
+      reaches the front as `Request::Ask` or the new
+      `Request::Front`, which both fronts hand to `run_front_op`. An
+      edit the mailbox refuses is refused before any fetch. The
+      window's context-menu "copy body" goes through copy-body
+      instead of reading the message itself. `op_bytes` had no caller
+      and is gone. The fronts' own reads now find the body on disk;
+      they still `settle()` whatever job is in flight first, which
+      the last item takes up. An e2e scenario holds urls from the
+      index, its fetch line and a key typed ahead for the list (on the
+      old code no fetch line showed)
 - [ ] The folder commands (create, delete, rename, subscribe) as jobs
       whose answer the front words when it lands, instead of
       `on_account` settling and waiting

@@ -508,6 +508,10 @@ enum Again {
     },
     /// The visible messages, for `$triage_command`.
     Triage,
+    /// An index function that reads the selected message (urls,
+    /// copy-body, resend, edit, list-action): run again, and what it
+    /// hands back goes to the front as a request.
+    Function(Function),
     /// A reply or forward, whose first question comes back as
     /// [`Request::Ask`].
     Compose {
@@ -522,7 +526,7 @@ impl Again {
     /// wait too: a reply's first question is coming, and what is
     /// typed ahead is its answer, as when mutt fetched in place.
     fn holds(&self) -> bool {
-        matches!(self, Again::Compose { .. })
+        matches!(self, Again::Compose { .. } | Again::Function(_))
     }
 }
 

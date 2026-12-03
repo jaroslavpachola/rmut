@@ -329,6 +329,10 @@ pub enum Request {
     /// operation had answered it: a reply whose original had to be
     /// fetched first asks its first question when the body lands.
     Ask(Ask),
+    /// What an index function hands back, when it had to wait for
+    /// the message's body first: do it as though the function had
+    /// just returned it.
+    Front(crate::FrontOp),
 }
 
 /// "Postpone this message?", the default in brackets as mutt shows it

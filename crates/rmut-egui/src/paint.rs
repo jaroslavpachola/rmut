@@ -1043,8 +1043,9 @@ fn draw_index(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
     }
     if let Some(vi) = ctx_copy {
         gui.click_row(vi);
-        let copied = rmut_front::copy::selected_body(&mut gui.session);
-        gui.copy_or_say(copied);
+        // As copy-body from the index: a body not cached yet is
+        // fetched first, without stopping the window.
+        gui.run_index_action(rmut_session::Function::CopyBody, false);
     }
 }
 

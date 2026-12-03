@@ -581,6 +581,9 @@ impl App {
                 Request::ShowDraft => self.open_compose_menu(),
                 Request::Mailto(mailto) => self.start_mailto(&mailto),
                 Request::Ask(ask) => self.open_ask(Some(ask)),
+                // What comes this way reads the selected message; none
+                // of it moves by the page, so no page size is needed.
+                Request::Front(op) => self.run_front_op(op, 0),
                 Request::EditFile(path) => self.pending_file_edit = Some(path),
                 Request::Triage(triage) => {
                     self.triage_waiting = Some(triage);

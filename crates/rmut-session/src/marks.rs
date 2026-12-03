@@ -186,19 +186,6 @@ impl Session {
         self.message_bytes(i)
     }
 
-    /// Every message the operation applies to, back to back.
-    pub fn op_bytes(&mut self, tagged: bool) -> Option<Vec<u8>> {
-        let mut out = Vec::new();
-        for i in self.op_targets(tagged) {
-            let bytes = self.message_bytes(i)?;
-            out.extend_from_slice(&bytes);
-            if !bytes.ends_with(b"\n") {
-                out.push(b'\n');
-            }
-        }
-        Some(out)
-    }
-
     /// mutt's $mark_old (on by default): when leaving the mailbox,
     /// unread new mail ages to old: moved out of new/ without the
     /// seen flag, shown as O and no longer counted as new.

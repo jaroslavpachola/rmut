@@ -355,6 +355,15 @@ impl Session {
                 }
             }
             WhatKey => return Outcome::Front(FrontOp::WhatKey),
+            // What reads the selected message waits for its body, and
+            // runs again when it lands; an edit the mailbox refuses is
+            // refused first.
+            ListAction | Urls | CopyBody | Resend | Edit
+                if !(function == Edit && self.writable().is_err())
+                    && !self.selected_body_here(function) =>
+            {
+                return Outcome::Done;
+            }
             ListAction => return self.ask_list_action().into(),
             Urls => return Outcome::Front(FrontOp::Urls),
             CopyBody => return Outcome::Front(FrontOp::CopyBody),
