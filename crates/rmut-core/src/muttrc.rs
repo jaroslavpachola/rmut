@@ -9,6 +9,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use crate::command::header_named;
+use crate::config::{
+    Account, AuthKind, ColorRule, Config, CryptHook, FccHook, FolderHook, IdentityRule,
+    MessageHook, Quad,
+};
 
 /// Parsed import: the TOML text plus the alias lines found, in
 /// muttrc form. rmut reads mutt-format alias files as they are, so
@@ -37,218 +41,29 @@ pub fn import(text: &str, dir: &Path) -> Import {
     Import {
         toml: st.to_toml(),
         aliases: st.aliases.clone(),
-        alias_file: st.alias_file.clone(),
+        alias_file: st.cfg.mail.alias_file.clone(),
     }
 }
 
-/// An `[[identities]]` rule from a folder-hook / send-hook.
-struct IdRule {
-    folder: Option<String>,
-    recipient: Option<String>,
-    name: Option<String>,
-    email: Option<String>,
-}
-
+/// What the muttrc said so far: the settings, straight into the
+/// [`Config`] they end up in, and around it what is decided only at
+/// the end (the mailbox names wait for $folder, which may come later;
+/// the account needs every server setting) and what the output says
+/// in comments.
 #[derive(Default)]
 struct State {
-    name: Option<String>,
-    email: Option<String>,
-    reverse_name: bool,
-    /// `set noreverse_realname`: keep the configured name.
-    no_reverse_realname: bool,
-    identity_rules: Vec<IdRule>,
-    /// folder-hooks whose command is not a from/realname set: they
-    /// become [[folder_hooks]] with the command line kept whole.
-    folder_hook_lines: Vec<(String, String)>,
-    /// message-hook / reply-hook: (mutt pattern, command line).
-    message_hooks: Vec<(String, String)>,
-    reply_hooks: Vec<(String, String)>,
-    /// fcc-hook / fcc-save-hook: (mutt pattern, mailbox).
-    fcc_hooks: Vec<(String, String)>,
-    /// crypt-hook: (address pattern, key id).
-    crypt_hooks: Vec<(String, String)>,
+    cfg: Config,
+    /// Settings given a value that is rmut's default anyway, by
+    /// section and key. Serializing leaves a default out; these are
+    /// put back, so the line the muttrc had still shows.
+    pins: BTreeMap<(&'static str, &'static str), toml::Value>,
     /// `set folder`, for expanding the +/= mailbox shortcuts.
     folder: Option<String>,
     spoolfile: Option<String>,
-    mailboxes: Vec<String>,
-    sent: Option<String>,
-    postponed: Option<String>,
-    sendmail: Option<String>,
-    editor: Option<String>,
-    poll_seconds: Option<u64>,
-    index_format: Option<String>,
-    colors: BTreeMap<&'static str, String>,
-    /// `color quoted`/`quotedN` depth palette, keyed by N.
-    quoted_colors: BTreeMap<usize, String>,
-    /// `color index FG BG PATTERN` rules, in muttrc order.
-    color_index_rules: Vec<(String, String, String)>,
-    /// `color body FG BG REGEX` rules, in muttrc order.
-    color_body_rules: Vec<(String, String, String)>,
-    quote_regexp: Option<String>,
-    /// ignore/unignore/hdr_order lists for the brief header view.
-    hdr_ignore: Vec<String>,
-    /// mutt's `lists` and `subscribe`, kept apart: a subscribed list
-    /// is also a known list, but only it drops my address from
-    /// Mail-Followup-To.
-    lists: Vec<String>,
-    subscribed: Vec<String>,
-    /// mutt's `alternates`: regexes for my other addresses.
-    alternates: Vec<String>,
-    /// mutt's `my_hdr`, as whole "Name: value" lines, in file order.
-    my_hdr: Vec<String>,
-    /// `set metoo`: keep my address in a group reply.
-    metoo: bool,
-    /// `set forward_quote`: the forwarded text comes in quoted.
-    forward_quote: bool,
-    /// `set signature` and `set nosig_dashes`.
-    signature: Option<String>,
-    no_sig_dashes: bool,
-    sig_on_top: bool,
-    hostname: Option<String>,
-    user_agent: bool,
-    /// mutt's $abort_nosubject and $abort_unmodified, when they are
-    /// not what rmut does anyway.
-    abort_nosubject: Option<String>,
-    no_abort_unmodified: bool,
-    /// `set text_flowed`: send text/plain; format=flowed.
-    text_flowed: bool,
-    /// mutt's $delete quadoption, when it is not the ask default.
-    delete: Option<String>,
-    /// neomutt's attachment reminder: $abort_noattach (as
-    /// no/ask/yes) and $abort_noattach_regex.
-    abort_noattach: Option<String>,
-    attach_keyword: Option<String>,
-    /// `set noreflow_text`: leave a flowed part's line breaks alone.
-    no_reflow_text: bool,
-    /// `alternative_order`: preferred types in a multipart/alternative.
-    alternative_order: Vec<String>,
-    hdr_unignore: Vec<String>,
-    hdr_order: Vec<String>,
-    pager_format: Option<String>,
-    wrap: Option<i64>,
-    tilde: bool,
-    status_format: Option<String>,
-    title_format: Option<String>,
-    set_title: bool,
-    history_file: Option<String>,
-    status_on_top: bool,
-    arrow_cursor: bool,
-    status_chars: Option<String>,
-    no_beep: bool,
-    /// `set beep_new`: ring for an arrival as well.
-    beep_new: bool,
-    /// `set nowait_key`: no pause after a shell escape.
-    no_wait_key: bool,
-    /// `set nomark_old`: unread mail stays new when you leave.
-    no_mark_old: bool,
-    /// The R85 marks: $delete_untag off, $flag_safe, $maildir_trash,
-    /// $mail_check_recent off, $check_new off.
-    no_delete_untag: bool,
-    flag_safe: bool,
-    maildir_trash: bool,
-    no_mail_check_recent: bool,
-    no_check_new: bool,
-    /// `set nouncollapse_new`: a folded thread stays folded when it
-    /// grows.
-    no_uncollapse_new: bool,
-    /// The menu knobs: $menu_scroll off, $menu_context, $menu_move_off
-    /// off, and $help off.
-    no_menu_scroll: bool,
-    menu_context: Option<usize>,
-    no_menu_move_off: bool,
-    no_help: bool,
-    /// R87: the browser and alias orders, $shell and $tmpdir.
-    sort_browser: Option<String>,
-    sort_alias: Option<String>,
-    shell: Option<String>,
-    tmpdir: Option<String>,
-    ispell: Option<String>,
-    /// mutt's $print quadoption, when it is not rmut's ask-no.
-    print_confirm: Option<String>,
-    /// mutt's leaving and filing habits.
-    quit: Option<String>,
-    postpone: Option<String>,
-    recall: Option<String>,
-    confirmappend: bool,
-    save_name: bool,
-    force_name: bool,
-    /// mutt's reading habits: $pager_stop, and the three that are on
-    /// by default, kept as Option so "yes" stays satisfied.
-    pager_stop: bool,
-    markers_off: bool,
-    smart_wrap_off: bool,
-    collapse_unread_off: bool,
-    uncollapse_jump: bool,
-    hide_thread_subject: bool,
-    /// mutt's threading knobs: $strict_threads turns the subject
-    /// grouping off, $sort_re widens it.
-    strict_threads: bool,
-    sort_re_off: bool,
-    /// mutt's $attribution, $indent_string and $forward_format, which
-    /// rmut takes as they are: the specifiers are the same.
-    attribution: Option<String>,
-    indent_string: Option<String>,
-    reply_regexp: Option<String>,
-    simple_search: Option<String>,
-    no_wrap_search: bool,
-    forward_format: Option<String>,
-    /// mutt's $include, $askcc and $askbcc.
-    include: Option<String>,
-    ask_cc: bool,
-    ask_bcc: bool,
-    /// mutt's $connect_timeout, in seconds.
-    connect_timeout: Option<u64>,
-    /// mutt's $certificate_file, a PEM of extra roots; and
-    /// $ssl_usesystemcerts = no, which turns the OS store off.
-    certificate_file: Option<String>,
-    no_system_cas: bool,
-    keys_index: BTreeMap<&'static str, String>,
-    keys_pager: BTreeMap<&'static str, String>,
-    macros_index: BTreeMap<String, String>,
-    macros_pager: BTreeMap<String, String>,
-    sign_key: Option<String>,
-    sign_by_default: bool,
-    encrypt_by_default: bool,
-    reply_sign: bool,
-    reply_encrypt: bool,
-    reply_sign_encrypted: bool,
-    opportunistic_encrypt: bool,
-    /// $crypt_protected_headers_write, when set either way: rmut's
-    /// default is on, mutt's off.
-    protect_subject: Option<bool>,
-    subject_placeholder: Option<String>,
-    postpone_encrypt: bool,
-    save_protected_subject: bool,
-    print: Option<String>,
-    query_command: Option<String>,
-    display_filter: Option<String>,
-    trash: Option<String>,
-    /// `set edit_headers` (off is mutt's and rmut's default).
-    edit_headers_on: bool,
-    sort: Option<String>,
-    sort_aux: Option<String>,
-    date_format: Option<String>,
-    pager_index_lines: Option<u64>,
-    pager_context: Option<u64>,
-    search_context: Option<u64>,
-    forward_attach: bool,
-    /// mime_forward = ask-yes/ask-no.
-    forward_ask: bool,
-    fast_reply: bool,
-    imap_list_subscribed: bool,
-    autoedit: bool,
-    /// `set nocopy`: skip the sent copy.
-    no_copy: bool,
-    /// The envelope and send-side odds (R89), as `[mail]` TOML lines
-    /// keyed by the setting, so a later muttrc line replaces one.
-    send_odds: BTreeMap<&'static str, String>,
-    new_mail_command: Option<String>,
-    save_default: Option<String>,
-    filters: BTreeMap<String, String>,
     imap_user: Option<String>,
     imap_pass: Option<String>,
     /// "xoauth2"/"oauthbearer" from *_authenticators.
-    oauth: Option<String>,
+    oauth: Option<AuthKind>,
     smtp_pass: Option<String>,
     smtp_url: Option<String>,
     aliases: Vec<String>,
@@ -259,9 +74,6 @@ struct State {
     /// Directives rmut answers in its own way: nothing to set, but
     /// worth saying how, since "not imported" would read as a hole.
     differs: Vec<String>,
-    sidebar_visible: bool,
-    sidebar_width: Option<u16>,
-    alias_file: Option<String>,
 }
 
 fn parse_into(text: &str, dir: &Path, depth: usize, st: &mut State) {
@@ -279,45 +91,45 @@ fn parse_into(text: &str, dir: &Path, depth: usize, st: &mut State) {
             "mailboxes" => {
                 for t in &tokens[1..] {
                     let m = st.expand_mailbox(t);
-                    if !st.mailboxes.contains(&m) {
-                        st.mailboxes.push(m);
+                    if !st.cfg.mail.mailboxes.contains(&m) {
+                        st.cfg.mail.mailboxes.push(m);
                     }
                 }
             }
             "alias" => st.aliases.push(line.clone()),
             "lists" => {
                 for t in &tokens[1..] {
-                    if !st.lists.contains(t) {
-                        st.lists.push(t.clone());
+                    if !st.cfg.mail.lists.contains(t) {
+                        st.cfg.mail.lists.push(t.clone());
                     }
                 }
             }
             "subscribe" => {
                 for t in &tokens[1..] {
-                    if !st.subscribed.contains(t) {
-                        st.subscribed.push(t.clone());
+                    if !st.cfg.mail.subscribed.contains(t) {
+                        st.cfg.mail.subscribed.push(t.clone());
                     }
                 }
             }
             "unlists" | "unsubscribe" => {
                 for t in &tokens[1..] {
-                    st.lists.retain(|l| l != t);
-                    st.subscribed.retain(|l| l != t);
+                    st.cfg.mail.lists.retain(|l| l != t);
+                    st.cfg.mail.subscribed.retain(|l| l != t);
                 }
             }
             "alternates" => {
                 for t in &tokens[1..] {
-                    if !st.alternates.contains(t) {
-                        st.alternates.push(t.clone());
+                    if !st.cfg.mail.alternates.contains(t) {
+                        st.cfg.mail.alternates.push(t.clone());
                     }
                 }
             }
             "unalternates" => {
                 for t in &tokens[1..] {
                     if t == "*" {
-                        st.alternates.clear();
+                        st.cfg.mail.alternates.clear();
                     } else {
-                        st.alternates.retain(|a| a != t);
+                        st.cfg.mail.alternates.retain(|a| a != t);
                     }
                 }
             }
@@ -334,20 +146,18 @@ fn parse_into(text: &str, dir: &Path, depth: usize, st: &mut State) {
             "unmy_hdr" => {
                 for t in &tokens[1..] {
                     if t == "*" {
-                        st.my_hdr.clear();
+                        st.cfg.mail.my_hdr.clear();
                     } else {
                         let name = t.trim_end_matches(':');
-                        st.my_hdr.retain(|h| !header_named(h, name));
+                        st.cfg.mail.my_hdr.retain(|h| !header_named(h, name));
                     }
                 }
             }
-            "ignore" => st.hdr_ignore.extend(tokens[1..].iter().cloned()),
-            "unignore" => st.hdr_unignore.extend(tokens[1..].iter().cloned()),
-            "hdr_order" => st.hdr_order.extend(
-                tokens[1..]
-                    .iter()
-                    .map(|t| t.trim_end_matches(':').to_string()),
-            ),
+            "ignore" => extend(&mut st.cfg.pager.ignore, &tokens[1..], |t| t),
+            "unignore" => extend(&mut st.cfg.pager.unignore, &tokens[1..], |t| t),
+            "hdr_order" => extend(&mut st.cfg.pager.hdr_order, &tokens[1..], |t| {
+                t.trim_end_matches(':')
+            }),
             "bind" => st.bind(&tokens[1..], &line),
             "macro" => st.mutt_macro(&tokens[1..], &line),
             "color" => st.color(&tokens[1..], &line),
@@ -360,13 +170,13 @@ fn parse_into(text: &str, dir: &Path, depth: usize, st: &mut State) {
                 for mime in &tokens[1..] {
                     let mime = mime.to_lowercase();
                     if cmd == "alternative_order" {
-                        if !st.alternative_order.contains(&mime) {
-                            st.alternative_order.push(mime);
+                        if !st.cfg.pager.alternative_order.contains(&mime) {
+                            st.cfg.pager.alternative_order.push(mime);
                         }
                     } else if mime == "*" {
-                        st.alternative_order.clear();
+                        st.cfg.pager.alternative_order.clear();
                     } else {
-                        st.alternative_order.retain(|t| *t != mime);
+                        st.cfg.pager.alternative_order.retain(|t| *t != mime);
                     }
                 }
             }
@@ -377,12 +187,15 @@ fn parse_into(text: &str, dir: &Path, depth: usize, st: &mut State) {
             "message-hook" | "reply-hook" => st.command_hook(cmd, &tokens[1..], &line),
             "fcc-hook" | "fcc-save-hook" => st.fcc_hook(cmd, &tokens[1..], &line),
             "crypt-hook" | "pgp-hook" => match &tokens[1..] {
-                [address, key] => st.crypt_hooks.push((address.clone(), key.clone())),
+                [address, key] => st.cfg.crypt_hooks.push(CryptHook {
+                    address: address.clone(),
+                    key: key.clone(),
+                }),
                 _ => st.skip(&line, "crypt-hook ADDRESS KEYID"),
             },
             "save-hook" => match (tokens.get(1).map(String::as_str), tokens.get(2)) {
                 // Expanded at output time; $folder may come later.
-                (Some("." | "~A"), Some(mailbox)) => st.save_default = Some(mailbox.clone()),
+                (Some("." | "~A"), Some(mailbox)) => st.cfg.mail.save = Some(mailbox.clone()),
                 _ => st.skip(&line, "only the catch-all pattern . maps to [mail] save"),
             },
             "source" if tokens.len() >= 2 => {
@@ -401,6 +214,15 @@ fn parse_into(text: &str, dir: &Path, depth: usize, st: &mut State) {
             }
             _ => st.skip(&line, "no rmut equivalent"),
         }
+    }
+}
+
+/// A header list grows by these names; one that was never given
+/// stays unset, which is not the same as empty.
+fn extend(list: &mut Option<Vec<String>>, names: &[String], name: fn(&str) -> &str) {
+    if !names.is_empty() {
+        let list = list.get_or_insert_default();
+        list.extend(names.iter().map(|t| name(t).to_string()));
     }
 }
 
@@ -521,19 +343,6 @@ pub(crate) fn assignments(tokens: &[String]) -> Vec<(String, String)> {
     }
     out
 }
-
-/// The send-side settings (R89) that carry over under their own names.
-const SEND_ODDS: [&str; 9] = [
-    "use_envelope_from",
-    "envelope_from_address",
-    "dsn_notify",
-    "dsn_return",
-    "reply_self",
-    "fcc_attach",
-    "fcc_clear",
-    "forward_edit",
-    "mime_forward_rest",
-];
 
 pub(crate) fn is_yes(value: &str) -> bool {
     matches!(value, "yes" | "ask-yes" | "true" | "1")
@@ -670,8 +479,16 @@ impl State {
             return;
         };
         let name = name.trim().to_string();
-        self.my_hdr.retain(|h| !header_named(h, &name));
-        self.my_hdr.push(entry);
+        self.cfg.mail.my_hdr.retain(|h| !header_named(h, &name));
+        self.cfg.mail.my_hdr.push(entry);
+    }
+
+    /// Write `key` in `section` even when it holds rmut's default.
+    fn pin(&mut self, section: &'static str, key: &'static str, value: impl serde::Serialize) {
+        // A number past TOML's range fails the whole config anyway.
+        if let Ok(value) = toml::Value::try_from(value) {
+            self.pins.insert((section, key), value);
+        }
     }
 
     fn satisfy(&mut self, line: &str, why: &str) {
@@ -687,106 +504,106 @@ impl State {
     fn set(&mut self, name: &str, value: &str, line: &str) {
         let v = value.to_string();
         match name {
-            "realname" => self.name = Some(v),
+            "realname" => self.cfg.identity.name = Some(v),
             "from" => {
                 let (n, e) = split_from(&v);
                 if let Some(n) = n {
-                    self.name.get_or_insert(n);
+                    self.cfg.identity.name.get_or_insert(n);
                 }
-                self.email = Some(e);
+                self.cfg.identity.email = Some(e);
             }
             "metoo" => {
-                self.metoo = is_yes(value);
+                self.cfg.mail.metoo = is_yes(value);
             }
             "delete" => {
                 // A quadoption: ask-yes and ask-no are rmut's "ask",
                 // which is also its default, so only yes/no are worth
                 // carrying over.
                 match v.as_str() {
-                    "yes" | "no" => self.delete = Some(v),
+                    "yes" | "no" => self.cfg.mail.delete = v.parse().ok(),
                     _ => {}
                 }
             }
             "abort_noattach" => {
                 // A quadoption: ask-yes and ask-no both become "ask".
-                self.abort_noattach = Some(
-                    match v.as_str() {
-                        "yes" => "yes",
-                        "no" => "no",
-                        _ => "ask",
-                    }
-                    .to_string(),
-                );
+                self.cfg.mail.abort_noattach = Some(match v.as_str() {
+                    "yes" => Quad::Yes,
+                    "no" => Quad::No,
+                    _ => Quad::AskYes,
+                });
             }
-            "abort_noattach_regex" => self.attach_keyword = Some(word_boundaries(&v)),
+            "abort_noattach_regex" => self.cfg.mail.attach_keyword = Some(word_boundaries(&v)),
             "text_flowed" => {
-                self.text_flowed = is_yes(value);
+                self.cfg.mail.text_flowed = is_yes(value);
             }
             "reflow_text" => {
-                self.no_reflow_text = !is_yes(value);
+                self.cfg.pager.reflow_text = (!is_yes(value)).then_some(false);
             }
             "reverse_name" => {
                 if is_yes(&v) {
-                    self.reverse_name = true;
+                    self.cfg.identity.reverse_name = true;
                 } else {
                     self.satisfy(line, "off is rmut's default");
                 }
             }
             "folder" => self.folder = Some(v),
             "spoolfile" => self.spoolfile = Some(v),
-            "record" => self.sent = Some(v),
-            "postponed" => self.postponed = Some(v),
-            "sendmail" => self.sendmail = Some(v),
-            "editor" | "visual" => self.editor = Some(v),
+            "record" => self.cfg.mail.sent = Some(v),
+            "postponed" => self.cfg.mail.postponed = Some(v),
+            "sendmail" => self.cfg.mail.sendmail = Some(v),
+            "editor" | "visual" => self.cfg.mail.editor = Some(v),
             "mail_check" => match v.parse() {
-                Ok(n) => self.poll_seconds = Some(n),
+                Ok(n) => self.cfg.mail.poll_seconds = Some(n),
                 Err(_) => self.skip(line, "not a number"),
             },
-            "index_format" => self.index_format = Some(v),
-            "pgp_sign_as" | "pgp_default_key" => self.sign_key = Some(v),
-            "crypt_autosign" | "pgp_autosign" => self.sign_by_default = is_yes(&v),
-            "crypt_autoencrypt" | "pgp_autoencrypt" => self.encrypt_by_default = is_yes(&v),
-            "crypt_replysign" => self.reply_sign = is_yes(&v),
-            "crypt_replyencrypt" => self.reply_encrypt = is_yes(&v),
-            "crypt_replysignencrypted" => self.reply_sign_encrypted = is_yes(&v),
-            "crypt_opportunistic_encrypt" => self.opportunistic_encrypt = is_yes(&v),
-            "crypt_protected_headers_write" => self.protect_subject = Some(is_yes(&v)),
-            "crypt_protected_headers_subject" => self.subject_placeholder = Some(v),
+            "index_format" => self.cfg.index.format = Some(v),
+            "pgp_sign_as" | "pgp_default_key" => self.cfg.pgp.sign_key = Some(v),
+            "crypt_autosign" | "pgp_autosign" => self.cfg.pgp.sign_by_default = is_yes(&v),
+            "crypt_autoencrypt" | "pgp_autoencrypt" => self.cfg.pgp.encrypt_by_default = is_yes(&v),
+            "crypt_replysign" => self.cfg.pgp.reply_sign = is_yes(&v),
+            "crypt_replyencrypt" => self.cfg.pgp.reply_encrypt = is_yes(&v),
+            "crypt_replysignencrypted" => self.cfg.pgp.reply_sign_encrypted = is_yes(&v),
+            "crypt_opportunistic_encrypt" => self.cfg.pgp.opportunistic_encrypt = is_yes(&v),
+            "crypt_protected_headers_write" => {
+                self.cfg.pgp.protect_subject = is_yes(&v);
+                self.pin("pgp", "protect_subject", is_yes(&v));
+            }
+            "crypt_protected_headers_subject" => self.cfg.pgp.subject_placeholder = Some(v),
             "crypt_protected_headers_read" => match is_yes(&v) {
                 true => self.satisfy(line, "rmut always reads protected headers"),
                 false => self.skip(line, "rmut always reads protected headers"),
             },
-            "postpone_encrypt" => self.postpone_encrypt = is_yes(&v),
-            "crypt_protected_headers_save" => self.save_protected_subject = is_yes(&v),
+            "postpone_encrypt" => self.cfg.pgp.postpone_encrypt = is_yes(&v),
+            "crypt_protected_headers_save" => self.cfg.pgp.save_protected_subject = is_yes(&v),
             "assumed_charset" => self.differently(
                 line,
                 "rmut lets mailparse decode declared charsets; undeclared 8-bit is read as UTF-8",
             ),
-            "print_command" => self.print = Some(v),
-            "query_command" => self.query_command = Some(v),
-            "display_filter" => self.display_filter = Some(v),
-            "trash" => self.trash = Some(v),
+            "print_command" => self.cfg.mail.print = Some(v),
+            "query_command" => self.cfg.mail.query_command = Some(v),
+            "display_filter" => self.cfg.mail.display_filter = Some(v),
+            "trash" => self.cfg.mail.trash = Some(v),
             "edit_headers" => {
                 if is_yes(&v) {
-                    self.edit_headers_on = true;
+                    self.cfg.mail.edit_headers = Some(true);
                 } else {
                     self.satisfy(line, "off is rmut's default too");
                 }
             }
-            "status_format" => self.status_format = Some(v),
-            "status_chars" => self.status_chars = Some(v),
-            "ts_status_format" | "ts_icon_format" => self.title_format = Some(v),
-            "history_file" => self.history_file = Some(v),
+            "status_format" => self.cfg.ui.status_format = Some(v),
+            "status_chars" => self.cfg.ui.status_chars = Some(v),
+            "ts_status_format" | "ts_icon_format" => self.cfg.ui.title_format = Some(v),
+            "history_file" => self.cfg.ui.history_file = Some(v),
             "status_on_top" => {
                 if is_yes(value) {
-                    self.status_on_top = true;
+                    self.cfg.ui.status_on_top = Some(true);
                 } else {
                     self.satisfy(line, "the status bar sits at the bottom, as rmut has it");
                 }
             }
             "arrow_cursor" => {
                 if is_yes(value) {
-                    self.arrow_cursor = true;
+                    self.cfg.ui.arrow_cursor = Some(true);
                 } else {
                     self.satisfy(line, "rmut marks the selection with reverse video by default");
                 }
@@ -797,7 +614,7 @@ impl State {
             ),
             "ts_enabled" => {
                 if is_yes(value) {
-                    self.set_title = true;
+                    self.cfg.ui.set_title = Some(true);
                 } else {
                     self.satisfy(line, "rmut leaves the terminal title alone by default");
                 }
@@ -806,12 +623,12 @@ impl State {
             "smtp_url" => self.smtp_url = Some(v),
             "imap_pass" => self.imap_pass = Some(v),
             "smtp_pass" => self.smtp_pass = Some(v),
-            "certificate_file" | "ssl_ca_certificates_file" => self.certificate_file = Some(v),
+            "certificate_file" | "ssl_ca_certificates_file" => self.cfg.net.certificate_file = Some(v),
             "ssl_usesystemcerts" => {
                 if is_yes(&v) {
                     self.satisfy(line, "rmut trusts the OS store by default");
                 } else {
-                    self.no_system_cas = true;
+                    self.cfg.net.system_cas = false;
                 }
             }
             "ssl_verify_host" | "ssl_verify_dates" => {
@@ -853,11 +670,11 @@ impl State {
                 };
                 match name {
                     "date" | "date-sent" | "date-received" => {
-                        self.sort = Some(format!("{rev}date"));
+                        self.cfg.index.sort = Some(format!("{rev}date"));
                     }
-                    "threads" => self.sort = Some("threads".into()),
+                    "threads" => self.cfg.index.sort = Some("threads".into()),
                     "subject" | "size" | "from" | "label" => {
-                        self.sort = Some(format!("{rev}{name}"))
+                        self.cfg.index.sort = Some(format!("{rev}{name}"))
                     }
                     _ => self.skip(line, "no matching rmut sort order"),
                 }
@@ -874,7 +691,7 @@ impl State {
                         if spec == "date" {
                             self.satisfy(line, "threads are ordered oldest-first by default");
                         } else {
-                            self.sort_aux = Some(spec);
+                            self.cfg.index.sort_aux = Some(spec);
                         }
                     }
                     _ => self.skip(line, "rmut orders threads by date"),
@@ -883,30 +700,39 @@ impl State {
             "date_format" => {
                 // A leading ! toggles the locale in mutt; the format
                 // string itself is what matters here.
-                self.date_format = Some(v.trim_start_matches('!').to_string());
+                self.cfg.index.date_format = Some(v.trim_start_matches('!').to_string());
             }
-            "pager_index_lines" => match v.parse() {
-                Ok(n) => self.pager_index_lines = Some(n),
+            "pager_index_lines" => match v.parse::<u16>() {
+                Ok(n) => {
+                    self.cfg.pager.index_lines = n;
+                    self.pin("pager", "index_lines", n);
+                }
                 Err(_) => self.skip(line, "not a number"),
             },
-            "pager_context" => match v.parse() {
-                Ok(n) => self.pager_context = Some(n),
+            "pager_context" => match v.parse::<usize>() {
+                Ok(n) => {
+                    self.cfg.pager.context = n;
+                    self.pin("pager", "context", n);
+                }
                 Err(_) => self.skip(line, "not a number"),
             },
-            "search_context" => match v.parse() {
-                Ok(n) => self.search_context = Some(n),
+            "search_context" => match v.parse::<usize>() {
+                Ok(n) => {
+                    self.cfg.pager.search_context = n;
+                    self.pin("pager", "search_context", n);
+                }
                 Err(_) => self.skip(line, "not a number"),
             },
-            "quote_regexp" => self.quote_regexp = Some(v.to_string()),
-            "new_mail_command" => self.new_mail_command = Some(v.to_string()),
-            "pager_format" => self.pager_format = Some(v.to_string()),
+            "quote_regexp" => self.cfg.pager.quote_regexp = Some(v.to_string()),
+            "new_mail_command" => self.cfg.mail.new_mail_command = Some(v.to_string()),
+            "pager_format" => self.cfg.pager.format = Some(v.to_string()),
             "wrap" => match v.parse() {
-                Ok(n) => self.wrap = Some(n),
+                Ok(n) => self.cfg.pager.wrap = Some(n),
                 Err(_) => self.skip(line, "not a number"),
             },
             "tilde" => {
                 if is_yes(&v) {
-                    self.tilde = true;
+                    self.cfg.pager.tilde = true;
                 } else {
                     self.satisfy(line, "no tilde padding is rmut's default");
                 }
@@ -914,28 +740,35 @@ impl State {
             "mime_forward" => {
                 let m = v.to_lowercase();
                 if m.starts_with("ask") {
-                    self.forward_ask = true;
+                    self.cfg.mail.forward = Some("ask".into());
                 } else if is_yes(&v) {
-                    self.forward_attach = true;
+                    // Asking wins over attaching, whichever came first.
+                    if self.cfg.mail.forward.as_deref() != Some("ask") {
+                        self.cfg.mail.forward = Some("attach".into());
+                    }
                 } else {
                     self.satisfy(line, "inline forwarding is rmut's default");
                 }
             }
             "connect_timeout" => match v.parse::<i64>() {
                 // mutt waits for the OS when it is zero or negative.
-                Ok(secs) => self.connect_timeout = Some(secs.max(0) as u64),
+                Ok(secs) => {
+                    let secs = secs.max(0) as u64;
+                    self.cfg.net.connect_timeout = secs;
+                    self.pin("net", "connect_timeout", secs);
+                }
                 Err(_) => self.skip(line, "connect_timeout wants a number"),
             },
             "beep" => {
                 if is_yes(&v) {
                     self.satisfy(line, "beeping on errors is rmut's default");
                 } else {
-                    self.no_beep = true;
+                    self.cfg.ui.beep = false;
                 }
             }
             "beep_new" => {
                 if is_yes(value) {
-                    self.beep_new = true;
+                    self.cfg.ui.beep_new = true;
                 } else {
                     self.satisfy(line, "an arrival rings no bell of its own");
                 }
@@ -944,33 +777,33 @@ impl State {
                 if is_yes(value) {
                     self.satisfy(line, "a shell escape waits for Enter already");
                 } else {
-                    self.no_wait_key = true;
+                    self.cfg.ui.wait_key = Some(false);
                 }
             }
             "mark_old" => {
                 if is_yes(value) {
                     self.satisfy(line, "unread mail ages to old on the way out, as in mutt");
                 } else {
-                    self.no_mark_old = true;
+                    self.cfg.mail.mark_old = Some(false);
                 }
             }
             "delete_untag" => {
                 if is_yes(value) {
                     self.satisfy(line, "deleting a tagged message untags it, as in mutt");
                 } else {
-                    self.no_delete_untag = true;
+                    self.cfg.mail.delete_untag = Some(false);
                 }
             }
             "flag_safe" => {
                 if is_yes(value) {
-                    self.flag_safe = true;
+                    self.cfg.mail.flag_safe = true;
                 } else {
                     self.satisfy(line, "flagged messages can be deleted, as in mutt");
                 }
             }
             "maildir_trash" => {
                 if is_yes(value) {
-                    self.maildir_trash = true;
+                    self.cfg.mail.maildir_trash = true;
                 } else {
                     self.satisfy(line, "a purge unlinks, as in mutt");
                 }
@@ -982,7 +815,7 @@ impl State {
                 if is_yes(value) {
                     self.satisfy(line, "a folded thread unfolds when it grows, as in mutt");
                 } else {
-                    self.no_uncollapse_new = true;
+                    self.cfg.index.uncollapse_new = Some(false);
                 }
             }
             "hide_limited" | "hide_top_limited" => {
@@ -1002,49 +835,49 @@ impl State {
                 if is_yes(value) {
                     self.satisfy(line, "only a mailbox that grew is announced, as in mutt");
                 } else {
-                    self.no_mail_check_recent = true;
+                    self.cfg.mail.mail_check_recent = Some(false);
                 }
             }
             "check_new" => {
                 if is_yes(value) {
                     self.satisfy(line, "the open maildir is rescanned as it changes, as in mutt");
                 } else {
-                    self.no_check_new = true;
+                    self.cfg.mail.check_new = Some(false);
                 }
             }
             "menu_move_off" => {
                 if is_yes(value) {
                     self.satisfy(line, "the last message may scroll off the bottom, as in mutt");
                 } else {
-                    self.no_menu_move_off = true;
+                    self.cfg.ui.menu_move_off = Some(false);
                 }
             }
             "menu_context" => match v.parse::<usize>() {
                 Ok(0) => self.satisfy(line, "no context lines is the default"),
-                Ok(n) => self.menu_context = Some(n),
+                Ok(n) => self.cfg.ui.menu_context = n,
                 Err(_) => self.skip(line, "menu_context wants a number"),
             },
             "help" => {
                 if is_yes(value) {
                     self.satisfy(line, "the help bar is on by default");
                 } else {
-                    self.no_help = true;
+                    self.cfg.ui.help = Some(false);
                 }
             }
             "sort_browser" => match v.as_str() {
                 "alpha" => self.satisfy(line, "the browser sorts by name by default"),
-                _ => self.sort_browser = Some(v.clone()),
+                _ => self.cfg.ui.sort_browser = Some(v.clone()),
             },
             "sort_alias" => match v.as_str() {
                 "address" => self.satisfy(line, "completion sorts by address by default"),
-                _ => self.sort_alias = Some(v.clone()),
+                _ => self.cfg.mail.sort_alias = Some(v.clone()),
             },
-            "shell" => self.shell = Some(v.clone()),
+            "shell" => self.cfg.mail.shell = Some(v.clone()),
             "ispell" => match v.as_str() {
                 "ispell" => self.satisfy(line, "ispell is the default"),
-                _ => self.ispell = Some(v.clone()),
+                _ => self.cfg.mail.ispell = Some(v.clone()),
             },
-            "tmpdir" => self.tmpdir = Some(v.clone()),
+            "tmpdir" => self.cfg.mail.tmpdir = Some(v.clone()),
             "sleep_time" => {
                 self.differently(line, "rmut never pauses on a message; it stays until the next key");
             }
@@ -1057,7 +890,7 @@ impl State {
                 let want = v.trim().to_lowercase();
                 match want.as_str() {
                     "ask-no" => self.satisfy(line, "p asks first, with Enter declining"),
-                    "yes" | "no" | "ask-yes" => self.print_confirm = Some(want),
+                    "yes" | "no" | "ask-yes" => self.cfg.mail.print_confirm = want.parse().ok(),
                     _ => self.skip(line, "print wants yes / no / ask-yes / ask-no"),
                 }
             }
@@ -1065,7 +898,7 @@ impl State {
                 if is_yes(value) {
                     self.satisfy(line, "the name comes over with the address");
                 } else {
-                    self.no_reverse_realname = true;
+                    self.cfg.identity.reverse_realname = Some(false);
                 }
             }
             "timeout" => self.differently(
@@ -1074,7 +907,7 @@ impl State {
             ),
             "strict_threads" => {
                 if is_yes(value) {
-                    self.strict_threads = true;
+                    self.cfg.index.strict_threads = Some(true);
                 } else {
                     self.satisfy(
                         line,
@@ -1110,7 +943,7 @@ impl State {
                 let want = v.trim().to_lowercase();
                 match want.as_str() {
                     "ask-yes" => self.satisfy(line, "q asks before leaving, rmut's default"),
-                    "yes" | "no" | "ask-no" => self.quit = Some(want),
+                    "yes" | "no" | "ask-no" => self.cfg.mail.quit = want.parse().ok(),
                     _ => self.skip(line, "quit wants yes / no / ask-yes / ask-no"),
                 }
             }
@@ -1118,7 +951,7 @@ impl State {
                 let want = v.trim().to_lowercase();
                 match want.as_str() {
                     "ask-yes" => self.satisfy(line, "leaving a draft asks, as in mutt"),
-                    "yes" | "no" | "ask-no" => self.postpone = Some(want),
+                    "yes" | "no" | "ask-no" => self.cfg.mail.postpone = want.parse().ok(),
                     _ => self.skip(line, "postpone wants yes / no / ask-yes / ask-no"),
                 }
             }
@@ -1128,27 +961,27 @@ impl State {
                     "ask-yes" | "ask-no" => {
                         self.satisfy(line, "rmut offers new-or-recall when drafts wait")
                     }
-                    "yes" | "no" => self.recall = Some(want),
+                    "yes" | "no" => self.cfg.mail.recall = want.parse().ok(),
                     _ => self.skip(line, "recall wants yes / no / ask-yes / ask-no"),
                 }
             }
             "confirmappend" => {
                 if is_yes(value) {
-                    self.confirmappend = true;
+                    self.cfg.mail.confirmappend = true;
                 } else {
                     self.satisfy(line, "rmut adds to an existing mailbox without asking");
                 }
             }
             "save_name" => {
                 if is_yes(value) {
-                    self.save_name = true;
+                    self.cfg.mail.save_name = true;
                 } else {
                     self.satisfy(line, "the save prompt offers [mail] save, as rmut always has");
                 }
             }
             "force_name" => {
                 if is_yes(value) {
-                    self.force_name = true;
+                    self.cfg.mail.force_name = true;
                 } else {
                     self.satisfy(line, "rmut offers a named mailbox only when it exists");
                 }
@@ -1165,7 +998,7 @@ impl State {
             }
             "pager_stop" => {
                 if is_yes(value) {
-                    self.pager_stop = true;
+                    self.cfg.pager.pager_stop = true;
                 } else {
                     self.satisfy(line, "paging past the end opens the next message, as in mutt");
                 }
@@ -1174,46 +1007,49 @@ impl State {
                 if is_yes(value) {
                     self.satisfy(line, "rmut marks wrapped lines with + already");
                 } else {
-                    self.markers_off = true;
+                    self.cfg.pager.markers = Some(false);
                 }
             }
             "smart_wrap" => {
                 if is_yes(value) {
                     self.satisfy(line, "rmut wraps at word boundaries already");
                 } else {
-                    self.smart_wrap_off = true;
+                    self.cfg.pager.smart_wrap = Some(false);
                 }
             }
             "collapse_unread" => {
                 if is_yes(value) {
                     self.satisfy(line, "rmut folds every thread, as mutt does by default");
                 } else {
-                    self.collapse_unread_off = true;
+                    self.cfg.index.collapse_unread = Some(false);
                 }
             }
             "uncollapse_jump" => {
                 if is_yes(value) {
-                    self.uncollapse_jump = true;
+                    self.cfg.index.uncollapse_jump = true;
                 } else {
                     self.satisfy(line, "unfolding keeps the cursor where it was, as in mutt");
                 }
             }
             "hide_thread_subject" => {
                 if is_yes(value) {
-                    self.hide_thread_subject = true;
+                    self.cfg.index.hide_thread_subject = Some(true);
                 } else {
                     self.satisfy(line, "rmut shows every subject in a thread by default");
                 }
             }
             "sidebar_visible" => {
                 if is_yes(value) {
-                    self.sidebar_visible = true;
+                    self.cfg.sidebar.visible = true;
                 } else {
                     self.satisfy(line, "the sidebar is hidden until B shows it");
                 }
             }
             "sidebar_width" => match v.trim().parse::<u16>() {
-                Ok(n) => self.sidebar_width = Some(n),
+                Ok(n) => {
+                    self.cfg.sidebar.width = n;
+                    self.pin("sidebar", "width", n);
+                }
                 Err(_) => self.skip(line, "not a number"),
             },
             "sidebar_format" => self.differently(
@@ -1223,7 +1059,7 @@ impl State {
             "sidebar_short_path" | "sidebar_delim_chars" | "sidebar_folder_indent" => {
                 self.differently(line, "rmut's sidebar shows the mailbox as configured")
             }
-            "alias_file" => self.alias_file = Some(v),
+            "alias_file" => self.cfg.mail.alias_file = Some(v),
             "imap_idle" => {
                 if is_yes(value) {
                     self.satisfy(line, "rmut IDLEs whenever the server offers it");
@@ -1250,63 +1086,63 @@ impl State {
                 line,
                 "an empty [filters] command takes the mailcap one, per type",
             ),
-            "attribution" => self.attribution = Some(v),
-            "indent_string" => self.indent_string = Some(v),
-            "reply_regexp" => self.reply_regexp = Some(v),
-            "simple_search" => self.simple_search = Some(v),
+            "attribution" => self.cfg.mail.attribution = Some(v),
+            "indent_string" => self.cfg.mail.indent_string = Some(v),
+            "reply_regexp" => self.cfg.mail.reply_regexp = Some(v),
+            "simple_search" => self.cfg.mail.simple_search = Some(v),
             "wrap_search" => {
                 if is_yes(value) {
                     self.satisfy(line, "search wraps around by default, as in mutt");
                 } else {
-                    self.no_wrap_search = true;
+                    self.cfg.mail.wrap_search = Some(false);
                 }
             }
             "sort_re" => {
                 if is_yes(value) {
                     self.satisfy(line, "only a Re: subject is grouped, as mutt has it");
                 } else {
-                    self.sort_re_off = true;
+                    self.cfg.index.sort_re = Some(false);
                 }
             }
-            "forward_format" => self.forward_format = Some(v),
+            "forward_format" => self.cfg.mail.forward_format = Some(v),
             "include" => {
                 // mutt's quadoption: yes / no / ask-yes / ask-no.
                 let want = v.trim().to_lowercase();
                 match want.as_str() {
-                    "yes" | "no" | "ask-yes" | "ask-no" => self.include = Some(want),
+                    "yes" | "no" | "ask-yes" | "ask-no" => self.cfg.mail.include = want.parse().ok(),
                     _ => self.skip(line, "include wants yes / no / ask-yes / ask-no"),
                 }
             }
             "forward_quote" => {
                 if is_yes(value) {
-                    self.forward_quote = true;
+                    self.cfg.mail.forward_quote = true;
                 } else {
                     self.satisfy(line, "a forward comes in unquoted, as in mutt");
                 }
             }
-            "signature" => self.signature = Some(v),
+            "signature" => self.cfg.mail.signature = Some(v),
             "sig_on_top" => {
                 if is_yes(value) {
-                    self.sig_on_top = true;
+                    self.cfg.mail.sig_on_top = Some(true);
                 } else {
                     self.satisfy(line, "the signature goes below the quote, as in mutt");
                 }
             }
-            "hostname" => self.hostname = Some(v),
+            "hostname" => self.cfg.mail.hostname = Some(v),
             "use_domain" => self.differently(
                 line,
                 "rmut takes the Message-ID host from the system name or [mail] hostname",
             ),
             "user_agent" => {
                 if is_yes(value) {
-                    self.user_agent = true;
+                    self.cfg.mail.user_agent = Some(true);
                 } else {
                     self.satisfy(line, "rmut adds no User-Agent by default");
                 }
             }
             "sig_dashes" => {
                 if !is_yes(value) {
-                    self.no_sig_dashes = true;
+                    self.cfg.mail.sig_dashes = Some(false);
                 } else {
                     self.satisfy(line, "the \"-- \" line is rmut's default too");
                 }
@@ -1315,7 +1151,7 @@ impl State {
                 let want = v.trim().to_lowercase();
                 match want.as_str() {
                     "ask-yes" => self.satisfy(line, "rmut asks, with Enter aborting"),
-                    "yes" | "no" | "ask-no" => self.abort_nosubject = Some(want),
+                    "yes" | "no" | "ask-no" => self.cfg.mail.abort_nosubject = want.parse().ok(),
                     _ => self.skip(line, "abort_nosubject wants yes / no / ask-yes / ask-no"),
                 }
             }
@@ -1323,7 +1159,7 @@ impl State {
                 if is_yes(value) {
                     self.satisfy(line, "an untouched first edit drops the draft already");
                 } else {
-                    self.no_abort_unmodified = true;
+                    self.cfg.mail.abort_unmodified = Some(false);
                 }
             }
             "reply_to" => {
@@ -1342,25 +1178,25 @@ impl State {
                     self.skip(line, "rmut always honors a sender's Mail-Followup-To");
                 }
             }
-            "askcc" => self.ask_cc = is_yes(value),
-            "askbcc" => self.ask_bcc = is_yes(value),
+            "askcc" => self.cfg.mail.ask_cc = is_yes(value),
+            "askbcc" => self.cfg.mail.ask_bcc = is_yes(value),
             "imap_list_subscribed" => {
                 if is_yes(&v) {
-                    self.imap_list_subscribed = true;
+                    self.cfg.mail.imap_list_subscribed = true;
                 } else {
                     self.satisfy(line, "listing every folder is rmut's default");
                 }
             }
             "fast_reply" => {
                 if is_yes(&v) {
-                    self.fast_reply = true;
+                    self.cfg.mail.fast_reply = true;
                 } else {
                     self.satisfy(line, "prompting is rmut's default");
                 }
             }
             "autoedit" => {
                 if is_yes(&v) {
-                    self.autoedit = true;
+                    self.cfg.mail.autoedit = true;
                 } else {
                     self.satisfy(line, "prompting is rmut's default");
                 }
@@ -1369,7 +1205,7 @@ impl State {
                 if is_yes(&v) {
                     self.satisfy(line, "the sent copy is rmut's default");
                 } else {
-                    self.no_copy = true;
+                    self.cfg.mail.copy = Some(false);
                 }
             }
             "forward_decode" => {
@@ -1381,20 +1217,42 @@ impl State {
             }
             // mutt's older name for use_envelope_from is envelope_from.
             "envelope_from" => self.set("use_envelope_from", value, line),
-            name if SEND_ODDS.contains(&name) => {
-                let key = SEND_ODDS.iter().find(|k| **k == name).copied().unwrap_or_default();
-                let toml = match key {
-                    "envelope_from_address" | "dsn_notify" | "dsn_return" => quote(&v),
-                    "fcc_attach" | "forward_edit" => match v.trim().to_lowercase().as_str() {
-                        want @ ("yes" | "no" | "ask-yes" | "ask-no") => quote(want),
-                        _ => {
-                            return self.skip(line, "a quadoption wants yes / no / ask-yes / ask-no");
-                        }
-                    },
-                    _ => is_yes(&v).to_string(),
+            "envelope_from_address" => self.cfg.mail.envelope_from_address = Some(v),
+            "dsn_notify" => self.cfg.mail.dsn_notify = Some(v),
+            "dsn_return" => self.cfg.mail.dsn_return = Some(v),
+            "fcc_attach" | "forward_edit" => {
+                let want = match v.trim().to_lowercase().as_str() {
+                    "yes" => Quad::Yes,
+                    "no" => Quad::No,
+                    "ask-yes" => Quad::AskYes,
+                    "ask-no" => Quad::AskNo,
+                    _ => return self.skip(line, "a quadoption wants yes / no / ask-yes / ask-no"),
                 };
-                self.send_odds.insert(key, toml);
+                match name {
+                    "fcc_attach" => self.cfg.mail.fcc_attach = Some(want),
+                    _ => self.cfg.mail.forward_edit = Some(want),
+                }
             }
+            // Written even when off, rmut's default, as they were read.
+            "use_envelope_from" | "reply_self" | "fcc_clear" => {
+                let on = is_yes(&v);
+                let key = match name {
+                    "use_envelope_from" => {
+                        self.cfg.mail.use_envelope_from = on;
+                        "use_envelope_from"
+                    }
+                    "reply_self" => {
+                        self.cfg.mail.reply_self = on;
+                        "reply_self"
+                    }
+                    _ => {
+                        self.cfg.mail.fcc_clear = on;
+                        "fcc_clear"
+                    }
+                };
+                self.pin("mail", key, on);
+            }
+            "mime_forward_rest" => self.cfg.mail.mime_forward_rest = Some(is_yes(&v)),
             "imap_peek" => {
                 if is_yes(&v) {
                     self.satisfy(line, "fetches use BODY.PEEK; \\Seen is set only on sync");
@@ -1406,15 +1264,15 @@ impl State {
                 if is_yes(value) {
                     self.satisfy(line, "the index scrolls a line at a time by default");
                 } else {
-                    self.no_menu_scroll = true;
+                    self.cfg.ui.menu_scroll = Some(false);
                 }
             }
             "imap_authenticators" | "smtp_authenticators" => {
                 let m = v.to_lowercase();
                 if m.contains("oauthbearer") {
-                    self.oauth = Some("oauthbearer".into());
+                    self.oauth = Some(AuthKind::OAuthBearer);
                 } else if m.contains("xoauth2") {
-                    self.oauth = Some("xoauth2".into());
+                    self.oauth = Some(AuthKind::XOAuth2);
                 } else if m.contains("plain") || m.contains("login") {
                     self.satisfy(line, "rmut negotiates AUTH PLAIN/LOGIN by itself");
                 } else {
@@ -1466,7 +1324,7 @@ impl State {
             (name.is_some() || email.is_some()).then_some((name, email))
         };
         if let Some((name, email)) = identity_sets() {
-            self.identity_rules.push(IdRule {
+            self.cfg.identities.push(IdentityRule {
                 folder: folder_hook.then(|| glob.clone()),
                 recipient: (!folder_hook).then_some(glob),
                 name,
@@ -1479,7 +1337,10 @@ impl State {
             return;
         }
         match crate::command::parse(command) {
-            Ok(cmds) if !cmds.is_empty() => self.folder_hook_lines.push((glob, command.clone())),
+            Ok(cmds) if !cmds.is_empty() => self.cfg.folder_hooks.push(FolderHook {
+                folder: glob,
+                command: command.clone(),
+            }),
             Ok(_) => self.skip(line, "the hook command does nothing"),
             Err(err) => self.skip(line, &err),
         }
@@ -1499,11 +1360,14 @@ impl State {
         match crate::command::parse(command) {
             Ok(cmds) if !cmds.is_empty() => {
                 let table = if cmd == "message-hook" {
-                    &mut self.message_hooks
+                    &mut self.cfg.message_hooks
                 } else {
-                    &mut self.reply_hooks
+                    &mut self.cfg.reply_hooks
                 };
-                table.push((pattern.clone(), command.clone()));
+                table.push(MessageHook {
+                    pattern: pattern.clone(),
+                    command: command.clone(),
+                });
             }
             Ok(_) => self.skip(line, "the hook command does nothing"),
             Err(err) => self.skip(line, &err),
@@ -1524,9 +1388,13 @@ impl State {
             self.skip(line, &format!("pattern does not translate: {err}"));
             return;
         }
-        self.fcc_hooks.push((expanded, mailbox.clone()));
+        // The mailbox is expanded at the end, when $folder is known.
+        self.cfg.fcc_hooks.push(FccHook {
+            pattern: expanded,
+            mailbox: mailbox.clone(),
+        });
         if cmd == "fcc-save-hook" && matches!(pattern.as_str(), "." | ".*" | "~A") {
-            self.save_default = Some(mailbox.clone());
+            self.cfg.mail.save = Some(mailbox.clone());
         }
     }
 
@@ -1564,8 +1432,8 @@ impl State {
         let mut used = false;
         for menu in menus.split(',') {
             let table = match menu {
-                "index" => &mut self.keys_index,
-                "pager" => &mut self.keys_pager,
+                "index" => &mut self.cfg.keys.index,
+                "pager" => &mut self.cfg.keys.pager,
                 _ => continue,
             };
             let actions = match menu {
@@ -1574,7 +1442,7 @@ impl State {
             };
             match actions {
                 Some(action) => {
-                    table.insert(action, key.clone());
+                    table.insert(action.to_string(), key.clone());
                     used = true;
                 }
                 None => self.skip(line, &format!("no rmut action for {function} in {menu}")),
@@ -1610,8 +1478,8 @@ impl State {
         let mut used = false;
         for menu in menus.split(',') {
             let table = match menu {
-                "index" => &mut self.macros_index,
-                "pager" => &mut self.macros_pager,
+                "index" => &mut self.cfg.macros.index,
+                "pager" => &mut self.cfg.macros.pager,
                 _ => continue,
             };
             table.insert(key.clone(), sequence.clone());
@@ -1629,9 +1497,9 @@ impl State {
         let mime = mime.to_lowercase();
         if !add {
             if mime == "*" {
-                self.filters.clear();
+                self.cfg.filters.clear();
             } else {
-                self.filters.remove(&mime);
+                self.cfg.filters.remove(&mime);
             }
             return;
         }
@@ -1640,7 +1508,7 @@ impl State {
                 self.satisfy(line, "PGP is handled natively");
             }
             _ => {
-                self.filters.entry(mime).or_default();
+                self.cfg.filters.entry(mime).or_default();
             }
         }
     }
@@ -1664,48 +1532,44 @@ impl State {
         if let Some(n) = object.strip_prefix("quoted")
             && let Ok(depth) = if n.is_empty() { Ok(0usize) } else { n.parse() }
         {
-            self.quoted_colors.insert(depth, vivid);
+            let key = match depth {
+                0 => "quoted".to_string(),
+                n => format!("quoted{n}"),
+            };
+            self.cfg.colors.insert(key, vivid);
             return;
         }
+        let colors = &mut self.cfg.colors;
+        let mut put = |key: &str, value: &String| {
+            colors.insert(key.to_string(), value.clone());
+        };
         match (object.as_str(), args.get(3).map(String::as_str)) {
             ("status", _) => {
-                self.colors.insert("status_fg", fg);
-                self.colors.insert("status_bg", bg);
+                put("status_fg", &fg);
+                put("status_bg", &bg);
             }
             ("search", _) => {
                 if fg != "default" {
-                    self.colors.insert("search_fg", fg.clone());
+                    put("search_fg", &fg);
                 }
                 if bg != "default" {
-                    self.colors.insert("search_bg", bg.clone());
+                    put("search_bg", &bg);
                 }
             }
-            ("body", Some(regex)) => {
-                self.color_body_rules.push((regex.to_string(), fg, bg));
-            }
-            ("header" | "hdrdefault", _) => {
-                self.colors.insert("header", fg);
-            }
-            ("error", _) => {
-                self.colors.insert("error", vivid);
-            }
+            ("body", Some(regex)) => self.cfg.color_body.push(rule(regex, &fg, &bg)),
+            ("header" | "hdrdefault", _) => put("header", &fg),
+            ("error", _) => put("error", &vivid),
             // rmut has a slot of its own for these three, but a slot
             // carries one colour: a line that paints a background as
             // well keeps both, as a rule, which is what it looked
             // like in mutt.
-            ("index", Some("~D")) if bg == "default" => {
-                self.colors.insert("deleted", vivid);
-            }
-            ("index", Some("~F")) if bg == "default" => {
-                self.colors.insert("flagged", vivid);
-            }
-            ("index", Some("~T")) if bg == "default" => {
-                self.colors.insert("tagged", vivid);
-            }
+            ("index", Some("~D")) if bg == "default" => put("deleted", &vivid),
+            ("index", Some("~F")) if bg == "default" => put("flagged", &vivid),
+            ("index", Some("~T")) if bg == "default" => put("tagged", &vivid),
             // Any other pattern rmut's engine parses becomes a
             // [[color_index]] rule.
             ("index", Some(pattern)) if crate::pattern::parse(pattern).is_ok() => {
-                self.color_index_rules.push((pattern.to_string(), fg, bg));
+                self.cfg.color_index.push(rule(pattern, &fg, &bg));
             }
             _ => self.skip(line, "no rmut color slot"),
         }
@@ -1713,75 +1577,12 @@ impl State {
 
     // ---- output ----
 
+    /// The config as TOML: the settings are `toml`'s serialization of
+    /// the [`Config`] (so only what differs from rmut's defaults, plus
+    /// the pinned keys), and around them, as comments, what the reader
+    /// should know about them and what became of every other line.
     fn to_toml(&self) -> String {
-        let mut out = String::from("# generated by rmut --import-muttrc; review before use\n");
-        if self.name.is_some()
-            || self.email.is_some()
-            || self.reverse_name
-            || self.no_reverse_realname
-        {
-            out += "\n[identity]\n";
-            if let Some(n) = &self.name {
-                out += &format!("name = {}\n", quote(n));
-            }
-            if let Some(e) = &self.email {
-                out += &format!("email = {}\n", quote(e));
-            }
-            if self.reverse_name {
-                out += "reverse_name = true\n";
-            }
-            if self.no_reverse_realname {
-                out += "reverse_realname = false\n";
-            }
-        }
-        for rule in &self.identity_rules {
-            out += "\n[[identities]]\n";
-            if let Some(f) = &rule.folder {
-                out += &format!("folder = {}\n", quote(f));
-            }
-            if let Some(r) = &rule.recipient {
-                out += &format!("recipient = {}\n", quote(r));
-            }
-            if let Some(n) = &rule.name {
-                out += &format!("name = {}\n", quote(n));
-            }
-            if let Some(e) = &rule.email {
-                out += &format!("email = {}\n", quote(e));
-            }
-        }
-        for (glob, command) in &self.folder_hook_lines {
-            out += &format!(
-                "\n[[folder_hooks]]\nfolder = {}\ncommand = {}\n",
-                quote(glob),
-                quote(command)
-            );
-        }
-        for (table, hooks) in [
-            ("message_hooks", &self.message_hooks),
-            ("reply_hooks", &self.reply_hooks),
-        ] {
-            for (pattern, command) in hooks {
-                out += &format!(
-                    "\n[[{table}]]\npattern = {}\ncommand = {}\n",
-                    quote(pattern),
-                    quote(command)
-                );
-            }
-        }
-        for (pattern, mailbox) in &self.fcc_hooks {
-            out += &format!(
-                "\n[[fcc_hooks]]\npattern = {}\nmailbox = {}\n",
-                quote(pattern),
-                quote(&self.expand_mailbox(mailbox))
-            );
-        }
-        for (address, key) in &self.crypt_hooks {
-            out += &format!(
-                "\n[[crypt_hooks]]\naddress = {}\nkey = {}\n",
-                quote(address),
-                quote(key)
-            );
-        }
+        let mut cfg = self.cfg.clone();
         // A full URL in spoolfile also identifies the IMAP server when
         // $folder is local or unset.
         let imap = self
@@ -1789,6 +1590,72 @@ impl State {
             .as_deref()
             .filter(|f| is_imap_url(f))
             .or_else(|| self.spoolfile.as_deref().filter(|s| is_imap_url(s)));
+        self.place_mailboxes(&mut cfg, imap);
+        let mut notes = setting_notes(&cfg);
+        let mut skipped = self.skipped.clone();
+        let mut account_pins = Vec::new();
+        if imap.is_some() || self.smtp_url.is_some() {
+            let (account, pins) = self.account(imap, &mut notes, &mut skipped);
+            cfg.accounts.push(account);
+            account_pins = pins;
+        } else if self.imap_pass.is_some() || self.smtp_pass.is_some() {
+            skipped.push(
+                "set imap_pass/smtp_pass = (redacted)  (no IMAP/SMTP server, nowhere to put it)"
+                    .into(),
+            );
+        }
+        let mut out = String::from("# generated by rmut --import-muttrc; review before use\n");
+        match self.settings(&cfg, account_pins) {
+            Ok(settings) => {
+                comment_block(&mut out, "notes on the settings below:", &notes);
+                if !settings.is_empty() {
+                    out.push('\n');
+                    out.push_str(&settings);
+                }
+            }
+            Err(err) => comment_block(&mut out, "the settings could not be written:", &[err]),
+        }
+        comment_block(
+            &mut out,
+            "satisfied by rmut's defaults (nothing to configure):",
+            &self.satisfied,
+        );
+        comment_block(&mut out, "rmut does these its own way:", &self.differs);
+        comment_block(&mut out, "not imported:", &skipped);
+        out
+    }
+
+    /// `cfg` as TOML, with the pinned keys put back where serializing
+    /// left them out as defaults.
+    fn settings(
+        &self,
+        cfg: &Config,
+        account_pins: Vec<(&'static str, toml::Value)>,
+    ) -> Result<String, String> {
+        let mut table = toml::Table::try_from(cfg).map_err(|e| e.to_string())?;
+        for ((section, key), value) in &self.pins {
+            let section = table
+                .entry(*section)
+                .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+            if let toml::Value::Table(section) = section {
+                section.insert(key.to_string(), value.clone());
+            }
+        }
+        if let Some(toml::Value::Array(accounts)) = table.get_mut("accounts")
+            && let Some(toml::Value::Table(account)) = accounts.last_mut()
+        {
+            for (key, value) in account_pins {
+                account.insert(key.to_string(), value);
+            }
+        }
+        toml::to_string(&table).map_err(|e| e.to_string())
+    }
+
+    /// The mailbox names, now that $folder is known: the spool first
+    /// in the list, every +/= name expanded, and the sent copy left to
+    /// the account when the mail is on an IMAP server.
+    fn place_mailboxes(&self, cfg: &mut Config, imap: Option<&str>) {
+        let mail = &mut cfg.mail;
         let mut mailboxes = Vec::new();
         if let Some(spool) = &self.spoolfile {
             mailboxes.push(match imap {
@@ -1802,632 +1669,71 @@ impl State {
                 None => self.expand_mailbox(spool),
             });
         }
-        for m in &self.mailboxes {
-            if !mailboxes.contains(m) {
-                mailboxes.push(m.clone());
+        for m in std::mem::take(&mut mail.mailboxes) {
+            if !mailboxes.contains(&m) {
+                mailboxes.push(m);
             }
         }
-        let sent_local = self.sent.as_deref().filter(|_| imap.is_none());
+        mail.mailboxes = mailboxes;
         // $folder itself is worth carrying over: rmut expands +x / =x
         // at runtime too, which is what makes an imported macro like
         // "<save-message>=archive<enter>" land in the right mailbox.
-        let folder_setting = self.folder.clone().filter(|f| !is_imap_url(f));
-        if folder_setting.is_some()
-            || !mailboxes.is_empty()
-            || sent_local.is_some()
-            || self.postponed.is_some()
-            || self.sendmail.is_some()
-            || self.editor.is_some()
-            || self.poll_seconds.is_some()
-            || self.print.is_some()
-            || self.query_command.is_some()
-            || self.display_filter.is_some()
-            || self.trash.is_some()
-            || self.save_default.is_some()
-            || self.forward_attach
-            || self.forward_ask
-            || self.fast_reply
-            || self.imap_list_subscribed
-            || self.quit.is_some()
-            || self.postpone.is_some()
-            || self.recall.is_some()
-            || self.confirmappend
-            || self.save_name
-            || self.force_name
-            || self.alias_file.is_some()
-            || self.attribution.is_some()
-            || self.indent_string.is_some()
-            || self.reply_regexp.is_some()
-            || self.simple_search.is_some()
-            || self.no_wrap_search
-            || self.forward_format.is_some()
-            || self.include.is_some()
-            || self.ask_cc
-            || self.ask_bcc
-            || self.autoedit
-            || self.no_copy
-            || self.new_mail_command.is_some()
-            || self.edit_headers_on
-            || !self.lists.is_empty()
-            || !self.subscribed.is_empty()
-            || !self.alternates.is_empty()
-            || !self.my_hdr.is_empty()
-            || self.metoo
-            || self.no_mark_old
-            || self.no_delete_untag
-            || self.flag_safe
-            || self.maildir_trash
-            || self.no_mail_check_recent
-            || self.no_check_new
-            || self.sort_alias.is_some()
-            || self.shell.is_some()
-            || self.tmpdir.is_some()
-            || self.ispell.is_some()
-            || self.print_confirm.is_some()
-            || self.forward_quote
-            || self.signature.is_some()
-            || self.no_sig_dashes
-            || self.sig_on_top
-            || self.hostname.is_some()
-            || self.user_agent
-            || self.abort_nosubject.is_some()
-            || self.no_abort_unmodified
-            || self.text_flowed
-            || self.delete.is_some()
-            || self.abort_noattach.is_some()
-            || self.attach_keyword.is_some()
-            || !self.send_odds.is_empty()
-        {
-            out += "\n[mail]\n";
-            if let Some(f) = &folder_setting {
-                out += &format!("folder = {}\n", quote(f));
-            }
-            for (key, values) in [
-                ("lists", &self.lists),
-                ("subscribed", &self.subscribed),
-                ("alternates", &self.alternates),
-                ("my_hdr", &self.my_hdr),
-            ] {
-                if !values.is_empty() {
-                    let list: Vec<String> = values.iter().map(|v| quote(v)).collect();
-                    out += &format!("{key} = [{}]\n", list.join(", "));
-                }
-            }
-            if !mailboxes.is_empty() {
-                let list: Vec<String> = mailboxes.iter().map(|m| quote(m)).collect();
-                out += &format!("mailboxes = [{}]\n", list.join(", "));
-            }
-            if let Some(s) = sent_local {
-                out += &format!("sent = {}\n", quote(&self.expand_mailbox(s)));
-            }
-            if let Some(p) = &self.postponed {
-                out += &format!("postponed = {}\n", quote(&self.expand_mailbox(p)));
-            }
-            if let Some(s) = &self.sendmail {
-                out += &format!("sendmail = {}\n", quote(s));
-            }
-            if let Some(e) = &self.editor {
-                out += &format!("editor = {}\n", quote(e));
-            }
-            if let Some(n) = self.poll_seconds {
-                out += &format!("poll_seconds = {n}\n");
-            }
-            if let Some(p) = &self.print {
-                out += &format!("print = {}\n", quote(p));
-            }
-            if let Some(q) = &self.query_command {
-                out += &format!("query_command = {}\n", quote(q));
-            }
-            if let Some(f) = &self.display_filter {
-                out += &format!("display_filter = {}\n", quote(f));
-            }
-            if let Some(t) = &self.trash {
-                out += &format!("trash = {}\n", quote(&self.expand_mailbox(t)));
-            }
-            if let Some(save) = &self.save_default {
-                out += &format!("save = {}\n", quote(&self.expand_mailbox(save)));
-            }
-            if self.forward_ask {
-                out += "forward = \"ask\"\n";
-            } else if self.forward_attach {
-                out += "forward = \"attach\"\n";
-            }
-            if self.fast_reply {
-                out += "fast_reply = true\n";
-            }
-            if self.imap_list_subscribed {
-                out += "imap_list_subscribed = true\n";
-            }
-            if let Some(v) = &self.postpone {
-                out += &format!("postpone = {}\n", quote(v));
-            }
-            if let Some(v) = &self.recall {
-                out += &format!("recall = {}\n", quote(v));
-            }
-            if let Some(v) = &self.quit {
-                out += &format!("quit = {}\n", quote(v));
-            }
-            if self.confirmappend {
-                out += "confirmappend = true\n";
-            }
-            if self.save_name {
-                out += "save_name = true\n";
-            }
-            if self.force_name {
-                out += "force_name = true\n";
-            }
-            if let Some(v) = &self.alias_file {
-                out += &format!("alias_file = {}\n", quote(v));
-            }
-            if let Some(v) = &self.attribution {
-                out += &format!("attribution = {}\n", quote(v));
-            }
-            if let Some(v) = &self.indent_string {
-                out += &format!("indent_string = {}\n", quote(v));
-            }
-            if let Some(v) = &self.reply_regexp {
-                out += &format!("reply_regexp = {}\n", quote(v));
-            }
-            if let Some(v) = &self.simple_search {
-                out += &format!("simple_search = {}\n", quote(v));
-            }
-            if self.no_wrap_search {
-                out += "wrap_search = false\n";
-            }
-            if let Some(v) = &self.forward_format {
-                out += &format!("forward_format = {}\n", quote(v));
-            }
-            if let Some(v) = &self.include {
-                out += &format!("include = {}\n", quote(v));
-            }
-            if self.ask_cc {
-                out += "ask_cc = true\n";
-            }
-            if self.ask_bcc {
-                out += "ask_bcc = true\n";
-            }
-            if self.autoedit {
-                out += "autoedit = true\n";
-            }
-            if self.no_copy {
-                out += "copy = false\n";
-            }
-            if self.metoo {
-                out += "metoo = true\n";
-            }
-            if self.no_mark_old {
-                out += "mark_old = false\n";
-            }
-            if self.no_delete_untag {
-                out += "delete_untag = false\n";
-            }
-            if self.flag_safe {
-                out += "flag_safe = true\n";
-            }
-            if self.maildir_trash {
-                out += "maildir_trash = true\n";
-            }
-            if self.no_mail_check_recent {
-                out += "mail_check_recent = false\n";
-            }
-            if self.no_check_new {
-                out += "check_new = false\n";
-            }
-            if let Some(v) = &self.sort_alias {
-                out += &format!("sort_alias = {}\n", quote(v));
-            }
-            if let Some(v) = &self.shell {
-                out += &format!("shell = {}\n", quote(v));
-            }
-            if let Some(v) = &self.tmpdir {
-                out += &format!("tmpdir = {}\n", quote(v));
-            }
-            if let Some(v) = &self.ispell {
-                out += &format!("ispell = {}\n", quote(v));
-            }
-            if let Some(v) = &self.print_confirm {
-                out += &format!("print_confirm = {}\n", quote(v));
-            }
-            if self.forward_quote {
-                out += "forward_quote = true\n";
-            }
-            if let Some(v) = &self.signature {
-                out += &format!("signature = {}\n", quote(v));
-            }
-            if self.no_sig_dashes {
-                out += "sig_dashes = false\n";
-            }
-            if self.sig_on_top {
-                out += "sig_on_top = true\n";
-            }
-            if let Some(v) = &self.hostname {
-                out += &format!("hostname = {}\n", quote(v));
-            }
-            if self.user_agent {
-                out += "user_agent = true\n";
-            }
-            if let Some(v) = &self.abort_nosubject {
-                out += &format!("abort_nosubject = {}\n", quote(v));
-            }
-            if self.no_abort_unmodified {
-                out += "abort_unmodified = false\n";
-            }
-            if self.text_flowed {
-                out += "text_flowed = true\n";
-            }
-            if let Some(v) = &self.delete {
-                out += &format!("delete = {}\n", quote(v));
-            }
-            if let Some(v) = &self.abort_noattach {
-                out += &format!("abort_noattach = {}\n", quote(v));
-            }
-            if let Some(v) = &self.attach_keyword {
-                out += &format!("attach_keyword = {}\n", quote(v));
-            }
-            if let Some(c) = &self.new_mail_command {
-                out += &format!("new_mail_command = {}\n", quote(c));
-            }
-            if self.edit_headers_on {
-                out += "edit_headers = true\n";
-            }
-            for (key, value) in &self.send_odds {
-                out += &format!("{key} = {value}\n");
-            }
+        mail.folder = self.folder.clone().filter(|f| !is_imap_url(f));
+        mail.sent = mail
+            .sent
+            .take()
+            .filter(|_| imap.is_none())
+            .map(|s| self.expand_mailbox(&s));
+        let named = [&mut mail.postponed, &mut mail.trash, &mut mail.save];
+        for m in named.into_iter().flatten() {
+            *m = self.expand_mailbox(m);
         }
-        if self.index_format.is_some()
-            || self.sort.is_some()
-            || self.sort_aux.is_some()
-            || self.date_format.is_some()
-            || self.collapse_unread_off
-            || self.uncollapse_jump
-            || self.hide_thread_subject
-            || self.no_uncollapse_new
-            || self.strict_threads
-            || self.sort_re_off
-        {
-            out += "\n[index]\n";
-            if let Some(f) = &self.index_format {
-                out += "# rmut renders %C %Z %d %F %L %c %l %s and %?X?then&else? conditionals\n";
-                out += &format!("format = {}\n", quote(f));
-            }
-            if let Some(sort) = &self.sort {
-                out += &format!("sort = {}\n", quote(sort));
-            }
-            if let Some(aux) = &self.sort_aux {
-                out += &format!("sort_aux = {}\n", quote(aux));
-            }
-            if let Some(df) = &self.date_format {
-                out += &format!("date_format = {}\n", quote(df));
-            }
-            if self.collapse_unread_off {
-                out += "collapse_unread = false\n";
-            }
-            if self.uncollapse_jump {
-                out += "uncollapse_jump = true\n";
-            }
-            if self.hide_thread_subject {
-                out += "hide_thread_subject = true\n";
-            }
-            if self.no_uncollapse_new {
-                out += "uncollapse_new = false\n";
-            }
-            if self.strict_threads {
-                out += "strict_threads = true\n";
-            }
-            if self.sort_re_off {
-                out += "sort_re = false\n";
-            }
+        for hook in &mut cfg.fcc_hooks {
+            hook.mailbox = self.expand_mailbox(&hook.mailbox);
         }
-        if self.pager_index_lines.is_some()
-            || self.pager_context.is_some()
-            || self.search_context.is_some()
-            || self.quote_regexp.is_some()
-            || self.pager_format.is_some()
-            || self.wrap.is_some()
-            || self.tilde
-            || !self.hdr_ignore.is_empty()
-            || !self.hdr_unignore.is_empty()
-            || !self.hdr_order.is_empty()
-            || self.no_reflow_text
-            || self.pager_stop
-            || self.markers_off
-            || self.smart_wrap_off
-            || !self.alternative_order.is_empty()
-        {
-            out += "\n[pager]\n";
-            if let Some(n) = self.pager_index_lines {
-                out += &format!("index_lines = {n}\n");
-            }
-            if let Some(n) = self.pager_context {
-                out += &format!("context = {n}\n");
-            }
-            if let Some(n) = self.search_context {
-                out += &format!("search_context = {n}\n");
-            }
-            if let Some(re) = &self.quote_regexp {
-                out += &format!("quote_regexp = {}\n", quote(re));
-            }
-            for (key, list) in [
-                ("ignore", &self.hdr_ignore),
-                ("unignore", &self.hdr_unignore),
-                ("hdr_order", &self.hdr_order),
-            ] {
-                if !list.is_empty() {
-                    let items: Vec<String> = list.iter().map(|s| quote(s)).collect();
-                    out += &format!("{key} = [{}]\n", items.join(", "));
-                }
-            }
-            if let Some(f) = &self.pager_format {
-                out += "# rmut renders %C %m %n %s %Z %P %f and %>X here\n";
-                out += &format!("format = {}\n", quote(f));
-            }
-            if let Some(n) = self.wrap {
-                out += &format!("wrap = {n}\n");
-            }
-            if self.tilde {
-                out += "tilde = true\n";
-            }
-            if self.no_reflow_text {
-                out += "reflow_text = false\n";
-            }
-            if self.pager_stop {
-                out += "pager_stop = true\n";
-            }
-            if self.markers_off {
-                out += "markers = false\n";
-            }
-            if self.smart_wrap_off {
-                out += "smart_wrap = false\n";
-            }
-            if !self.alternative_order.is_empty() {
-                let items: Vec<String> = self.alternative_order.iter().map(|s| quote(s)).collect();
-                out += &format!("alternative_order = [{}]\n", items.join(", "));
-            }
-        }
-        if !self.filters.is_empty() {
-            out += "\n[filters]\n# auto_view: an empty command means rmut takes it from your\n# mailcap (the first copiousoutput entry), as mutt does; put a\n# command here to override it\n";
-            for (mime, command) in &self.filters {
-                out += &format!("{} = {}\n", quote(mime), quote(command));
-            }
-        }
-        if !self.colors.is_empty() || !self.quoted_colors.is_empty() {
-            out += "\n[colors]\n";
-            for (k, v) in &self.colors {
-                out += &format!("{k} = {}\n", quote(v));
-            }
-            for (n, v) in &self.quoted_colors {
-                let key = if *n == 0 {
-                    "quoted".to_string()
-                } else {
-                    format!("quoted{n}")
-                };
-                out += &format!("{key} = {}\n", quote(v));
-            }
-        }
-        for (pattern, fg, bg) in &self.color_index_rules {
-            out += "\n[[color_index]]\n";
-            out += &format!("pattern = {}\n", quote(pattern));
-            if fg != "default" {
-                out += &format!("fg = {}\n", quote(fg));
-            }
-            if bg != "default" {
-                out += &format!("bg = {}\n", quote(bg));
-            }
-        }
-        for (pattern, fg, bg) in &self.color_body_rules {
-            out += "\n[[color_body]]\n";
-            out += &format!("pattern = {}\n", quote(pattern));
-            if fg != "default" {
-                out += &format!("fg = {}\n", quote(fg));
-            }
-            if bg != "default" {
-                out += &format!("bg = {}\n", quote(bg));
-            }
-        }
-        if self.sidebar_visible || self.sidebar_width.is_some() {
-            out += "\n[sidebar]\n";
-            if self.sidebar_visible {
-                out += "visible = true\n";
-            }
-            if let Some(width) = self.sidebar_width {
-                out += &format!("width = {width}\n");
-            }
-        }
-        if self.connect_timeout.is_some() || self.certificate_file.is_some() || self.no_system_cas {
-            out += "\n[net]\n";
-            if let Some(secs) = self.connect_timeout {
-                out += &format!("connect_timeout = {secs}\n");
-            }
-            if let Some(path) = &self.certificate_file {
-                out += &format!("certificate_file = {}\n", quote(path));
-            }
-            if self.no_system_cas {
-                out += "system_cas = false\n";
-            }
-        }
-        if self.status_format.is_some()
-            || self.title_format.is_some()
-            || self.history_file.is_some()
-            || self.status_on_top
-            || self.arrow_cursor
-            || self.no_menu_scroll
-            || self.menu_context.is_some()
-            || self.no_menu_move_off
-            || self.no_help
-            || self.sort_browser.is_some()
-            || self.status_chars.is_some()
-            || self.set_title
-            || self.no_beep
-            || self.beep_new
-            || self.no_wait_key
-        {
-            out += "\n[ui]\n";
-            if let Some(sf) = &self.status_format {
-                out += "# rmut renders %f %m %M %n %u %d %F %t %s %V %r %v and\n";
-                out += "# %?X?then&else? conditionals; other specifiers show literally\n";
-                out += &format!("status_format = {}\n", quote(sf));
-            }
-            if self.set_title {
-                out += "set_title = true\n";
-            }
-            if let Some(v) = &self.history_file {
-                out += &format!("history_file = {}\n", quote(v));
-            }
-            if self.status_on_top {
-                out += "status_on_top = true\n";
-            }
-            if self.arrow_cursor {
-                out += "arrow_cursor = true\n";
-            }
-            if self.no_menu_scroll {
-                out += "menu_scroll = false\n";
-            }
-            if let Some(n) = self.menu_context {
-                out += &format!("menu_context = {n}\n");
-            }
-            if self.no_menu_move_off {
-                out += "menu_move_off = false\n";
-            }
-            if self.no_help {
-                out += "help = false\n";
-            }
-            if let Some(v) = &self.sort_browser {
-                out += &format!("sort_browser = {}\n", quote(v));
-            }
-            if let Some(v) = &self.status_chars {
-                out += &format!("status_chars = {}\n", quote(v));
-            }
-            if let Some(tf) = &self.title_format {
-                out += &format!("title_format = {}\n", quote(tf));
-            }
-            if self.no_beep {
-                out += "beep = false\n";
-            }
-            if self.beep_new {
-                out += "beep_new = true\n";
-            }
-            if self.no_wait_key {
-                out += "wait_key = false\n";
-            }
-        }
-        for (section, table) in [("index", &self.keys_index), ("pager", &self.keys_pager)] {
-            if !table.is_empty() {
-                out += &format!("\n[keys.{section}]\n");
-                for (action, key) in table {
-                    out += &format!("{action} = {}\n", quote(key));
-                }
-            }
-        }
-        for (section, table) in [("index", &self.macros_index), ("pager", &self.macros_pager)] {
-            if !table.is_empty() {
-                out += &format!("\n[macros.{section}]\n");
-                for (key, sequence) in table {
-                    out += &format!("{} = {}\n", quote(key), quote(sequence));
-                }
-            }
-        }
-        if self.sign_key.is_some()
-            || self.sign_by_default
-            || self.encrypt_by_default
-            || self.reply_sign
-            || self.reply_encrypt
-            || self.reply_sign_encrypted
-            || self.opportunistic_encrypt
-            || self.protect_subject.is_some()
-            || self.subject_placeholder.is_some()
-            || self.postpone_encrypt
-            || self.save_protected_subject
-        {
-            out += "\n[pgp]\n";
-            if let Some(k) = &self.sign_key {
-                out += &format!("sign_key = {}\n", quote(k));
-            }
-            if self.sign_by_default {
-                out += "sign_by_default = true\n";
-            }
-            if self.encrypt_by_default {
-                out += "encrypt_by_default = true\n";
-            }
-            if self.reply_sign {
-                out += "reply_sign = true\n";
-            }
-            if self.reply_encrypt {
-                out += "reply_encrypt = true\n";
-            }
-            if self.reply_sign_encrypted {
-                out += "reply_sign_encrypted = true\n";
-            }
-            if self.opportunistic_encrypt {
-                out += "opportunistic_encrypt = true\n";
-            }
-            if let Some(on) = self.protect_subject {
-                out += &format!("protect_subject = {on}\n");
-            }
-            if let Some(p) = &self.subject_placeholder {
-                out += &format!("subject_placeholder = {}\n", quote(p));
-            }
-            if self.postpone_encrypt {
-                out += "postpone_encrypt = true\n";
-            }
-            if self.save_protected_subject {
-                out += "save_protected_subject = true\n";
-            }
-        }
-        let mut skipped = self.skipped.clone();
-        if imap.is_some() || self.smtp_url.is_some() {
-            out += &self.account_toml(imap, &mut skipped);
-        } else if self.imap_pass.is_some() || self.smtp_pass.is_some() {
-            skipped.push(
-                "set imap_pass/smtp_pass = (redacted)  (no IMAP/SMTP server, nowhere to put it)"
-                    .into(),
-            );
-        }
-        if !self.satisfied.is_empty() {
-            out += "\n# satisfied by rmut's defaults (nothing to configure):\n";
-            for s in &self.satisfied {
-                out += &format!("#   {s}\n");
-            }
-        }
-        if !self.differs.is_empty() {
-            out += "\n# rmut does these its own way:\n";
-            for s in &self.differs {
-                out += &format!("#   {s}\n");
-            }
-        }
-        if !skipped.is_empty() {
-            out += "\n# not imported:\n";
-            for s in &skipped {
-                out += &format!("#   {s}\n");
-            }
-        }
-        out
     }
 
-    /// The password lines of the account: imap_pass, or smtp_pass when
-    /// it is the only one given, or a placeholder to fill in.
-    fn password_toml(&self, out: &mut String, skipped: &mut Vec<String>) {
+    /// The account's credential: imap_pass, or smtp_pass when it is
+    /// the only one given, or a placeholder command to fill in.
+    fn password(&self, account: &mut Account, notes: &mut Vec<String>, skipped: &mut Vec<String>) {
         match (&self.imap_pass, &self.smtp_pass) {
             (Some(a), Some(b)) if a != b => {
-                *out += "# imported from imap_pass; consider password_command instead\n";
-                *out += &format!("password = {}\n", quote(a));
+                notes.push(
+                    "[[accounts]] password: imported from imap_pass; consider password_command instead"
+                        .into(),
+                );
+                account.password = Some(a.clone());
                 skipped.push(
                     "set smtp_pass = (redacted)  (differs from imap_pass; rmut uses one password per account)"
                         .into(),
                 );
             }
             (Some(pass), _) | (None, Some(pass)) => {
-                *out += "# imported from imap_pass/smtp_pass; consider password_command instead\n";
-                *out += &format!("password = {}\n", quote(pass));
+                notes.push(
+                    "[[accounts]] password: imported from imap_pass/smtp_pass; consider password_command instead"
+                        .into(),
+                );
+                account.password = Some(pass.clone());
             }
             (None, None) => {
-                *out += "# TODO: set a command that prints the password (or password = \"...\"):\n";
-                *out += "password_command = \"pass show mail/TODO\"\n";
+                notes.push(
+                    "[[accounts]] password_command: TODO: set a command that prints the password (or password = \"...\")"
+                        .into(),
+                );
+                account.password_command = Some("pass show mail/TODO".into());
             }
         }
     }
 
-    fn account_toml(&self, folder_url: Option<&str>, skipped: &mut Vec<String>) -> String {
-        let mut out = format!("\n[[accounts]]\nname = {}\n", quote(ACCOUNT));
+    /// The `[[accounts]]` entry for the servers the muttrc names, and
+    /// the keys it set to what is the default anyway (a port, the sent
+    /// folder), to be written all the same.
+    fn account(
+        &self,
+        folder_url: Option<&str>,
+        notes: &mut Vec<String>,
+        skipped: &mut Vec<String>,
+    ) -> (Account, Vec<(&'static str, toml::Value)>) {
         // imap_user wins; then the user@ part of the folder/smtp URL.
         let url_user = folder_url
             .into_iter()
@@ -2437,14 +1743,17 @@ impl State {
             .imap_user
             .clone()
             .or(url_user)
-            .or_else(|| self.email.clone())
+            .or_else(|| self.cfg.identity.email.clone())
             .unwrap_or_else(|| "TODO".into());
-        out += &format!("user = {}\n", quote(&user));
-        if let Some(mech) = &self.oauth {
-            out += &format!("auth = {}\n", quote(mech));
-            out += "# TODO: set a command that prints a fresh access token\n";
-            out += "# (oauth2ms, mutt_oauth2.py, ...):\n";
-            out += "token_command = \"oauth2ms\"\n";
+        let mut account = Account::new(ACCOUNT, &user);
+        let mut pins = Vec::new();
+        if let Some(mech) = self.oauth {
+            account.auth = Some(mech);
+            notes.push(
+                "[[accounts]] token_command: TODO: set a command that prints a fresh access token (oauth2ms, mutt_oauth2.py, ...)"
+                    .into(),
+            );
+            account.token_command = Some("oauth2ms".into());
             if self.imap_pass.is_some() || self.smtp_pass.is_some() {
                 skipped.push(
                     "set imap_pass/smtp_pass = (redacted)  (the account authenticates with OAuth)"
@@ -2454,40 +1763,91 @@ impl State {
         } else {
             // One credential per account: imap_pass, or smtp_pass when
             // it is the only one given.
-            self.password_toml(&mut out, skipped);
+            self.password(&mut account, notes, skipped);
         }
         if let Some(url) = folder_url {
             let (_, host, port, tls) = split_url(url);
-            out += &format!("imap_host = {}\n", quote(host));
+            account.imap_host = Some(host.to_string());
             // imap:// means the standard port with STARTTLS (rmut
             // upgrades any non-993 port), never a plaintext connection.
             match (port, tls) {
-                (Some(p), _) => out += &format!("imap_port = {p}\n"),
-                (None, false) => out += "imap_port = 143\n",
+                (Some(p), _) => account.imap_port = p,
+                (None, false) => account.imap_port = 143,
                 (None, true) => {}
+            }
+            if port.is_some() {
+                pins.push(("imap_port", i64::from(account.imap_port).into()));
             }
         }
         if let Some(smtp) = &self.smtp_url {
             let (_, host, port, tls) = split_url(smtp);
-            out += &format!("smtp_host = {}\n", quote(host));
+            account.smtp_host = Some(host.to_string());
             match (port, tls) {
-                (Some(p), _) => out += &format!("smtp_port = {p}\n"),
+                (Some(p), _) => account.smtp_port = p,
                 // smtps:// default is implicit TLS on 465.
-                (None, true) => out += "smtp_port = 465\n",
+                (None, true) => account.smtp_port = 465,
                 (None, false) => {}
+            }
+            if port.is_some() {
+                pins.push(("smtp_port", i64::from(account.smtp_port).into()));
             }
         }
         if folder_url.is_some()
-            && let Some(sent) = &self.sent
+            && let Some(sent) = &self.cfg.mail.sent
         {
             let folder = if is_imap_url(sent) {
                 url_mailbox(sent)
             } else {
                 sent.trim_start_matches(['+', '=']).trim_matches('/').into()
             };
-            out += &format!("sent_folder = {}\n", quote(&folder));
+            pins.push(("sent_folder", folder.as_str().into()));
+            account.sent_folder = folder;
         }
-        out
+        (account, pins)
+    }
+}
+
+/// What the reader should know about some of the settings, which a
+/// comment next to the key would say if serializing kept comments.
+fn setting_notes(cfg: &Config) -> Vec<String> {
+    let mut notes = Vec::new();
+    if cfg.index.format.is_some() {
+        notes.push(
+            "[index] format: rmut renders %C %Z %d %F %L %c %l %s and %?X?then&else? conditionals"
+                .into(),
+        );
+    }
+    if cfg.pager.format.is_some() {
+        notes.push("[pager] format: rmut renders %C %m %n %s %Z %P %f and %>X here".into());
+    }
+    if !cfg.filters.is_empty() {
+        notes.push(
+            "[filters] auto_view: an empty command means rmut takes it from your mailcap (the first copiousoutput entry), as mutt does; put a command here to override it"
+                .into(),
+        );
+    }
+    if cfg.ui.status_format.is_some() {
+        notes.push(
+            "[ui] status_format: rmut renders %f %m %M %n %u %d %F %t %s %V %r %v and %?X?then&else? conditionals; other specifiers show literally"
+                .into(),
+        );
+    }
+    notes
+}
+
+/// A titled block of comment lines, after a blank line; nothing when
+/// there are no lines.
+fn comment_block(out: &mut String, title: &str, lines: &[String]) {
+    if lines.is_empty() {
+        return;
+    }
+    out.push_str("\n# ");
+    out.push_str(title);
+    out.push('\n');
+    for line in lines {
+        out.push_str("#   ");
+        out.push_str(line);
+        out.push('\n');
     }
 }
 
@@ -2526,12 +1886,6 @@ fn url_mailbox(url: &str) -> String {
     } else {
         path.to_string()
     }
-}
-
-/// A TOML string for `value`. The toml crate's own quoting, which
-/// escapes control characters as well as `\` and `"`.
-fn quote(value: &str) -> String {
-    toml::Value::String(value.to_string()).to_string()
 }
 
 /// mutt key syntax → rmut key syntax (None: no equivalent).
@@ -2630,6 +1984,17 @@ fn convert_sequence(seq: &str) -> Option<String> {
         }
     }
     Some(out)
+}
+
+/// A `[[color_index]]` / `[[color_body]]` rule; mutt's "default"
+/// means no color of its own, which is an unset one here.
+fn rule(pattern: &str, fg: &str, bg: &str) -> ColorRule {
+    let color = |c: &str| (c != "default").then(|| c.to_string());
+    ColorRule {
+        pattern: pattern.to_string(),
+        fg: color(fg),
+        bg: color(bg),
+    }
 }
 
 /// mutt "bright" colors are close to ratatui's "light" family.

@@ -3109,13 +3109,34 @@ Goal: states the code forbids become states the compiler forbids.
 
 Goal: adding a mutt option or an action touches one place.
 
-- [ ] `Config` derives `Serialize` (`skip_serializing_if =
+- [x] `Config` derives `Serialize` (`skip_serializing_if =
       "Option::is_none"`); the importer fills a `Config` and
       `toml::to_string` writes it. `State::to_toml` (689 lines) and
       the per-section "is it empty" conditions go. Gate: the
       importer's tests and `tests/e2e/muttrc-parity.rc` produce the
       same config, compared as parsed TOML (key order may change;
-      that is acceptable)
+      that is acceptable). Done: every field leaves itself out when
+      it holds its default (`is_default`, and a named predicate for
+      the defaults that are not the type's own, held by a test that
+      `Config::default()` serializes to nothing); `Quad` writes
+      mutt's spelling, $abort_noattach neomutt's "ask". The importer's
+      `State` is a `Config` plus what waits for the end (the mailbox
+      names, the account) and the comment lists; the output is
+      `toml::to_string` of it, 776 lines down to 276 with the account,
+      muttrc.rs 3982 to 3348. Found on the way: a muttrc line setting
+      what is rmut's default anyway (`sidebar_width = 24`, a port,
+      `sent_folder` "Sent", `nouse_envelope_from`) serializes to
+      nothing, so those few are pinned and put back, as the e2e
+      import scenario wants. The keys now come sorted, and the
+      comments that sat by their keys (the format specifiers, the
+      [filters] note, the password and token TODOs) are a "notes on
+      the settings below" block at the top. A `pager_index_lines`
+      past 65535 is skipped as not a number instead of written into
+      a config that would not load. Gate held: the 81 outputs of the
+      importer tests, the e2e import scenarios and the parity file,
+      and 2309 generated ones (each option name `set` knows with
+      twelve values, three mixed files), equal as parsed TOML before
+      and after, and every one loads
 - [ ] One option table (mutt name → `Slot` accessor) shared by
       `:set`'s `slot()` and the importer's `State::set`
 - [x] A `macro_rules!` generating `PagerAction` and `Function` with
