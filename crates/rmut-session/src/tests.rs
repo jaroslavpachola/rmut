@@ -4092,3 +4092,56 @@ fn a_read_only_mailbox_refuses_writes_as_a_value() {
     assert!(f.session.deny_readonly());
     assert_eq!(f.log.last_text(), "Mailbox is read-only.");
 }
+
+/// Ctrl+G on a folder opening in the background cuts its connection
+/// there and then, rather than leaving the thread waiting on a server
+/// that does not answer until the I/O timeout ends it.
+#[test]
+fn ctrl_g_cuts_a_background_open_short() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (heard, asked) = std::sync::mpsc::channel();
+    let (closed, gone) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket.write_all(b"* OK ready\r\n").unwrap();
+        // The first command says the client is connected and waiting;
+        // it gets no answer, and the read after it ends with the
+        // connection.
+        let mut buf = [0u8; 512];
+        let _ = socket.read(&mut buf);
+        heard.send(()).unwrap();
+        while matches!(socket.read(&mut buf), Ok(n) if n > 0) {}
+        let _ = closed.send(());
+    });
+    let mut config = Config::default();
+    config.accounts.push(rmut_core::config::Account {
+        name: "far".into(),
+        user: "jane".into(),
+        password_command: None,
+        password: Some("x".into()),
+        imap_host: Some("127.0.0.1".into()),
+        imap_port: port,
+        imap_tls: false,
+        smtp_host: None,
+        smtp_port: 587,
+        smtp_tls: false,
+        auth: None,
+        token_command: None,
+        sent_folder: "Sent".into(),
+        identity: None,
+    });
+    let mut f = Fixture::with_config(&["one"], config);
+    f.session.switch_to("imap:far/INBOX", false);
+    assert!(f.session.holding(), "the open runs in the background");
+    asked
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the open reached the server");
+    assert!(f.session.abortable());
+    f.session.abort();
+    assert_eq!(f.log.last_text(), "aborted: opening the folder");
+    assert!(!f.session.holding());
+    gone.recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the connection was cut, not left to time out");
+}

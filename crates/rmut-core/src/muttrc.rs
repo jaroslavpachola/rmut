@@ -40,10 +40,11 @@ pub fn import_file(path: &Path) -> Result<Import> {
 pub fn import(text: &str, dir: &Path) -> Import {
     let mut st = State::default();
     parse_into(text, dir, 0, &mut st);
+    let toml = st.to_toml();
     Import {
-        toml: st.to_toml(),
-        aliases: st.aliases.clone(),
-        alias_file: st.cfg.mail.alias_file.clone(),
+        toml,
+        aliases: st.aliases,
+        alias_file: st.cfg.mail.alias_file,
     }
 }
 

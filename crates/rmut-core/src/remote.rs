@@ -238,7 +238,22 @@ impl Remote {
         password: &str,
         progress: Progress,
     ) -> Result<Remote> {
-        Remote::open_in(account, mailbox, password, progress, cache_base())
+        Remote::open_cut(account, mailbox, password, progress, net::Cutoff::default())
+    }
+
+    /// [`Remote::open`] with the connection held by `cutoff`, so
+    /// another thread can cut the open itself short (Ctrl+G on a
+    /// folder opening in the background). A cut before the socket
+    /// is connected misses it: the open goes on, and the caller that
+    /// gave up finds nobody to hand it to.
+    pub fn open_cut(
+        account: &Account,
+        mailbox: &str,
+        password: &str,
+        progress: Progress,
+        cutoff: net::Cutoff,
+    ) -> Result<Remote> {
+        Remote::open_in(account, mailbox, password, progress, cache_base(), cutoff)
     }
 
     /// [`Remote::open`] with the caches under `cache_base` rather than
@@ -250,11 +265,11 @@ impl Remote {
         password: &str,
         mut progress: Progress,
         cache_base: PathBuf,
+        cutoff: net::Cutoff,
     ) -> Result<Remote> {
         if let Some(host) = account.imap_host.as_deref() {
             progress(&format!("connecting to {host}..."));
         }
-        let cutoff = net::Cutoff::default();
         let client = connect_client(account, password, &cutoff)?;
         let mut remote = Remote {
             spec: String::new(),
@@ -973,7 +988,14 @@ mod tests {
         password: &str,
         progress: Progress,
     ) -> Result<Remote> {
-        Remote::open_in(account, mailbox, password, progress, base.to_path_buf())
+        Remote::open_in(
+            account,
+            mailbox,
+            password,
+            progress,
+            base.to_path_buf(),
+            net::Cutoff::default(),
+        )
     }
 
     #[test]

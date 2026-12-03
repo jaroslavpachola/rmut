@@ -237,9 +237,11 @@ impl Session {
         let Some(what) = self.busy() else {
             return;
         };
-        if self.opening.take().is_some() {
-            // The thread finishes on its own and finds nobody to
-            // hand the connection to; this session never moved.
+        if let Some(opening) = self.opening.take() {
+            // Whatever the open was waiting for fails at once, and
+            // the thread ends with nobody to hand anything to; this
+            // session never moved.
+            opening.cutoff.cut();
             self.note(format!("aborted: {what}"));
             self.progress_noted = false;
             return;

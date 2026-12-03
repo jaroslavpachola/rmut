@@ -454,6 +454,8 @@ struct Opening {
     read_only: bool,
     answer: Receiver<Result<(Session, Vec<String>)>>,
     progress: Arc<Mutex<Option<String>>>,
+    /// The opening connection's socket, for Ctrl+G to cut.
+    cutoff: rmut_core::net::Cutoff,
 }
 
 /// What a save or copy did, for the half that reports it.
@@ -949,7 +951,8 @@ impl Session {
                     .with_context(|| format!("no account {account_name} in config"))?
                     .clone();
                 let password = account_password_saying(&account, &mut progress)?;
-                Session::open_remote(&account, mailbox, &password, config, progress)
+                let cutoff = rmut_core::net::Cutoff::default();
+                Session::open_remote(&account, mailbox, &password, config, progress, cutoff)
             }
             None => {
                 let path = expand_tilde(spec);
@@ -971,8 +974,9 @@ impl Session {
         password: &str,
         config: Config,
         progress: remote::Progress,
+        cutoff: rmut_core::net::Cutoff,
     ) -> Result<(Session, Vec<String>)> {
-        let remote = Remote::open(account, mailbox, password, progress)?;
+        let remote = Remote::open_cut(account, mailbox, password, progress, cutoff)?;
         let cache = remote.cache.clone();
         let (mut session, warnings) = Session::open(&cache, config)?;
         session.title = remote.spec.clone();
@@ -1179,10 +1183,17 @@ impl Session {
         let config = self.config.clone();
         let mailbox = mailbox.to_string();
         let sink = Imap::progress_sink(&progress);
-        std::thread::spawn(move || {
-            let opened = Session::open_remote(&account, &mailbox, &password, config, sink);
-            // Nobody listening means Ctrl+G: the connection just goes.
-            let _ = tell.send(opened);
+        let cutoff = rmut_core::net::Cutoff::default();
+        // Not joined: Ctrl+G cuts the socket, so the open fails soon
+        // after and the thread ends with nobody to tell.
+        std::thread::spawn({
+            let cutoff = cutoff.clone();
+            move || {
+                let opened =
+                    Session::open_remote(&account, &mailbox, &password, config, sink, cutoff);
+                // Nobody listening means Ctrl+G: the connection just goes.
+                let _ = tell.send(opened);
+            }
         });
         self.note_progress("opening the folder... (Ctrl+G aborts)".into());
         self.opening = Some(Opening {
@@ -1190,6 +1201,7 @@ impl Session {
             read_only,
             answer,
             progress,
+            cutoff,
         });
     }
 

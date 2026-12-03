@@ -3199,7 +3199,7 @@ Goal: adding a mutt option or an action touches one place.
 Goal: nothing blocks the UI that Ctrl+G cannot interrupt, and the
 obvious waste goes.
 
-- [ ] The triage command and the background open keep their
+- [x] The triage command and the background open keep their
       `JoinHandle`; Ctrl+G reaches triage; a hung `triage_command`
       can be given up on. Triage done: the command starts on the
       calling thread in a process group of its own, the waiting thread
@@ -3210,9 +3210,15 @@ obvious waste goes.
       since a killed `sh -c` alone leaves its children holding the
       pipes. rmut-session takes the workspace's `libc` for the
       group kill (already in the tree for rmut-front and rmut). A test
-      ends a hung `sleep 30` at once. Open: the background open's
-      thread still has no handle; it finishes on its own and finds
-      nobody, which is safe, just not joined
+      ends a hung `sleep 30` at once. The background open: rather
+      than a handle to join, which would only wait out the timeout,
+      `Opening` keeps the connection's `Cutoff`
+      (`Remote::open_cut`), and Ctrl+G cuts it, so the open fails at
+      once and the thread ends with nobody to tell. A cut that lands
+      before the socket is connected misses it and the open runs on
+      unheard, as before. A test with a server that greets and never
+      answers sees its socket closed at once (it stayed open on the
+      old code)
 - [ ] The `imap.blocking(..)` call sites left in the session (4, plus
       export) become jobs on the worker, finishing the migration
       worker.rs describes. Looked at, not done: the four sites
@@ -3258,14 +3264,15 @@ obvious waste goes.
       stack keeps `undo_marks` as it changes. Tests for what had none:
       a reversed sort keeps ties in place (it passes on the old code
       too), and the undo stack's two bounds and its running count
-- [ ] Clones only there to satisfy the borrow checker:
+- [x] Clones only there to satisfy the borrow checker:
       `imap.facts.cache.clone()` passed by reference, config lists
       cloned to loop over them, muttrc's `aliases` moved, not cloned. So far:
       the cache path goes by reference; both sidebars collect the
       mailbox counts from an iterator instead of cloning the list; the
       window's `gui_colored` copies entries, not the whole map.
       `check_other_mailboxes` keeps its clone: its loop calls
-      `&mut self` methods. Open: muttrc's `aliases`
+      `&mut self` methods. muttrc's `aliases` and `alias_file` move
+      out of the importer's state once the TOML is written
 
 ## R115: errors as values (done, 2.25.0)
 
