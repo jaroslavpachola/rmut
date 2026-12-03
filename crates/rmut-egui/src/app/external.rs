@@ -16,27 +16,34 @@ impl Gui {
         {
             return Some(term);
         }
-        [
-            "foot",
-            "alacritty",
-            "kitty",
-            "gnome-terminal",
-            "konsole",
-            "xfce4-terminal",
-            "terminator",
-            "xterm",
-            "x-terminal-emulator",
-        ]
-        .iter()
-        .find(|t| {
-            std::process::Command::new("sh")
-                .arg("-c")
-                .arg(format!("command -v {t}"))
-                .stdout(std::process::Stdio::null())
-                .status()
-                .is_ok_and(|s| s.success())
-        })
-        .map(|t| t.to_string())
+        // The probe runs a shell per candidate, so it runs once: what
+        // is installed does not change under a running window.
+        static PROBED: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        PROBED
+            .get_or_init(|| {
+                [
+                    "foot",
+                    "alacritty",
+                    "kitty",
+                    "gnome-terminal",
+                    "konsole",
+                    "xfce4-terminal",
+                    "terminator",
+                    "xterm",
+                    "x-terminal-emulator",
+                ]
+                .iter()
+                .find(|t| {
+                    std::process::Command::new("sh")
+                        .arg("-c")
+                        .arg(format!("command -v {t}"))
+                        .stdout(std::process::Stdio::null())
+                        .status()
+                        .is_ok_and(|s| s.success())
+                })
+                .map(|t| t.to_string())
+            })
+            .clone()
     }
 
     /// Run `sh -c SCRIPT args...` inside the terminal, without

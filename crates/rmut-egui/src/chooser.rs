@@ -18,11 +18,18 @@ pub enum Chosen {
 
 /// Open the chooser, several files allowed, and wait for it.
 pub fn pick_files(title: &str) -> Result<Chosen, String> {
-    #[cfg(target_os = "linux")]
+    // A test must not put a real dialog up on the desktop running it;
+    // the portal itself is tested over a private bus below.
+    #[cfg(test)]
+    {
+        let _ = title;
+        Err("no file chooser in tests".into())
+    }
+    #[cfg(all(target_os = "linux", not(test)))]
     {
         portal::open_files(title).map_err(|err| format!("no file chooser: {err}"))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(all(not(target_os = "linux"), not(test)))]
     {
         let _ = title;
         Err("no file chooser here; Tab or ? at the attach prompt browses".into())
@@ -87,6 +94,7 @@ mod portal {
     /// Response signal on a Request object whose path the caller can
     /// predict from its handle_token, so the signal is subscribed to
     /// before the call is made and cannot be missed.
+    #[cfg(not(test))]
     pub fn open_files(title: &str) -> zbus::Result<Chosen> {
         open_files_on(&Connection::session()?, title)
     }

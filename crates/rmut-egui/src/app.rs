@@ -321,8 +321,11 @@ pub struct Gui {
     /// LastFileDir).
     last_file_dir: Option<std::path::PathBuf>,
     /// The desktop's file chooser while it is up: its answer arrives
-    /// here from the thread waiting on it.
-    chooser: Option<std::sync::mpsc::Receiver<Result<crate::chooser::Chosen, String>>>,
+    /// here from the thread waiting on it, and when it was asked for.
+    pub(crate) chooser: Option<(
+        std::sync::mpsc::Receiver<Result<crate::chooser::Chosen, String>>,
+        std::time::Instant,
+    )>,
     /// A triage answer that came in while a menu or prompt was up:
     /// shown once the index or the pager is back.
     triage_waiting: Option<Box<rmut_session::Triage>>,

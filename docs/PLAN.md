@@ -3153,9 +3153,17 @@ obvious waste goes.
 - [ ] The `imap.blocking(..)` call sites left in the session (4, plus
       export) become jobs on the worker, finishing the migration
       worker.rs describes
-- [ ] The window: `terminal_program` probes once and caches; the
+- [x] The window: `terminal_program` probes once and caches; the
       portal chooser gets a deadline, or a second request replaces a
-      stuck one
+      stuck one. Done: the probe of the
+      usual terminals runs once per process (`[gui] terminal` and
+      $TERMINAL are still read each time); a chooser request standing
+      unanswered for 30 seconds gives way to the next one, which says
+      so, and before that the next one is told the first is open. A
+      window test holds both; under `cfg(test)` `pick_files` answers
+      "no file chooser" rather than put a real dialog up on the
+      desktop running the tests (the portal keeps its own test over
+      a private bus)
 - [x] TLS: the root store loaded once (`OnceLock<Arc<ClientConfig>>`,
       cleared by `set_trust`) instead of on every connection. Done as an
       `Option<Arc<ClientConfig>>` beside the trust settings under their

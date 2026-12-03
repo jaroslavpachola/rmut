@@ -4,6 +4,10 @@
 
 use super::*;
 
+/// How long a file chooser request may stand unanswered before a
+/// second one replaces it, rather than being told one is open.
+const CHOOSER_PATIENCE: std::time::Duration = std::time::Duration::from_secs(30);
+
 impl Gui {
     /// mutt asks before a new message when there are postponed
     /// drafts, since recalling one is a menu rather than an answer.
@@ -399,9 +403,16 @@ impl Gui {
             self.error("files are chosen to attach from the compose menu");
             return;
         }
-        if self.chooser.is_some() {
-            self.note("the file chooser is open already");
-            return;
+        // A portal that never shows its dialog would hold the slot
+        // for good; past a while, asking again starts over (the old
+        // request's answer, should it come, goes nowhere).
+        match &self.chooser {
+            Some((_, asked)) if asked.elapsed() < CHOOSER_PATIENCE => {
+                self.note("the file chooser is open already");
+                return;
+            }
+            Some(_) => self.note("the file chooser never answered; asking again"),
+            None => {}
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = self.ctx.clone();
@@ -411,12 +422,12 @@ impl Gui {
                 ctx.request_repaint();
             }
         });
-        self.chooser = Some(rx);
+        self.chooser = Some((rx, std::time::Instant::now()));
     }
 
     /// The chooser's answer, once it has one.
     pub(super) fn poll_chooser(&mut self) {
-        let Some(rx) = &self.chooser else {
+        let Some((rx, _)) = &self.chooser else {
             return;
         };
         let answer = match rx.try_recv() {
