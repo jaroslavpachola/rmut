@@ -4,55 +4,41 @@
 use super::*;
 
 impl Session {
-    /// An error status: rendered in the error color with a bell,
-    /// unlike informational notes (mutt's mutt_error vs mutt_message).
-    /// Mailbox specs for the folder browser and for Tab completion at
-    /// a mailbox prompt: the configured mailboxes, the open account's
-    /// folders (IMAP LIST), and maildirs discovered next to the open
-    /// one.
     /// mutt's folder management from the browser. A spec names an
     /// `imap:account/folder` of the open account, or a local path; a
     /// remote verb goes to the connection, a local one touches the
-    /// filesystem. Returns what to say on success.
-    pub fn create_folder(&mut self, spec: &str) -> Result<String, String> {
-        let id = self.manage(
+    /// filesystem. Each returns the folder as it should be named, for
+    /// the caller to word what happened.
+    pub fn create_folder(&mut self, spec: &str) -> anyhow::Result<String> {
+        self.manage(
             spec,
             |_account, folder| Manage::Create(folder),
             |path| {
-                maildir::create(&path).map_err(|e| format!("{e:#}"))?;
+                maildir::create(&path)?;
                 Ok(path.display().to_string())
             },
-        )?;
-        Ok(format!("created {id}"))
+        )
     }
 
-    pub fn delete_folder(&mut self, spec: &str) -> Result<String, String> {
-        let id = self.manage(
+    pub fn delete_folder(&mut self, spec: &str) -> anyhow::Result<String> {
+        self.manage(
             spec,
             |_account, folder| Manage::Delete(folder),
             |path| {
                 // A maildir is a directory tree; removing it is what
                 // "delete this mailbox" means locally.
-                std::fs::remove_dir_all(&path).map_err(|e| format!("{e}"))?;
+                std::fs::remove_dir_all(&path)?;
                 Ok(path.display().to_string())
             },
-        )?;
-        Ok(format!("deleted {id}"))
+        )
     }
 
-    pub fn set_subscribed(&mut self, spec: &str, on: bool) -> Result<String, String> {
-        let verb = if on {
-            "subscribed to"
-        } else {
-            "unsubscribed from"
-        };
-        let done = self
-            .manage(
-                spec,
-                move |_account, folder| Manage::Subscribe(folder, on),
-                |_path| Err("subscription is an IMAP notion".into()),
-            )
-            .map(|shown| format!("{verb} {shown}"))?;
+    pub fn set_subscribed(&mut self, spec: &str, on: bool) -> anyhow::Result<String> {
+        let shown = self.manage(
+            spec,
+            move |_account, folder| Manage::Subscribe(folder, on),
+            |_path| Err(anyhow::anyhow!("subscription is an IMAP notion")),
+        )?;
         // The browser's subscribed-only view follows at once.
         if let (Some(subscribed), Some((_, folder))) =
             (&mut self.server_subscribed, remote::parse_spec(spec))
@@ -63,7 +49,7 @@ impl Session {
                 false => subscribed.remove(&folder),
             };
         }
-        Ok(done)
+        Ok(shown)
     }
 
     /// The browser's `T` (mutt's toggle-subscribed): every folder of
@@ -84,22 +70,22 @@ impl Session {
     }
 
     /// Rename a mailbox to `new` (a bare folder name for an imap spec,
-    /// or a path for a local maildir).
-    pub fn rename_folder(&mut self, spec: &str, new: &str) -> Result<String, String> {
+    /// or a path for a local maildir). The new name comes back.
+    pub fn rename_folder(&mut self, spec: &str, new: &str) -> anyhow::Result<String> {
         if new.trim().is_empty() {
-            return Err("no new name given".into());
+            anyhow::bail!("no new name given");
         }
         match remote::parse_spec(spec) {
             Some((account, from)) => {
                 let to = new.trim().to_string();
                 self.on_account(account, Manage::Rename(from.to_string(), to.clone()))?;
-                Ok(format!("renamed to {to}"))
+                Ok(to)
             }
             None => {
                 let from = expand_tilde(spec);
                 let to = expand_tilde(new);
-                std::fs::rename(&from, &to).map_err(|e| format!("{e}"))?;
-                Ok(format!("renamed to {}", to.display()))
+                std::fs::rename(&from, &to)?;
+                Ok(to.display().to_string())
             }
         }
     }
@@ -111,8 +97,8 @@ impl Session {
         &mut self,
         spec: &str,
         make: impl FnOnce(&str, String) -> Manage,
-        local: impl FnOnce(std::path::PathBuf) -> Result<String, String>,
-    ) -> Result<String, String> {
+        local: impl FnOnce(std::path::PathBuf) -> anyhow::Result<String>,
+    ) -> anyhow::Result<String> {
         match remote::parse_spec(spec) {
             Some((account, folder)) => {
                 let action = make(account, folder.to_string());
@@ -125,7 +111,7 @@ impl Session {
 
     /// Send a management action to the open IMAP account, refusing a
     /// spec for a different or absent account.
-    pub(crate) fn on_account(&mut self, account: &str, action: Manage) -> Result<(), String> {
+    pub(crate) fn on_account(&mut self, account: &str, action: Manage) -> anyhow::Result<()> {
         // One connection, one conversation: whatever the tick has in
         // flight is collected first, so the answer waited for is this
         // job's own.
@@ -134,11 +120,10 @@ impl Session {
         // last gave: the next browser asks again.
         self.server_folders = None;
         match self.imap_mut() {
-            Some(imap) if imap.facts.account.name == account => imap
-                .blocking(Job::Manage(action))
-                .map(drop)
-                .map_err(|e| format!("{e:#}")),
-            Some(_) | None => Err("that mailbox is not on the open account".into()),
+            Some(imap) if imap.facts.account.name == account => {
+                imap.blocking(Job::Manage(action)).map(drop)
+            }
+            Some(_) | None => Err(anyhow::anyhow!("that mailbox is not on the open account")),
         }
     }
 

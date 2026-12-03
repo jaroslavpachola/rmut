@@ -19,7 +19,9 @@ impl Session {
             let Some(held) = self.outbox.pop_front() else {
                 break;
             };
-            self.deliver(held);
+            if let Err(err) = self.deliver(held) {
+                self.error(format!("{err:#}"));
+            }
         }
         if let Some(next) = self.outbox.front()
             && !self.notice().is_some_and(|n| n.is_error())
@@ -39,9 +41,8 @@ impl Session {
         let mut trouble = Vec::new();
         while let Some(held) = self.outbox.pop_front() {
             let label = held.label.clone();
-            self.deliver(held);
-            if let Some(err) = self.take_error() {
-                trouble.push(format!("{label}: {err}"));
+            if let Err(err) = self.deliver(held) {
+                trouble.push(format!("{label}: {err:#}"));
             }
         }
         self.wind_down();
@@ -101,11 +102,10 @@ impl Session {
         true
     }
 
-    /// Transmit a held message and keep the Fcc copy.
     /// Transmit a held message and keep the Fcc copy. A send that
     /// fails hands the draft back, for the front end to put on screen
-    /// again.
-    pub fn deliver(&mut self, held: Held) {
+    /// again, and comes back as the error, for the caller to say.
+    pub fn deliver(&mut self, held: Held) -> anyhow::Result<()> {
         // One connection, one conversation: whatever the tick has in
         // flight is collected first, so the answer waited for is this
         // job's own.
@@ -210,10 +210,11 @@ impl Session {
                     Some(body) => self.fcc_to_sent(note, body),
                     None => self.note(note),
                 }
+                Ok(())
             }
             Err(err) => {
-                self.error(format!("send failed: {err:#}"));
                 self.hand_back(compose_state);
+                Err(err.context("send failed"))
             }
         }
     }

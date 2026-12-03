@@ -199,11 +199,11 @@ impl App {
             KeyKind::DeleteMailbox { spec } => {
                 if matches!(code, KeyCode::Char('y')) {
                     match self.session.delete_folder(&spec) {
-                        Ok(msg) => {
-                            self.note(msg);
+                        Ok(id) => {
+                            self.note(format!("deleted {id}"));
                             self.refresh_folders();
                         }
-                        Err(err) => self.error(err),
+                        Err(err) => self.error(format!("{err:#}")),
                     }
                 } else {
                     self.note("");
@@ -486,11 +486,11 @@ impl App {
             LineKind::BrowseDir => self.browse_dir(input),
             LineKind::CreateDir => self.create_maildir(input),
             LineKind::RenameMailbox { from } => match self.session.rename_folder(&from, input) {
-                Ok(msg) => {
-                    self.note(msg);
+                Ok(to) => {
+                    self.note(format!("renamed to {to}"));
                     self.refresh_folders();
                 }
-                Err(err) => self.error(err),
+                Err(err) => self.error(format!("{err:#}")),
             },
             LineKind::SavePart => self.save_part(input),
             LineKind::FileChdir => {

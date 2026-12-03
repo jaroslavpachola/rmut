@@ -207,7 +207,9 @@ impl Session {
             self.hold_send(held);
             return None;
         }
-        self.deliver(held);
+        if let Err(err) = self.deliver(held) {
+            self.error(format!("{err:#}"));
+        }
         None
     }
 

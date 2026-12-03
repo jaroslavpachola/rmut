@@ -4036,3 +4036,59 @@ fn ctrl_g_gives_up_on_a_hung_triage() {
     assert!(f.session.triage_running(), "a new triage can start");
     f.session.abort();
 }
+
+/// A message held for $undo_send that fails on the way out is in the
+/// exit report, named, whatever the message line says by then.
+#[test]
+fn a_held_send_that_fails_at_exit_is_reported() {
+    let mut config = reply_config();
+    config.mail.undo_send = 30;
+    let (mut f, out) = sending_fixture(config);
+    fs::write(out.path().join("sendmail"), "#!/bin/sh\nexit 1\n").unwrap();
+    assert!(f.session.send_draft().is_none());
+    assert!(f.log.said("z cancels"), "{}", f.log.last_text());
+    f.session.note("something else said since");
+    let trouble = f.session.flush_on_exit();
+    assert_eq!(trouble.len(), 1, "{trouble:?}");
+    assert!(trouble[0].contains("send failed"), "{trouble:?}");
+    assert!(f.session.draft().is_some(), "the draft is handed back");
+}
+
+/// The folder commands hand back the folder they acted on and leave
+/// the wording to the caller; a refusal is an error value.
+#[test]
+fn folder_commands_return_what_they_acted_on() {
+    let mut f = Fixture::new(&["one"]);
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path();
+    let made = base.join("made");
+    let spec = made.display().to_string();
+    assert_eq!(f.session.create_folder(&spec).unwrap(), spec);
+    assert!(made.join("cur").is_dir());
+    let moved = base.join("moved").display().to_string();
+    assert_eq!(f.session.rename_folder(&spec, &moved).unwrap(), moved);
+    let err = f.session.rename_folder(&moved, "  ").unwrap_err();
+    assert_eq!(format!("{err:#}"), "no new name given");
+    let err = f.session.set_subscribed(&moved, true).unwrap_err();
+    assert_eq!(format!("{err:#}"), "subscription is an IMAP notion");
+    let err = f.session.create_folder("imap:work/Archive").unwrap_err();
+    assert_eq!(
+        format!("{err:#}"),
+        "that mailbox is not on the open account"
+    );
+    assert_eq!(f.session.delete_folder(&moved).unwrap(), moved);
+    assert!(!base.join("moved").exists());
+}
+
+/// A write refused under -R says so in mutt's words, as a value the
+/// caller can say or not.
+#[test]
+fn a_read_only_mailbox_refuses_writes_as_a_value() {
+    let mut f = Fixture::new(&["one"]);
+    assert_eq!(f.session.writable(), Ok(()));
+    f.session.read_only = true;
+    let refused = f.session.writable().unwrap_err();
+    assert_eq!(refused.to_string(), "Mailbox is read-only.");
+    assert!(f.session.deny_readonly());
+    assert_eq!(f.log.last_text(), "Mailbox is read-only.");
+}

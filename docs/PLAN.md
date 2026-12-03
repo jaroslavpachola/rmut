@@ -3217,12 +3217,28 @@ obvious waste goes.
 Goal: operations return what happened; the boundary decides how to
 say it.
 
-- [ ] `deliver` returns `Result`; `flush_on_exit` stops reading the
-      error back off the message line (`take_error`)
-- [ ] `deny_readonly` split into a query and the error it reports
-- [ ] `create_folder` / `rename_folder` / `delete_folder` return
+- [x] `deliver` returns `Result`; `flush_on_exit` stops reading the
+      error back off the message line (`take_error`). Done: `deliver`
+      returns `anyhow::Result<()>`, the failure carrying "send failed"
+      as context, the draft handed back as before; its three callers
+      say it (the two that report on the message line) or collect it
+      (`flush_on_exit`). `take_error` stays for what `wind_down`
+      leaves, whose errors come from the jobs it settles. A test holds
+      the exit report of a held send that fails
+- [x] `deny_readonly` split into a query and the error it reports. Done:
+      `Session::writable() -> Result<(), ReadOnly>`, a `ReadOnly`
+      error whose words are mutt's "Mailbox is read-only.", and
+      `deny_readonly` kept as the stop-and-say wrapper the 14 callers
+      use; a test holds both
+- [x] `create_folder` / `rename_folder` / `delete_folder` return
       `anyhow::Result<FolderId>` and the caller words the note; one
-      formatting (`{e:#}`) instead of `{e:#}` here and `{e}` there
+      formatting (`{e:#}`) instead of `{e:#}` here and `{e}` there. Done
+      with `anyhow::Result<String>`, the folder as named (no id type
+      exists to give it), and `set_subscribed` the same way; `manage`
+      and `on_account` return anyhow errors too, and the terminal
+      words "created", "deleted", "renamed to", "subscribed to" and
+      prints every failure with `{err:#}`. The texts are unchanged. A
+      test holds the local round trip and the three refusals
 - [ ] rmut-core's network errors: `enum NetError { Timeout, Closed,
       Io(io::Error), .. }` with hand-written `Display` and `Error`;
       `is_timeout` and `is_connection_error` become matches

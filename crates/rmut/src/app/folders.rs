@@ -154,12 +154,16 @@ impl App {
         let Some(spec) = self.selected_folder() else {
             return;
         };
+        let verb = match on {
+            true => "subscribed to",
+            false => "unsubscribed from",
+        };
         match self.session.set_subscribed(&spec, on) {
-            Ok(msg) => {
-                self.note(msg);
+            Ok(shown) => {
+                self.note(format!("{verb} {shown}"));
                 self.refresh_folders();
             }
-            Err(err) => self.error(err),
+            Err(err) => self.error(format!("{err:#}")),
         }
     }
 
@@ -171,11 +175,11 @@ impl App {
         // to the server; a plain path stays local.
         if rmut_core::remote::parse_spec(input).is_some() {
             match self.session.create_folder(input) {
-                Ok(msg) => {
-                    self.note(msg);
+                Ok(id) => {
+                    self.note(format!("created {id}"));
                     self.refresh_folders();
                 }
-                Err(err) => self.error(err),
+                Err(err) => self.error(format!("{err:#}")),
             }
             return;
         }

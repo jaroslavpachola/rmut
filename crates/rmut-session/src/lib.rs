@@ -259,6 +259,19 @@ impl CopyOp {
     }
 }
 
+/// A write refused because the mailbox is open read-only.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ReadOnly;
+
+impl std::fmt::Display for ReadOnly {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // mutt's own words for it.
+        f.write_str("Mailbox is read-only.")
+    }
+}
+
+impl std::error::Error for ReadOnly {}
+
 /// What a save or copy delivers: the message as it is, decoded as the
 /// pager shows it (decode-save), or with its encryption opened
 /// (decrypt-save).
@@ -1294,13 +1307,26 @@ impl Session {
             .map(|&i| self.msgs[i].env.file.path.clone())
     }
 
-    /// True (with a status note) when a mutating operation must be
-    /// refused because of `rmut -R`.
-    pub fn deny_readonly(&mut self) -> bool {
-        if self.read_only {
-            self.error("Mailbox is read-only.");
+    /// Whether the mailbox may be written, and if not the refusal,
+    /// for the caller to say (`rmut -R`, or mutt's toggle-write).
+    pub fn writable(&self) -> Result<(), ReadOnly> {
+        match self.read_only {
+            true => Err(ReadOnly),
+            false => Ok(()),
         }
-        self.read_only
+    }
+
+    /// [`Session::writable`] for the operations that stop at the
+    /// refusal: true, with the refusal on the message line, when the
+    /// operation must not go on.
+    pub fn deny_readonly(&mut self) -> bool {
+        match self.writable() {
+            Ok(()) => false,
+            Err(refused) => {
+                self.error(refused.to_string());
+                true
+            }
+        }
     }
 
     pub fn mark_read(&mut self) {
