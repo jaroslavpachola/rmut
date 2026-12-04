@@ -3746,7 +3746,7 @@ The screen and the config:
       names the kind configured rather than "oauth". The test's new
       case fails on the old code
 
-## R119: what is left after R118 (done, 2.29.1)
+## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
 Goal: the leftovers R117 and R118 named open, and anything found on
 the way. No round was queued after R118; this one collects them.
@@ -4405,6 +4405,15 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.29.2 (released 2026-12-04)
+
+- `--import-muttrc`: a bare `ignore` or `unignore` line (no header
+  names) no longer imports an empty list that would show every
+  header; it changes nothing, as before 2.28.3.
+- Noted for 2.28.1, found since: before it, a message with
+  attachments or a signature sent over SMTP had its lines rewritten
+  to LF and any body line beginning `Bcc:` dropped on the way out.
 
 ## 2.29.1 (released 2026-12-04)
 
