@@ -1525,6 +1525,29 @@ fn a_queried_address_survives_the_recall_question() {
     assert_eq!(edit.buf, "Sam <sam@example.com>");
 }
 
+/// While a program runs in the terminal for the window, a menu click
+/// does nothing but say so, as a typed key does: a Reply started
+/// under the editor would start a second one and lose the first.
+#[test]
+fn a_click_under_a_running_editor_waits_for_nothing() {
+    let (_dir, mut gui) = fixture(&["one"]);
+    let child = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    gui.editor = Some((
+        crate::app::Editor::Terminal(child),
+        crate::app::PendingEdit::Shell("a command".into()),
+    ));
+    gui.click("m");
+    gui.handle_keys(Vec::new());
+    assert!(gui.prompt.is_none(), "no compose started under the editor");
+    if let Some((crate::app::Editor::Terminal(mut child), _)) = gui.editor.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
 #[test]
 fn paging_past_the_end_reads_on() {
     let (_dir, mut gui) = fixture(&["one", "two"]);

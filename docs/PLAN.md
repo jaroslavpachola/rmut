@@ -3629,9 +3629,12 @@ Mail lost or wrong:
       both fronts; a copy that cannot be read back is an error and the
       message stays. A session test holds it (the fronts' copies sat
       in their private editor plumbing, which no test reached)
-- [ ] The window replays queued menu clicks while an editor runs, so
+- [x] The window replays queued menu clicks while an editor runs, so
       Reply from the menu bar starts a second editor and drops the
       first one's draft
+      Done: `Gui::click` refuses while a program runs for the window,
+      with the note a typed key gets. A window test fails on the old
+      code
 - [ ] A panic in the terminal's loop skips `flush_on_exit`: mail held
       for $undo_send never goes
 - [ ] SMTP recipients are deduplicated only when adjacent and

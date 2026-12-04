@@ -800,7 +800,17 @@ impl Gui {
     /// A click, spelled as the keys it stands for (`"r"`,
     /// `"<alt+v>"`): queued for the top of the next frame, so a menu
     /// item can never do anything the keyboard cannot.
+    /// While a program runs for the window, a click is refused as a
+    /// typed key is: a Reply started under the editor would start a
+    /// second one and lose the first one's draft.
     pub fn click(&mut self, keys: &str) {
+        if let Some((_, what)) = &self.editor {
+            self.note(match what {
+                PendingEdit::Shell(_) => "running in the terminal; close it to continue",
+                _ => "editing; close the editor to continue",
+            });
+            return;
+        }
         if let Some(seq) = parse_sequence(keys) {
             self.pending_keys.extend(seq);
         }
