@@ -26,10 +26,14 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   R112 done (2.24.1); R113 (one table per fact) done (2.26.0); R114
   (threads that stop, hot paths) done (2.26.1); R115 (errors as
   values) done (2.25.0); R116 (the last waits on the network) done
-  (2.27.0). The round set is finished. Its "Decisions, made going in" hold for every
-  change in it: behaviour stays put (a refactor that changes a test's
-  expectation is wrong), no new dependencies, mechanical before
-  semantic.
+  (2.27.0). The round set is finished. Its "Decisions, made going
+  in" hold for every change in it: behaviour stays put (a refactor
+  that changes a test's expectation is wrong), no new dependencies,
+  mechanical before semantic.
+- **Next: R117 (what the second review found broken), then R118
+  (code health, second pass)**, from a review of the whole code after
+  2.27.2. R117's items are bugs, each to start with a failing test;
+  R118 keeps the code health decisions above.
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or
   setting is documented there.
 - `tests/e2e/run.py` - the end-to-end suite: the real terminal binary in

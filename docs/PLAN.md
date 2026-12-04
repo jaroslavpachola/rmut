@@ -3430,6 +3430,175 @@ triage already do through `have_bodies` and `Again`.
       operation a front starts reaches now, and `wind_down` and
       `flush_on_exit` on the way out
 
+## R117: what the second review found broken
+
+Goal: the bugs a second read of the whole code (six reviewers, one
+per area, after 2.27.2) turned up, each checked against the code
+before it went in here. Bugs outrank rounds, so this one goes first.
+Each fix starts with a test that fails on the old code. Ordered by
+harm: hostile input first, then lost or wrong mail, then the screen.
+
+Hostile input:
+- [ ] mailto: `to`, `cc` and `bcc` keep CR/LF after decoding (only
+      the subject goes through `one_line`, mailto.rs), and list-action
+      parses a received message's List-* mailto, so a crafted header
+      can add a hidden Bcc to the draft. Also: `+` turns into a space
+      in the address part (`jane+lists@` breaks), and `Mailto:` in
+      any other case is refused
+- [ ] html.rs: a stray `<` with no `>` makes `tag_end` scan to the
+      end each time, so `<<<<...` renders in quadratic time when the
+      message is opened; quote and list depth are not capped, and the
+      prefix repeats per line
+- [ ] Deep MIME nesting (mailparse recurses without a limit, and so
+      do `render` and friends) and a References header with thousands
+      of ids (the thread walkers recurse per id) overflow the stack,
+      which aborts rather than panics. `envelope` parses the whole
+      message just to read headers
+- [ ] gpg's status lines share stderr with its diagnostics
+      (`--status-fd 2`), the SigSpoof pattern; the first verdict line
+      wins when there are several signatures
+- [ ] Server numbers: UIDVALIDITY, UNSEEN and UID are cast from u64
+      with `as` (imap.rs), and `last + 1` on UID 4294967295 overflows
+      (remote.rs); SMTP `250-` continuations and IMAP untagged lines
+      have no total budget
+- [ ] `~d` offsets and format widths (`%999999999999C`) are unchecked
+      arithmetic, the class `~z` was fixed for
+- [ ] `alias::append_to` writes a newline in the expansion through,
+      so a crafted From can add an alias line that overrides one
+
+Mail lost or wrong:
+- [ ] Bounce and forward-as-attachment pass the original through
+      `from_utf8_lossy` (compose.rs), so an 8bit non-UTF-8 message
+      goes out with U+FFFD in place of its bytes
+- [ ] `Again::Copy`, `Pipe`, `Bounce`, `Print`, `View` and
+      `ExtractKeys` carry only `tagged`, and on replay act on whatever
+      is selected when the body lands: `j` during a slow fetch saves
+      (and deletes) or bounces the wrong message
+- [ ] `purge` survives undelete-pattern, undelete-(sub)thread, undo
+      and the pager's `u`, so a later plain delete skips $trash; the
+      pager's `d` ignores $flag_safe and $delete_untag (it sets the
+      flag itself instead of `DeleteRules::mark`). One `Deletion` on
+      `Msg` and one way to delete and undelete
+- [ ] The IMAP `retry` wrapper says everything it wraps is idempotent,
+      but APPEND, COPY and CREATE/DELETE/RENAME go through it: a drop
+      after the server took the command duplicates the Fcc or copy
+- [ ] Cache body writes truncate then write (remote.rs), so a full
+      disk leaves a cut message without the partial marker, never
+      fetched again; partials go straight into `new/`
+- [ ] Fcc to an IMAP folder other than the default Sent is treated as
+      a local path and fails, with the cause dropped and said as a
+      note; `send_draft`'s fcc-hook gets an empty path; a draft whose
+      file cannot be read is dropped instead of handed back; with
+      $fcc_attach asking, the unreadable question is asked twice
+- [ ] `switched()` takes the IMAP backend before `Session::open`, so a
+      failed open leaves the old session a `Maildir` over the cache;
+      `become_` drops an Fcc APPEND in flight or queued when the next
+      mailbox is another account or local
+- [ ] next-unread-mailbox goes to `switch_to` without
+      `ready_to_leave` in the terminal (FrontOp::OpenMailbox); check
+      with a test whether pending changes are lost
+- [ ] The window's mailbox switch skips `mark_old_unread` and
+      `clear_message_hooks`, so mail stays new and hook settings carry
+      into the next mailbox; the terminal marks old before a switch
+      that may be refused. One `Session::leave_for` for both
+- [ ] An address picked in the query menu is lost when $recall asks
+      first (both fronts fill it into the prompt only if that prompt
+      is a line prompt)
+- [ ] A raw edit whose temp file cannot be read stores an empty
+      message (`unwrap_or_default`, both fronts)
+- [ ] The window replays queued menu clicks while an editor runs, so
+      Reply from the menu bar starts a second editor and drops the
+      first one's draft
+- [ ] A panic in the terminal's loop skips `flush_on_exit`: mail held
+      for $undo_send never goes
+- [ ] SMTP recipients are deduplicated only when adjacent and
+      same-case; Message-IDs made in one millisecond collide; a plain
+      part with a line over 998 bytes goes out 8bit
+- [ ] Unit tests write header caches into the real `~/.cache` (9,176
+      files, 37 MB here): `Session::open` takes no cache base; the
+      cache itself is written in place with mode 0644
+
+The screen and the config:
+- [ ] SMTP sends and bounces still run on the UI thread with no
+      Ctrl+G; the attachments menu fetches with the screen stopped (no
+      `selected_body_here` guard on `Function::Attachments`)
+- [ ] The terminal's cursor stays hidden after Ctrl+Z, `!` and
+      $wait_key (`released` does not show it)
+- [ ] The attachment, query, URL and postponed lists never scroll: the
+      cursor walks off the bottom
+- [ ] `:set sidebar` in the terminal shows it empty until the next
+      mailbox change
+- [ ] `set notmuch` parses as `no` + `tmuch`; `set X=no` unsets a text
+      option; `:set sort` and `sort_aux` refuse values the config and
+      importer accept
+- [ ] An unreadable config (permissions, a directory, bad UTF-8)
+      starts with defaults and no warning
+- [ ] IDLE treats keepalives (`* OK Still here`) as changes, and
+      NOOP's `* OK` triggers a full `UID FETCH 1:*`
+- [ ] The window: a second desktop notification with the same text
+      is never sent; image textures are never released; chooser
+      threads blocked on D-Bus leak on retry; nvim `grid_scroll` can
+      slice with `left > right`
+- [ ] OAUTHBEARER's GS2 header does not escape `,` and `=` in the
+      user name
+
+## R118: code health, second pass
+
+Goal: what the same review found that is not a bug yet, but is where
+the R117 bugs grew. R108 to R116's decisions hold: behaviour stays
+put, no new dependencies, mechanical before semantic.
+
+- [ ] About 1,400 lines still copied between the two front ends: the
+      prompt layer (tab completion, the file picker), the compose and
+      attachment menus, the folder browser (the window has none of the
+      folder commands), the config-derived state, the message-line
+      sink, the pager search, mailto and resend drafts, triage. The
+      copies have drifted: skip-quoted, number jump and what-key's
+      codes exist only in the terminal, toggle-quoted keeps the place
+      only there, help keys differ, `view_size` means (width, page) in
+      one and (rows, cols) in the other. Move the state machines into
+      rmut-front
+- [ ] `Session` has 66 fields, 25 pub, and fronts write `read_only`,
+      `title`, `msgs` and `sel` directly: sub-structs (index view,
+      compose, connection) and setters
+- [ ] `start()` drops its `Pending` when the job cannot start, and
+      `have_bodies` reads a failed start as "bodies here"
+- [ ] Errors as strings in the session (`Result<_, String>` in copy,
+      reading, triage), `{err}` and `{err:#}` mixed; `run_hook` still
+      reads its error back off the message line
+- [ ] muttrc `State::set` is 736 lines; the importer re-implements
+      `color`, the list directives and ignore/unignore instead of
+      calling `command::apply`, and has drifted from it
+- [ ] One helper per fact: the head/body split (about 15 copies, some
+      CRLF-aware and some not), shell quoting (7 copies), the mailparse
+      address walk (5), MIME boundaries (3), UID set building (6), the
+      `:2,` split (4, two splitting at the first and two at the last)
+- [ ] Stringly typed: `mail.forward`, `[gui] editor` and `html`, the
+      sort specs (`reverse-` parsed in four places), SMTP capabilities
+- [ ] About 30 doc comments sit on the wrong item since the file
+      splits, and module docs list less than the code does (imap.rs's
+      command list, smtp.rs's AUTH)
+- [ ] Dead code: the TUI_ACTIVE/PROGRESS_DIRTY progress override,
+      `pager_text_lines`, `pager_line_count`, a no-op `dedup_by` in
+      folders.rs, `pub use worker::*`
+- [ ] Exhaustiveness: the terminal's `handle_key` is an if-chain that
+      ends in the folder browser's keys; `pager::apply` ends in a
+      wildcard behind a hand-kept `acts_on_message` list;
+      `Pending::holds` ends in `_ => false`
+- [ ] The window repaints with work it could cache: body regexes per
+      visible row, image-marker walks, `id_counts`, the nvim grid
+- [ ] Tooling: CI without `--locked` (the release build has it), no
+      MSRV job, clippy floating with stable, `just publish` without a
+      clean-tag guard, the release workflow not checking the tag
+      against the version; run.py ignores `CARGO_TARGET_DIR`, has no
+      timeout under `-j 1`, and repeats its config and sendmail setup
+      by hand
+- [ ] Tests: rmut-front's `status.rs`, `index.rs` and `compose.rs`
+      have none; the session's sync, outbox and Fcc paths only have
+      e2e cover
+- [ ] docs/CODE-GUIDE.md: a dozen items fixed in the code but not
+      marked done, and its tooling and testing numbers are stale
+
 ## The 2.0 cut (decided 2026-08-27)
 
 2.0 means: mutt parity is finished for the transports and folders this
