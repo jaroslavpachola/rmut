@@ -3913,6 +3913,32 @@ Decisions, made going in:
       one. The colors are now written only when "my own background
       and text" is on; a window test fails on the old code
 
+## R124: what the modernization left out (found 2026-12-04)
+
+- [ ] The screens still drawn the classic way inside the modern look:
+      the attachment menu, the postponed / query / URL lists, the
+      folder and file browsers, the triage review, the About box,
+      the boot screen, and the built-in editor's frame (reversed
+      rows, monospace text lines)
+- [ ] The structured index drops what the default format showed:
+      the recipient mark (+ T C F L, "to me", "a list"), the size and
+      line count; and there is no attachment mark (an envelope does
+      not know until the body is fetched)
+- [ ] The palette lists index functions only: not the pager's own
+      actions (headers, quoted text, scrolling) nor the window's
+      (Preferences, zoom, the file chooser)
+- [ ] Preferences has no Keys section (the proposal had one)
+- [ ] Progress notes ("fetching…") become toasts like any note, which
+      may be noisy beside the busy bar and its footer text
+- [ ] Checked only headless (kittest renders): the real window on
+      Wayland and X11, the desktop's light/dark switch at runtime,
+      drag-and-drop from the list to the sidebar by mouse, and the
+      fonts' first frame
+- [ ] The fonts are not subset (about 1.9 MB); fonts/README has the
+      commands once fonttools can be installed
+- [ ] README says nothing of the new look; CODE-GUIDE.md has no word
+      on look.rs, chrome.rs, rows.rs, compose_view.rs, prefs_view.rs
+
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
 Goal: the leftovers R117 and R118 named open, and anything found on
