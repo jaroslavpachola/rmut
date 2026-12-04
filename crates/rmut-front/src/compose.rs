@@ -251,6 +251,97 @@ pub fn run_file_filter(command: &str, path: &std::path::Path) -> Result<String, 
     }
 }
 
+/// What a key in the compose menu comes to, for the front end.
+pub enum MenuKey {
+    /// Moved, toggled or changed in place: draw the menu again.
+    Stay,
+    /// The session asks something (or has nothing to ask).
+    Ask(Option<rmut_session::Ask>),
+    /// The menu is done (y sent the draft, P postponed it): back to
+    /// the index, then this question, if any.
+    Leave(Option<rmut_session::Ask>),
+    /// e: back to the index, this draft into the editor.
+    Edit(rmut_session::Compose),
+    /// i: run this on the terminal ($ispell).
+    Shell(String),
+    /// Enter, V or Esc v: show the entry under the cursor this way;
+    /// None is Enter's own way (the body or a filter).
+    View(Option<View>),
+    /// q: this question (postpone?), and the menu goes once the draft
+    /// has.
+    Quit(Option<rmut_session::Ask>),
+}
+
+/// One key in the compose menu, the cursor at `sel`.
+pub fn on_key(session: &mut Session, sel: &mut usize, key: crate::KeyEvent) -> MenuKey {
+    use crate::{KeyCode, KeyModifiers};
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let last = entries(session).len().saturating_sub(1);
+    match key.code {
+        KeyCode::Char('j') | KeyCode::Down => *sel = (*sel + 1).min(last),
+        KeyCode::Char('k') | KeyCode::Up => *sel = sel.saturating_sub(1),
+        KeyCode::Char('y') => return MenuKey::Leave(session.send_draft()),
+        KeyCode::Char('e') => match session.take_draft() {
+            Some(draft) => return MenuKey::Edit(draft),
+            None => return MenuKey::Leave(None),
+        },
+        // Before plain t: ctrl+t edits the selected attachment's
+        // content-type (mutt's edit-type).
+        KeyCode::Char('t') if ctrl => return MenuKey::Ask(session.ask_attach_field(*sel, true)),
+        KeyCode::Char('t') => return MenuKey::Ask(session.ask_header("To")),
+        KeyCode::Char('c') => return MenuKey::Ask(session.ask_header("Cc")),
+        KeyCode::Char('b') => return MenuKey::Ask(session.ask_header("Bcc")),
+        KeyCode::Char('s') => return MenuKey::Ask(session.ask_header("Subject")),
+        KeyCode::Char('F') => return MenuKey::Ask(session.ask_header("From")),
+        KeyCode::Char('r') => return MenuKey::Ask(session.ask_header("Reply-To")),
+        // Before plain d: ctrl+d toggles the disposition.
+        KeyCode::Char('d') if ctrl => session.toggle_disposition(*sel),
+        KeyCode::Char('d') => return MenuKey::Ask(session.ask_attach_field(*sel, false)),
+        KeyCode::Char('f') => return MenuKey::Ask(session.ask_fcc()),
+        KeyCode::Char('a') => return MenuKey::Ask(session.ask_attach_file()),
+        KeyCode::Char('A') => session.attach_messages(),
+        KeyCode::Char('o') if ctrl => return MenuKey::Ask(session.ask_rename_attachment(*sel)),
+        KeyCode::Char('u') => session.toggle_unlink(*sel),
+        KeyCode::Char('n') => return MenuKey::Ask(session.ask_new_mime()),
+        KeyCode::Char(c @ ('K' | 'J')) => {
+            let up = c == 'K';
+            if session.move_attachment(*sel, up) {
+                *sel = if up { *sel - 1 } else { *sel + 1 };
+            }
+        }
+        KeyCode::Char('w') => return MenuKey::Ask(session.ask_write_fcc()),
+        KeyCode::Char('i') => {
+            if let Some(command) = session.ispell_command() {
+                return MenuKey::Shell(command);
+            }
+        }
+        KeyCode::Char('V') => return MenuKey::View(Some(View::Mailcap)),
+        KeyCode::Char('v') if key.modifiers.contains(KeyModifiers::ALT) => {
+            return MenuKey::View(Some(View::Text));
+        }
+        KeyCode::Enter => return MenuKey::View(None),
+        KeyCode::Char('D') => {
+            session.detach(*sel);
+            // A row may have gone: keep the cursor on the table.
+            *sel = (*sel).min(entries(session).len().saturating_sub(1));
+        }
+        KeyCode::Char('p') => return MenuKey::Ask(session.ask_security()),
+        // Markdown compose, for this draft (rmut's own).
+        KeyCode::Char('M') => session.toggle_draft_markdown(),
+        KeyCode::Char('P') => {
+            if let Some(draft) = session.take_draft() {
+                session.postpone_draft(draft);
+            }
+            return MenuKey::Leave(None);
+        }
+        // The menu stays on screen while mutt's "Postpone this
+        // message?" is asked; the index once the draft goes.
+        KeyCode::Char('q') => return MenuKey::Quit(session.ask_postpone()),
+        _ => {}
+    }
+    MenuKey::Stay
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -57,121 +57,28 @@ impl App {
     }
 
     pub(super) fn handle_compose_key(&mut self, key: KeyEvent) {
-        let entries = self.compose_entries().len();
+        use rmut_front::compose::MenuKey;
         let Mode::Compose { sel } = &mut self.mode else {
             return;
         };
-        match key.code {
-            KeyCode::Char('j') | KeyCode::Down => *sel = (*sel + 1).min(entries.saturating_sub(1)),
-            KeyCode::Char('k') | KeyCode::Up => *sel = sel.saturating_sub(1),
-            KeyCode::Char('y') => {
+        match rmut_front::compose::on_key(&mut self.session, sel, key) {
+            MenuKey::Stay => {}
+            MenuKey::Ask(ask) => self.open_ask(ask),
+            MenuKey::Leave(ask) => {
                 self.mode = Mode::Index;
-                let ask = self.session.send_draft();
                 self.open_ask(ask);
             }
-            KeyCode::Char('e') => {
+            MenuKey::Edit(draft) => {
                 self.mode = Mode::Index;
-                if let Some(c) = self.session.take_draft() {
-                    self.pending_editor = Some(c);
-                }
+                self.pending_editor = Some(draft);
             }
-            // Before plain t: ctrl+t edits the selected attachment's
-            // content-type (mutt's edit-type).
-            KeyCode::Char('t') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                let sel = *sel;
-                let ask = self.session.ask_attach_field(sel, true);
-                self.open_ask(ask);
-            }
-            KeyCode::Char('t') => self.ask_header("To"),
-            KeyCode::Char('c') => self.ask_header("Cc"),
-            KeyCode::Char('b') => self.ask_header("Bcc"),
-            KeyCode::Char('s') => self.ask_header("Subject"),
-            KeyCode::Char('F') => self.ask_header("From"),
-            KeyCode::Char('r') => self.ask_header("Reply-To"),
-            // Before plain d: ctrl+d toggles the disposition.
-            KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                let sel = *sel;
-                self.session.toggle_disposition(sel);
-            }
-            KeyCode::Char('d') => {
-                let sel = *sel;
-                let ask = self.session.ask_attach_field(sel, false);
-                self.open_ask(ask);
-            }
-            KeyCode::Char('f') => {
-                let ask = self.session.ask_fcc();
-                self.open_ask(ask);
-            }
-            KeyCode::Char('a') => {
-                let ask = self.session.ask_attach_file();
-                self.open_ask(ask);
-            }
-            KeyCode::Char('A') => self.session.attach_messages(),
-            KeyCode::Char('o') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                let sel = *sel;
-                let ask = self.session.ask_rename_attachment(sel);
-                self.open_ask(ask);
-            }
-            KeyCode::Char('u') => {
-                let sel = *sel;
-                self.session.toggle_unlink(sel);
-            }
-            KeyCode::Char('n') => {
-                let ask = self.session.ask_new_mime();
-                self.open_ask(ask);
-            }
-            KeyCode::Char('K') | KeyCode::Char('J') => {
-                let up = key.code == KeyCode::Char('K');
-                let at = *sel;
-                if self.session.move_attachment(at, up)
-                    && let Mode::Compose { sel } = &mut self.mode
-                {
-                    *sel = if up { at - 1 } else { at + 1 };
-                }
-            }
-            KeyCode::Char('w') => {
-                let ask = self.session.ask_write_fcc();
-                self.open_ask(ask);
-            }
-            KeyCode::Char('i') => {
-                if let Some(command) = self.session.ispell_command() {
-                    self.pending_shell = Some(command);
-                }
-            }
-            KeyCode::Char('V') => self.view_compose_entry_with(View::Mailcap),
-            KeyCode::Char('v') if key.modifiers.contains(KeyModifiers::ALT) => {
-                self.view_compose_entry_with(View::Text)
-            }
-            KeyCode::Enter => self.view_compose_entry(),
-            KeyCode::Char('D') => {
-                let sel = *sel;
-                self.session.detach(sel);
-                // A row may have gone: keep the cursor on the table.
-                let len = self.compose_entries().len();
-                if let Mode::Compose { sel } = &mut self.mode {
-                    *sel = (*sel).min(len.saturating_sub(1));
-                }
-            }
-            KeyCode::Char('p') => {
-                let ask = self.session.ask_security();
-                self.open_ask(ask);
-            }
-            // Markdown compose, for this draft (rmut's own).
-            KeyCode::Char('M') => self.session.toggle_draft_markdown(),
-            KeyCode::Char('P') => {
-                self.mode = Mode::Index;
-                if let Some(draft) = self.session.take_draft() {
-                    self.session.postpone_draft(draft);
-                }
-            }
-            KeyCode::Char('q') => {
-                // The menu stays on screen while mutt's "Postpone this
-                // message?" is asked; the index once the draft goes.
-                let ask = self.session.ask_postpone();
+            MenuKey::Shell(command) => self.pending_shell = Some(command),
+            MenuKey::View(None) => self.view_compose_entry(),
+            MenuKey::View(Some(how)) => self.view_compose_entry_with(how),
+            MenuKey::Quit(ask) => {
                 self.open_ask(ask);
                 self.leave_compose_without_draft();
             }
-            _ => {}
         }
     }
 

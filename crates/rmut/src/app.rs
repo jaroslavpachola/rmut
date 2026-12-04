@@ -416,12 +416,6 @@ impl App {
         }
     }
 
-    /// One of the draft's headers, edited from the compose menu.
-    fn ask_header(&mut self, name: &str) {
-        let ask = self.session.ask_header(name);
-        self.open_ask(ask);
-    }
-
     /// A draft: the session asks its way in, $recall first for a new
     /// message with drafts postponed.
     fn start_compose(&mut self, kind: ComposeKind) {
