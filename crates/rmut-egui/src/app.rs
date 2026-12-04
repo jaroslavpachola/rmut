@@ -723,13 +723,9 @@ impl Gui {
                 && key.modifiers.contains(rmut_front::KeyModifiers::CONTROL)
             {
                 self.what_key = false;
-                self.note("what-key ended");
+                self.session.clear_notice();
             } else {
-                let pattern = rmut_front::KeyPattern {
-                    code: key.code,
-                    mods: key.modifiers,
-                };
-                self.note(format!("Char = {}", pattern.display()));
+                self.note(rmut_front::keymap::describe_key(&key));
             }
             return;
         }
@@ -862,7 +858,7 @@ impl Gui {
             }
             FrontOp::WhatKey => {
                 self.what_key = true;
-                self.note("describing keys (Ctrl+G ends it)");
+                self.note(rmut_front::keymap::WHAT_KEY_PROMPT);
             }
             FrontOp::ChangeMailbox { read_only } => {
                 self.prompt = Some(Prompt::Line {

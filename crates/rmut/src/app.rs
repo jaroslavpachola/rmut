@@ -30,7 +30,7 @@ use rmut_session::{
 use rmut_front::editor::{Complete, Edit, History};
 use rmut_front::files;
 use rmut_front::theme::Theme;
-use rmut_front::{KeyPattern, Keymap, PagerAction, parse_sequence, resolve_function};
+use rmut_front::{Keymap, PagerAction, parse_sequence, resolve_function};
 
 /// The pager's state: the message on screen, where it is scrolled
 /// to, and how it is shown.
@@ -628,7 +628,7 @@ impl App {
                 self.what_key = false;
                 self.clear_notice();
             } else {
-                self.note(describe_key(&key));
+                self.note(rmut_front::keymap::describe_key(&key));
             }
             return;
         }
@@ -909,33 +909,6 @@ fn front_key(key: ratatui::crossterm::event::KeyEvent) -> KeyEvent {
 
 fn is_ctrl(key: &KeyEvent) -> bool {
     key.modifiers.contains(KeyModifiers::CONTROL)
-}
-
-/// mutt's what-key line: the key's name, and its byte value in octal
-/// and decimal when it has one (mutt prints the curses code).
-fn describe_key(key: &KeyEvent) -> String {
-    let name = KeyPattern {
-        code: key.code,
-        mods: key.modifiers,
-    }
-    .display();
-    let value = match key.code {
-        KeyCode::Char(c) if is_ctrl(key) && c.is_ascii_alphabetic() => {
-            Some(c.to_ascii_lowercase() as u32 - 96)
-        }
-        KeyCode::Char(c) if !is_ctrl(key) && !key.modifiers.contains(KeyModifiers::ALT) => {
-            Some(c as u32)
-        }
-        KeyCode::Enter => Some(13),
-        KeyCode::Esc => Some(27),
-        KeyCode::Tab => Some(9),
-        KeyCode::Backspace => Some(127),
-        _ => None,
-    };
-    match value {
-        Some(v) => format!("Char = {name}, Octal = {v:o}, Decimal = {v}"),
-        None => format!("Char = {name}"),
-    }
 }
 
 /// Transient "what am I doing" line for the first open (connecting,

@@ -133,6 +133,25 @@ fn digits_then_enter_jump_to_a_message() {
     assert_eq!(gui.notice().unwrap().text(), "no message 9");
 }
 
+/// what-key says a key as mutt does, its codes included, and asks
+/// for keys in mutt's words.
+#[test]
+fn what_key_gives_the_codes() {
+    let (_dir, mut gui) = fixture(&["one"]);
+    gui.run_index_action(rmut_session::Function::WhatKey, false);
+    assert_eq!(gui.notice().unwrap().text(), "Enter keys (^G to abort): ");
+    press(&mut gui, "a");
+    assert_eq!(
+        gui.notice().unwrap().text(),
+        "Char = a, Octal = 141, Decimal = 97"
+    );
+    gui.handle_keys(vec![KeyEvent::new(
+        KeyCode::Char('g'),
+        KeyModifiers::CONTROL,
+    )]);
+    assert!(gui.notice().is_none(), "Ctrl+G ends it quietly");
+}
+
 #[test]
 fn minus_r_never_writes() {
     let dir = tempfile::tempdir().unwrap();

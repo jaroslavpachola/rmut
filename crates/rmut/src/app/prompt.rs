@@ -60,7 +60,7 @@ impl App {
     /// mutt's what-key: from here until Ctrl+G, every key is named.
     pub(super) fn start_what_key(&mut self) {
         self.what_key = true;
-        self.note("Enter keys (^G to abort): ");
+        self.note(rmut_front::keymap::WHAT_KEY_PROMPT);
     }
 
     pub(super) fn handle_help_key(&mut self, key: KeyEvent, page: usize) {

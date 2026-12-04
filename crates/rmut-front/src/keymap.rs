@@ -286,6 +286,41 @@ impl PagerAction {
     }
 }
 
+/// mutt's what-key prompt.
+pub const WHAT_KEY_PROMPT: &str = "Enter keys (^G to abort): ";
+
+/// mutt's what-key line: the key's name, and its byte value in octal
+/// and decimal when it has one (mutt prints the curses code).
+pub fn describe_key(key: &KeyEvent) -> String {
+    let name = KeyPattern {
+        code: key.code,
+        mods: key.modifiers,
+    }
+    .display();
+    let value = match key.code {
+        KeyCode::Char(c)
+            if key.modifiers.contains(KeyModifiers::CONTROL) && c.is_ascii_alphabetic() =>
+        {
+            Some(c.to_ascii_lowercase() as u32 - 96)
+        }
+        KeyCode::Char(c)
+            if !key.modifiers.contains(KeyModifiers::CONTROL)
+                && !key.modifiers.contains(KeyModifiers::ALT) =>
+        {
+            Some(c as u32)
+        }
+        KeyCode::Enter => Some(13),
+        KeyCode::Esc => Some(27),
+        KeyCode::Tab => Some(9),
+        KeyCode::Backspace => Some(127),
+        _ => None,
+    };
+    match value {
+        Some(v) => format!("Char = {name}, Octal = {v:o}, Decimal = {v}"),
+        None => format!("Char = {name}"),
+    }
+}
+
 /// A key sequence for macros: literal characters plus key names in
 /// angle brackets (`<enter>`, `<esc>`, `<ctrl+x>`, everything
 /// `parse_key` accepts). None on an unknown name or an unclosed `<`.
