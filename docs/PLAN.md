@@ -3746,7 +3746,7 @@ The screen and the config:
       names the kind configured rather than "oauth". The test's new
       case fails on the old code
 
-## R119: what is left after R118
+## R119: what is left after R118 (done, 2.29.1)
 
 Goal: the leftovers R117 and R118 named open, and anything found on
 the way. No round was queued after R118; this one collects them.
