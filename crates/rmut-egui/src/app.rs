@@ -183,7 +183,7 @@ pub struct Gui {
     pub sidebar_open: Option<usize>,
     pub sidebar_visible: bool,
     /// Rows and columns of the last content draw, for page motion.
-    pub view_size: (usize, usize),
+    pub view_size: rmut_front::ViewSize,
     history: History,
     pending_keys: VecDeque<KeyEvent>,
     tag_next: bool,
@@ -291,7 +291,7 @@ impl Gui {
             sidebar_sel: 0,
             sidebar_open: None,
             sidebar_visible,
-            view_size: (24, 80),
+            view_size: rmut_front::ViewSize { rows: 24, cols: 80 },
             history: History::default(),
             pending_keys: VecDeque::new(),
             tag_next: false,
@@ -463,7 +463,7 @@ impl Gui {
     }
 
     fn handle_triage_key(&mut self, key: KeyEvent) {
-        let page = self.view_size.0;
+        let page = self.view_size.rows;
         let Mode::Triage { review } = &mut self.mode else {
             return;
         };
@@ -824,7 +824,7 @@ impl Gui {
             self.error(format!("{} does not take the tagged set", action.name()));
             return;
         }
-        let page = self.view_size.0;
+        let page = self.view_size.rows;
         let outcome = self.session.run_function(action, tagged, page);
         self.outcome(outcome);
     }
@@ -877,7 +877,7 @@ impl Gui {
             FrontOp::Folders => self.open_folder_browser(),
             FrontOp::TagPrefix => self.tag_next = true,
             FrontOp::PageMove(spot) => {
-                let rows = self.view_size.0;
+                let rows = self.view_size.rows;
                 let last = self
                     .session
                     .visible

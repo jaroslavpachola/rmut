@@ -265,7 +265,7 @@ impl App {
             ));
             return;
         };
-        let width = self.pager_wrap(self.view_size.0);
+        let width = self.pager_wrap(self.view_size.cols);
         let Mode::Pager(pager) = &mut self.mode else {
             return;
         };

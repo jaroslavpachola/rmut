@@ -56,7 +56,10 @@ impl App {
     /// `exec FUNCTION`: run one action straight away, in whichever
     /// menu is on screen.
     pub(super) fn exec_command(&mut self, function: &str) -> Result<Option<String>, String> {
-        let (width, page) = self.view_size;
+        let rmut_front::ViewSize {
+            rows: page,
+            cols: width,
+        } = self.view_size;
         match self.mode {
             Mode::Pager(_) => {
                 let name = resolve_function(command::Menu::Pager, function)

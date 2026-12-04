@@ -169,7 +169,7 @@ impl Gui {
     /// Real nvim on this file, the window as its terminal. Trouble
     /// falls back to the external editor rather than losing the flow.
     pub(super) fn start_nvim(&mut self, path: &std::path::Path, what: PendingEdit) {
-        let (rows, cols) = self.view_size;
+        let rmut_front::ViewSize { rows, cols } = self.view_size;
         let wake = self.ctx.clone();
         match crate::nvim::Embedded::start(path, cols.max(20), rows.max(5), move || {
             if let Some(ctx) = &wake {

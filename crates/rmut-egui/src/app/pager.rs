@@ -81,7 +81,7 @@ impl Gui {
         let Mode::Pager(pager) = &self.mode else {
             return 0;
         };
-        let width = rmut_front::status::pager_wrap(&self.session.config, self.view_size.1);
+        let width = rmut_front::status::pager_wrap(&self.session.config, self.view_size.cols);
         pager
             .rows
             .rows(
@@ -102,7 +102,7 @@ impl Gui {
         let Mode::Pager(pager) = &self.mode else {
             return Vec::new();
         };
-        let width = rmut_front::status::pager_wrap(&self.session.config, self.view_size.1);
+        let width = rmut_front::status::pager_wrap(&self.session.config, self.view_size.cols);
         pager
             .rows
             .rows(
@@ -119,7 +119,7 @@ impl Gui {
 
     pub(super) fn pager_page(&self) -> usize {
         self.view_size
-            .0
+            .rows
             .saturating_sub(self.session.config.pager.index_lines as usize)
             .max(1)
     }
@@ -135,7 +135,7 @@ impl Gui {
             });
             return;
         };
-        let width = status::pager_wrap(&self.session.config, self.view_size.1);
+        let width = status::pager_wrap(&self.session.config, self.view_size.cols);
         let Mode::Pager(pager) = &mut self.mode else {
             return;
         };
@@ -176,7 +176,7 @@ impl Gui {
             .saturating_sub(self.session.config.pager.context)
             .max(1);
         let total = self.pager_lines();
-        let width = rmut_front::status::pager_wrap(&self.session.config, self.view_size.1);
+        let width = rmut_front::status::pager_wrap(&self.session.config, self.view_size.cols);
         let Mode::Pager(pager) = &mut self.mode else {
             return;
         };

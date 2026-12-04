@@ -23,5 +23,13 @@ pub mod triage;
 #[cfg(test)]
 pub(crate) mod testing;
 
+/// The size of the content area a front end last drew: rows of
+/// text and columns, the same way round in both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewSize {
+    pub rows: usize,
+    pub cols: usize,
+}
+
 pub use key::{EscPrefix, KeyCode, KeyEvent, KeyModifiers};
 pub use keymap::{KeyPattern, Keymap, PagerAction, parse_key, parse_sequence, resolve_function};

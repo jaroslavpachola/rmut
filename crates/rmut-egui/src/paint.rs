@@ -216,7 +216,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
         let text = match &gui.prompt {
             // The marker sits at the cursor, which stays in view.
             Some(Prompt::Line { label, edit, .. }) => {
-                rmut_front::editor::prompt_line(label, edit, gui.view_size.1)
+                rmut_front::editor::prompt_line(label, edit, gui.view_size.cols)
             }
             Some(Prompt::Key { label, .. }) => label.clone(),
             None => gui
@@ -238,7 +238,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
     });
     egui::Panel::bottom(panel_id(gui, root, "status")).show(root, |ui| {
         let width = (ui.available_width() / char_w) as usize;
-        let rows = gui.view_size.0;
+        let rows = gui.view_size.rows;
         let text = match &gui.mode {
             Mode::Pager(pager) => status::pager_status(
                 &gui.session,
@@ -324,7 +324,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
         .show(root, |ui| {
             let rows = (ui.available_height() / row_h).max(1.0) as usize;
             let width = ((ui.available_width() / char_w) as usize).max(20);
-            gui.view_size = (rows, width);
+            gui.view_size = rmut_front::ViewSize { rows, cols: width };
             match &gui.mode {
                 Mode::Index => draw_index(gui, ui, rows, width, size),
                 Mode::Pager(_) => {

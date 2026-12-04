@@ -3766,7 +3766,18 @@ put, no new dependencies, mechanical before semantic.
       their history buckets) and Tab completion are
       `rmut_front::prompt`, with tests; the window takes the
       terminal's superset and has arms that do nothing for the
-      folder browser's prompts it never opens
+      folder browser's prompts it never opens. Then the file prompt
+      (`prompt::file_tab`, `files::Browser::on_key`), the message line
+      (`notice::MessageLine`), the config-derived state
+      (`derived::Derived`), the pager's n/N (`pager::search_step`),
+      the attachment menu (`attach`) and the compose menu's keys
+      (`compose::on_key`). The drifts are gone, each with a window
+      test failing on the old code: skip-quoted, toggle-quoted
+      keeping its place, the number jump, what-key's codes and
+      prompt, the help screen's i/Home/End; `view_size` is a
+      `ViewSize { rows, cols }` in both. Left: the folder browser
+      (the window has none of its commands), mailto and resend
+      drafts, the postponed and query menus, triage's review
 - [ ] `Session` has 66 fields, 25 pub, and fronts write `read_only`,
       `title`, `msgs` and `sel` directly: sub-structs (index view,
       compose, connection) and setters

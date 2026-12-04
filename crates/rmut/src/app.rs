@@ -146,7 +146,7 @@ pub struct App {
     pub exit_notes: Vec<String>,
     /// Width and content rows from the last key dispatch, for actions
     /// (prompt submissions) that arrive without a size at hand.
-    view_size: (usize, usize),
+    view_size: rmut_front::ViewSize,
     pub theme: Theme,
     pub keymap: Keymap,
     pending_editor: Option<Compose>,
@@ -244,7 +244,7 @@ impl App {
             pager_search_text: String::new(),
             body_rules,
             exit_notes: Vec::new(),
-            view_size: (80, 24),
+            view_size: rmut_front::ViewSize { rows: 24, cols: 80 },
             theme,
             keymap,
             pending_editor: None,
@@ -614,7 +614,10 @@ impl App {
 
     fn handle_key(&mut self, key: KeyEvent, width: usize, height: usize) {
         let page = crate::ui::content_rows(&self.session.config, height);
-        self.view_size = (width, page);
+        self.view_size = rmut_front::ViewSize {
+            rows: page,
+            cols: width,
+        };
         // mutt's Ctrl+G: whatever the connection is doing, stop. It
         // comes before every menu, since the point of it is to get
         // out of something that is taking too long.
