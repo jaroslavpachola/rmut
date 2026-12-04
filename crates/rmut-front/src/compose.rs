@@ -59,55 +59,131 @@ pub fn header_lines(session: &Session) -> Vec<(&'static str, String)> {
 /// Attachment-table entries: the body, the forwarded original,
 /// then every Attach: file, in detach order.
 pub fn entries(session: &Session) -> Vec<String> {
+    entry_infos(session)
+        .into_iter()
+        .map(|e| match e.kind {
+            EntryKind::Body => format!("{:<28} {:>8}  {}", "(message body)", e.size, e.mime),
+            EntryKind::Original => format!(
+                "{:<28} {:>8}  {}  forwarded original",
+                e.name, e.size, e.mime
+            ),
+            EntryKind::File => {
+                // mutt's table shows the disposition and the unlink
+                // mark as one-letter columns; here they read as words.
+                let mut marks = String::new();
+                if e.inline {
+                    marks += " [inline]";
+                }
+                if e.unlink {
+                    marks += " [unlink]";
+                }
+                if let Some(name) = &e.send_as {
+                    let _ = write!(marks, " as {name}");
+                }
+                format!(
+                    "{:<28} {:>8}  {}{}{}",
+                    e.name,
+                    e.size,
+                    e.mime,
+                    marks,
+                    e.description
+                        .as_deref()
+                        .map(|d| format!("  ({d})"))
+                        .unwrap_or_default(),
+                )
+            }
+        })
+        .collect()
+}
+
+/// What a compose-menu row is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryKind {
+    /// The draft's text.
+    Body,
+    /// The message a forward attaches whole.
+    Original,
+    /// An `Attach:` file.
+    File,
+}
+
+/// One row of the attachment table, as data, for a front end that
+/// lays it out itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntryInfo {
+    pub kind: EntryKind,
+    /// The file's name ("" for the body).
+    pub name: String,
+    /// Its size, humanized, or "missing!" for a file that is gone.
+    pub size: String,
+    pub missing: bool,
+    pub mime: String,
+    pub inline: bool,
+    pub unlink: bool,
+    /// The name it goes out under, when renamed.
+    pub send_as: Option<String>,
+    pub description: Option<String>,
+}
+
+/// The attachment table's rows: the body, the forwarded original,
+/// then every Attach: file, in detach order.
+pub fn entry_infos(session: &Session) -> Vec<EntryInfo> {
     let Some(c) = session.draft() else {
         return Vec::new();
     };
+    let file_name = |p: &std::path::Path| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("?")
+            .to_string()
+    };
     let mut out = Vec::new();
     let body_size = std::fs::metadata(&c.path).map(|m| m.len()).unwrap_or(0);
-    out.push(format!(
-        "{:<28} {:>8}  text/plain",
-        "(message body)",
-        humanize_size(body_size)
-    ));
+    out.push(EntryInfo {
+        kind: EntryKind::Body,
+        name: String::new(),
+        size: humanize_size(body_size),
+        missing: false,
+        mime: "text/plain".into(),
+        inline: true,
+        unlink: false,
+        send_as: None,
+        description: None,
+    });
     if let Some(orig) = &c.attach {
         let size = std::fs::metadata(orig).map(|m| m.len()).unwrap_or(0);
-        out.push(format!(
-            "{:<28} {:>8}  message/rfc822  forwarded original",
-            orig.file_name().and_then(|n| n.to_str()).unwrap_or("?"),
-            humanize_size(size)
-        ));
+        out.push(EntryInfo {
+            kind: EntryKind::Original,
+            name: file_name(orig),
+            size: humanize_size(size),
+            missing: false,
+            mime: "message/rfc822".into(),
+            inline: false,
+            unlink: false,
+            send_as: None,
+            description: None,
+        });
     }
     let text = draft_full(c).unwrap_or_default();
     for a in compose::extract_attachments(&text).1 {
-        let size = match std::fs::metadata(&a.path) {
-            Ok(m) => humanize_size(m.len()),
-            Err(_) => "missing!".into(),
+        let (size, missing) = match std::fs::metadata(&a.path) {
+            Ok(m) => (humanize_size(m.len()), false),
+            Err(_) => ("missing!".into(), true),
         };
-        // mutt's table shows the disposition and the unlink mark
-        // as one-letter columns; here they read as words.
-        let mut marks = String::new();
-        if a.inline {
-            marks += " [inline]";
-        }
-        if a.unlink {
-            marks += " [unlink]";
-        }
-        if let Some(name) = &a.name {
-            let _ = write!(marks, " as {name}");
-        }
-        out.push(format!(
-            "{:<28} {:>8}  {}{}{}",
-            a.path.file_name().and_then(|n| n.to_str()).unwrap_or("?"),
+        out.push(EntryInfo {
+            kind: EntryKind::File,
+            name: file_name(&a.path),
             size,
-            a.mime
-                .as_deref()
-                .unwrap_or_else(|| compose::content_type(&a.path)),
-            marks,
-            a.description
-                .as_deref()
-                .map(|d| format!("  ({d})"))
-                .unwrap_or_default(),
-        ));
+            missing,
+            mime: a
+                .mime
+                .clone()
+                .unwrap_or_else(|| compose::content_type(&a.path).to_string()),
+            inline: a.inline,
+            unlink: a.unlink,
+            send_as: a.name.clone(),
+            description: a.description.clone(),
+        });
     }
     out
 }

@@ -3888,12 +3888,30 @@ Decisions, made going in:
       Outside the index and pager the footer shows mutt's line as
       plain secondary text
 
-## R123: compose and settings
+## R123: compose and settings (done, unreleased)
 
-- [ ] The compose menu as a form: header rows edited in place (the
+- [x] The compose menu as a form: header rows edited in place (the
       same prompts underneath), attachments as cards, Send primary
-- [ ] Preferences as a settings window with a sidebar and a live
+      Done: `compose_view.rs`; a header row opens the prompt its key
+      does (a click on Subject is `s`), an empty one says "add…";
+      each attachment is a card with its type, size, name sent as and
+      description, its inline and delete-after-sending marks as
+      toggles (Ctrl+D, u); Send, Edit, Attach, Detach, Postpone and
+      Cancel as buttons, each sending its key. `compose::entry_infos`
+      gives the rows as data, the text table built from it as before.
+      A window test clicks the Subject row
+- [x] Preferences as a settings window with a sidebar and a live
       preview
+      Done: `prefs_view.rs`, sections Appearance, Reading and Compose;
+      the look, the palette, the layout, size and font, with a
+      preview painted from the look the choices make; saved to
+      gui.toml with the rest (look, layout and appearance join the
+      overlay). Found on the way, a 2.30.0 regression: Apply wrote
+      the built-in colors into `[gui] background` and `foreground`
+      whether or not they were touched, and a canvas set there wins,
+      so one Apply (and Save) replaced the modern palette with a flat
+      one. The colors are now written only when "my own background
+      and text" is on; a window test fails on the old code
 
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 

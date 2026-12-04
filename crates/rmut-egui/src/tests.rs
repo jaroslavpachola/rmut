@@ -385,6 +385,55 @@ fn the_command_palette_finds_and_runs_a_function() {
     );
 }
 
+/// The compose form: a header row opens the prompt its key would,
+/// and Send is a button that sends `y`.
+#[test]
+fn the_compose_form_rows_open_their_prompts() {
+    use egui_kittest::kittest::Queryable as _;
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    let gui = compose_menu(dir.path());
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 600.0));
+    harness.run();
+    harness.get_by_label("Subject: hello").click();
+    harness.run();
+    match &harness.state().prompt {
+        Some(crate::app::Prompt::Line { label, .. }) => {
+            assert!(label.starts_with("Subject"), "{label}")
+        }
+        _ => panic!("the subject prompt opened"),
+    }
+    assert!(
+        harness.query_by_label("Send  y").is_some(),
+        "the send button"
+    );
+}
+
+/// Applying Preferences without touching the colors leaves them
+/// unset, so the modern look keeps its palette; colors chosen in the
+/// dialog are written and win.
+#[test]
+fn preferences_leave_the_palette_alone_unless_asked() {
+    let (_dir, mut gui) = fixture(&["one"]);
+    let ctx = eframe::egui::Context::default();
+    gui.prefs = Some(crate::app::Prefs::from_config(&gui.session.config));
+    gui.apply_prefs(&ctx);
+    assert_eq!(gui.session.config.gui.background, None);
+    assert_eq!(gui.session.config.gui.foreground, None);
+    let mut prefs = crate::app::Prefs::from_config(&gui.session.config);
+    prefs.custom_colors = true;
+    prefs.background = eframe::egui::Color32::from_rgb(0x20, 0x20, 0x30);
+    gui.prefs = Some(prefs);
+    gui.apply_prefs(&ctx);
+    assert_eq!(
+        gui.session.config.gui.background.as_deref(),
+        Some("#202030")
+    );
+}
+
 #[test]
 fn minus_r_never_writes() {
     let dir = tempfile::tempdir().unwrap();
@@ -838,6 +887,8 @@ fn prefs_apply_to_the_live_config() {
     assert_eq!(prefs.size, 14.0, "the dialog opens on the defaults");
     prefs.size = 18.0;
     prefs.terminal = "foot".into();
+    // Colors are written once the dialog's own colors are on.
+    prefs.custom_colors = true;
     prefs.background = eframe::egui::Color32::from_rgb(0x20, 0x20, 0x30);
     gui.prefs = Some(prefs);
     gui.apply_prefs(&eframe::egui::Context::default());

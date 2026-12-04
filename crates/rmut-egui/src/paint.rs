@@ -536,6 +536,20 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
 
 /// The Preferences dialog, over everything, while it is open.
 fn draw_prefs(gui: &mut Gui, root: &mut egui::Ui) {
+    let look = LOOK.with(|l| l.get());
+    if look.modern {
+        let (asked, should_close) = crate::prefs_view::draw(gui, root, &look);
+        if asked.apply || asked.save {
+            gui.apply_prefs(root.ctx());
+        }
+        if asked.save {
+            gui.save_prefs();
+        }
+        if asked.close || should_close {
+            gui.prefs = None;
+        }
+        return;
+    }
     let mut apply = false;
     let mut save = false;
     let mut close = false;
@@ -565,11 +579,18 @@ fn draw_prefs(gui: &mut Gui, root: &mut egui::Ui) {
                         .hint_text("$TERMINAL, else foot/alacritty/kitty/xterm"),
                 );
                 ui.end_row();
+                ui.label("Colors");
+                ui.checkbox(&mut prefs.custom_colors, "my own background and text");
+                ui.end_row();
                 ui.label("Background");
-                ui.color_edit_button_srgba(&mut prefs.background);
+                ui.add_enabled_ui(prefs.custom_colors, |ui| {
+                    ui.color_edit_button_srgba(&mut prefs.background)
+                });
                 ui.end_row();
                 ui.label("Foreground");
-                ui.color_edit_button_srgba(&mut prefs.foreground);
+                ui.add_enabled_ui(prefs.custom_colors, |ui| {
+                    ui.color_edit_button_srgba(&mut prefs.foreground)
+                });
                 ui.end_row();
                 ui.label("Body");
                 ui.checkbox(&mut prefs.proportional, "proportional face for prose");
@@ -865,6 +886,11 @@ fn draw_builtin_editor(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32)
 
 /// The compose menu: the draft's headers and its attachments.
 fn draw_compose(gui: &mut Gui, ui: &mut egui::Ui, size: f32) {
+    let look = LOOK.with(|l| l.get());
+    if look.modern {
+        crate::compose_view::draw(gui, ui, &look, size);
+        return;
+    }
     ui.spacing_mut().item_spacing.y = 0.0;
     let Mode::Compose { sel } = gui.mode else {
         return;

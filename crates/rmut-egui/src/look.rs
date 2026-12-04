@@ -171,6 +171,10 @@ impl Look {
             w.bg_stroke = Stroke::new(1.0, self.border);
             w.fg_stroke.color = self.text;
         }
+        // A slider's track and a checkbox's box use the plain fill:
+        // sunken, so they show on a raised dialog; buttons use the
+        // weak fill and stay raised.
+        v.widgets.inactive.bg_fill = self.sunken;
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, self.border);
         v.widgets.hovered.bg_stroke = Stroke::new(1.0, self.accent.gamma_multiply(0.6));
         v

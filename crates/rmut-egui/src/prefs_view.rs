@@ -1,0 +1,303 @@
+//! The Preferences window in the modern look: sections down the left
+//! (appearance, reading, compose), the settings of the one chosen on
+//! the right, and under appearance a preview painted with the look the
+//! choices make. Apply and Save do what the classic dialog's do.
+
+use eframe::egui::{self, CornerRadius, FontId, RichText, Stroke};
+use rmut_core::config::{Appearance, GuiLayout, GuiLook};
+
+use crate::app::{EditorMode, Gui, Prefs};
+use crate::look::{Look, icon};
+
+/// What the buttons asked for.
+#[derive(Default)]
+pub struct Asked {
+    pub apply: bool,
+    pub save: bool,
+    pub close: bool,
+}
+
+/// The look the dialog's choices would give, for the preview.
+fn previewed(gui: &Gui, prefs: &Prefs, system_dark: Option<bool>) -> Look {
+    let mut config = gui.session.config.clone();
+    config.gui.look = Some(
+        match prefs.look {
+            GuiLook::Modern => "modern",
+            GuiLook::Classic => "classic",
+        }
+        .into(),
+    );
+    config.gui.appearance = Some(
+        match prefs.appearance {
+            Appearance::System => "system",
+            Appearance::Dark => "dark",
+            Appearance::Light => "light",
+        }
+        .into(),
+    );
+    let canvas = prefs
+        .custom_colors
+        .then_some((prefs.background, prefs.foreground));
+    let mut look = Look::of(&config, system_dark, canvas);
+    look.faces = true;
+    look
+}
+
+/// A few rows of mail and a quote, painted in `look`.
+fn preview(ui: &mut egui::Ui, look: &Look, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), 150.0),
+        egui::Sense::hover(),
+    );
+    let painter = ui.painter_at(rect);
+    painter.rect(
+        rect,
+        CornerRadius::same((look.radius * 1.5) as u8),
+        look.canvas,
+        Stroke::new(1.0, look.border),
+        egui::StrokeKind::Inside,
+    );
+    let rows: [(&str, &str, &str, bool, bool); 3] = [
+        ("Jane Doe", "Lunch on Friday?", "12:40", true, false),
+        ("Sam Lee", "Re: Quarterly report", "Tue", false, true),
+        ("Photo Club", "Photos from the trip", "3 Mar", false, false),
+    ];
+    let row_h = size * 2.0;
+    for (i, (from, subject, date, unread, selected)) in rows.iter().enumerate() {
+        let top = rect.top() + 8.0 + i as f32 * row_h;
+        let row = egui::Rect::from_min_size(
+            egui::pos2(rect.left() + 6.0, top),
+            egui::vec2(rect.width() - 12.0, row_h - 2.0),
+        );
+        if *selected {
+            painter.rect_filled(
+                row,
+                CornerRadius::same(look.radius as u8),
+                look.accent.gamma_multiply(0.22),
+            );
+        }
+        let mid = row.center().y;
+        if *unread {
+            painter.circle_filled(egui::pos2(row.left() + 10.0, mid), 3.5, look.unread);
+        }
+        let font = FontId::proportional(size * 0.9);
+        painter.text(
+            egui::pos2(row.left() + 22.0, mid),
+            egui::Align2::LEFT_CENTER,
+            *from,
+            font.clone(),
+            look.text,
+        );
+        painter.text(
+            egui::pos2(row.left() + 130.0, mid),
+            egui::Align2::LEFT_CENTER,
+            *subject,
+            font.clone(),
+            look.text,
+        );
+        painter.text(
+            egui::pos2(row.right() - 8.0, mid),
+            egui::Align2::RIGHT_CENTER,
+            *date,
+            FontId::proportional(size * 0.8),
+            look.weak,
+        );
+    }
+    let quote_top = rect.top() + 8.0 + 3.0 * row_h + 4.0;
+    for (d, line) in ["> can we move it to Friday?", ">> and bring the slides"]
+        .iter()
+        .enumerate()
+    {
+        let y = quote_top + d as f32 * size * 1.4;
+        for k in 0..=d {
+            painter.rect_filled(
+                egui::Rect::from_min_size(
+                    egui::pos2(rect.left() + 18.0 + k as f32 * 6.0, y),
+                    egui::vec2(3.0, size * 1.2),
+                ),
+                CornerRadius::same(2),
+                look.quotes[k % 4],
+            );
+        }
+        painter.text(
+            egui::pos2(rect.left() + 34.0, y + size * 0.6),
+            egui::Align2::LEFT_CENTER,
+            *line,
+            FontId::monospace(size * 0.85),
+            look.quotes[d % 4],
+        );
+    }
+}
+
+/// The settings of one row: its name on the left, the control right.
+fn setting(ui: &mut egui::Ui, look: &Look, name: &str, control: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.add_sized(
+            [130.0, 22.0],
+            egui::Label::new(RichText::new(name).color(look.weak)),
+        );
+        control(ui);
+    });
+}
+
+/// Draw the window; the caller does what the buttons asked.
+pub fn draw(gui: &mut Gui, root: &mut egui::Ui, look: &Look) -> (Asked, bool) {
+    let mut asked = Asked::default();
+    let system_dark = root.ctx().system_theme().map(|t| t == egui::Theme::Dark);
+    let preview_look = gui.prefs.as_ref().map(|p| previewed(gui, p, system_dark));
+    let response = egui::Modal::new(egui::Id::unique("prefs")).show(root.ctx(), |ui| {
+        ui.set_width(720.0);
+        let Some(prefs) = gui.prefs.as_mut() else {
+            return;
+        };
+        ui.horizontal(|ui| {
+            // The sections.
+            ui.vertical(|ui| {
+                ui.set_width(150.0);
+                ui.label(RichText::new("Preferences").size(17.0).color(look.text));
+                ui.add_space(look.space[2]);
+                for (i, (glyph, name)) in [
+                    (icon::GEAR, "Appearance"),
+                    (icon::ENVELOPE_OPEN, "Reading"),
+                    (icon::PENCIL, "Compose"),
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let mut job = egui::text::LayoutJob::default();
+                    if look.faces {
+                        job.append(
+                            glyph,
+                            0.0,
+                            egui::TextFormat {
+                                font_id: FontId::new(
+                                    14.0,
+                                    egui::FontFamily::Name(crate::look::ICONS.into()),
+                                ),
+                                color: look.accent,
+                                ..Default::default()
+                            },
+                        );
+                        job.append("  ", 0.0, egui::TextFormat::default());
+                    }
+                    job.append(
+                        name,
+                        0.0,
+                        egui::TextFormat {
+                            color: look.text,
+                            ..Default::default()
+                        },
+                    );
+                    if ui.selectable_label(prefs.section == i, job).clicked() {
+                        prefs.section = i;
+                    }
+                }
+            });
+            ui.separator();
+            // The section's settings.
+            ui.vertical(|ui| {
+                ui.set_width(540.0);
+                ui.spacing_mut().item_spacing.y = look.space[1];
+                match prefs.section {
+                    0 => {
+                        setting(ui, look, "Look", |ui| {
+                            ui.radio_value(&mut prefs.look, GuiLook::Modern, "Modern");
+                            ui.radio_value(&mut prefs.look, GuiLook::Classic, "Classic (terminal)");
+                        });
+                        setting(ui, look, "Colors", |ui| {
+                            ui.add_enabled_ui(!prefs.custom_colors, |ui| {
+                                ui.radio_value(&mut prefs.appearance, Appearance::System, "System");
+                                ui.radio_value(&mut prefs.appearance, Appearance::Dark, "Dark");
+                                ui.radio_value(&mut prefs.appearance, Appearance::Light, "Light");
+                            });
+                        });
+                        setting(ui, look, "", |ui| {
+                            ui.checkbox(&mut prefs.custom_colors, "My own background and text");
+                            if prefs.custom_colors {
+                                ui.color_edit_button_srgba(&mut prefs.background);
+                                ui.color_edit_button_srgba(&mut prefs.foreground);
+                            }
+                        });
+                        setting(ui, look, "Layout", |ui| {
+                            ui.radio_value(
+                                &mut prefs.layout,
+                                GuiLayout::Split,
+                                "Message beside the list",
+                            );
+                            ui.radio_value(&mut prefs.layout, GuiLayout::Classic, "In its place");
+                        });
+                        setting(ui, look, "Text size", |ui| {
+                            ui.add(
+                                egui::Slider::new(&mut prefs.size, 8.0..=32.0)
+                                    .suffix(" pt")
+                                    .text("points"),
+                            );
+                        });
+                        setting(ui, look, "Font file", |ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut prefs.font)
+                                    .hint_text("empty: the bundled faces"),
+                            );
+                        });
+                        ui.add_space(look.space[1]);
+                        if let Some(preview_look) = &preview_look {
+                            preview(ui, preview_look, 13.0);
+                        }
+                    }
+                    1 => {
+                        setting(ui, look, "Message text", |ui| {
+                            ui.checkbox(&mut prefs.proportional, "proportional face for prose");
+                        });
+                        setting(ui, look, "Images", |ui| {
+                            ui.checkbox(&mut prefs.inline_images, "pictures inline in the message");
+                        });
+                        setting(ui, look, "HTML", |ui| {
+                            ui.checkbox(&mut prefs.html_text, "render text/html as text");
+                        });
+                    }
+                    _ => {
+                        setting(ui, look, "Editor", |ui| {
+                            for (mode, label) in [
+                                (EditorMode::External, "$EDITOR in a terminal"),
+                                (EditorMode::Builtin, "built-in text box"),
+                                (EditorMode::Nvim, "embedded Neovim"),
+                            ] {
+                                ui.radio_value(&mut prefs.editor, mode, label);
+                            }
+                        });
+                        setting(ui, look, "Terminal", |ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut prefs.terminal)
+                                    .hint_text("$TERMINAL, else foot/alacritty/kitty/xterm"),
+                            );
+                        });
+                    }
+                }
+            });
+        });
+        ui.add_space(look.space[2]);
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("Save").color(look.on_accent))
+                            .fill(look.accent),
+                    )
+                    .on_hover_text("applies, and writes gui.toml next to the config")
+                    .clicked()
+                {
+                    asked.save = true;
+                }
+                if ui.button("Apply").clicked() {
+                    asked.apply = true;
+                }
+                if ui.button("Close").clicked() {
+                    asked.close = true;
+                }
+            });
+        });
+    });
+    let should_close = response.should_close();
+    (asked, should_close)
+}

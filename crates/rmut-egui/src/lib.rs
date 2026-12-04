@@ -12,10 +12,12 @@ pub mod app;
 pub mod boot;
 pub mod chooser;
 mod chrome;
+mod compose_view;
 mod input;
 pub mod look;
 mod nvim;
 mod paint;
+mod prefs_view;
 mod rows;
 #[cfg(test)]
 mod tests;

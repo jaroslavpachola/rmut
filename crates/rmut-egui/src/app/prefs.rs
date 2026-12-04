@@ -10,8 +10,35 @@ impl Gui {
         let Some(prefs) = &self.prefs else { return };
         let gui = &mut self.session.config.gui;
         gui.size = Some(prefs.size.clamp(6.0, 40.0));
-        gui.background = Some(hex(prefs.background));
-        gui.foreground = Some(hex(prefs.foreground));
+        // The colors only when the dialog says they are its own: left
+        // unset, the look's palette (light, dark, the desktop's) holds.
+        (gui.background, gui.foreground) = match prefs.custom_colors {
+            true => (Some(hex(prefs.background)), Some(hex(prefs.foreground))),
+            false => (None, None),
+        };
+        use rmut_core::config::{Appearance, GuiLayout, GuiLook};
+        gui.look = Some(
+            match prefs.look {
+                GuiLook::Modern => "modern",
+                GuiLook::Classic => "classic",
+            }
+            .into(),
+        );
+        gui.layout = Some(
+            match prefs.layout {
+                GuiLayout::Split => "split",
+                GuiLayout::Classic => "classic",
+            }
+            .into(),
+        );
+        gui.appearance = Some(
+            match prefs.appearance {
+                Appearance::System => "system",
+                Appearance::Dark => "dark",
+                Appearance::Light => "light",
+            }
+            .into(),
+        );
         gui.terminal = (!prefs.terminal.trim().is_empty()).then(|| prefs.terminal.clone());
         gui.proportional = Some(prefs.proportional);
         gui.inline_images = Some(prefs.inline_images);
@@ -82,6 +109,9 @@ pub(crate) fn prefs_toml(gui: &rmut_core::config::Gui) -> String {
     for (key, value) in [
         ("html", &gui.html),
         ("editor", &gui.editor),
+        ("look", &gui.look),
+        ("layout", &gui.layout),
+        ("appearance", &gui.appearance),
         ("font", &gui.font),
         ("terminal", &gui.terminal),
         ("background", &gui.background),

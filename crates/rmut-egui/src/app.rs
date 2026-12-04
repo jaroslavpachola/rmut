@@ -1277,6 +1277,9 @@ pub struct Prefs {
     pub size: f32,
     pub font: String,
     pub terminal: String,
+    /// The canvas colors are the dialog's to set: off, the look's
+    /// palette holds and the two below are left unwritten.
+    pub custom_colors: bool,
     pub background: eframe::egui::Color32,
     pub foreground: eframe::egui::Color32,
     pub proportional: bool,
@@ -1284,6 +1287,12 @@ pub struct Prefs {
     /// text/html rendered as text (off: mutt's raw source view).
     pub html_text: bool,
     pub editor: EditorMode,
+    pub look: rmut_core::config::GuiLook,
+    pub layout: rmut_core::config::GuiLayout,
+    pub appearance: rmut_core::config::Appearance,
+    /// The section the dialog shows: 0 appearance, 1 reading, 2
+    /// compose.
+    pub section: usize,
 }
 
 impl Prefs {
@@ -1296,12 +1305,17 @@ impl Prefs {
             size: config.gui.size.unwrap_or(14.0),
             font: config.gui.font.clone().unwrap_or_default(),
             terminal: config.gui.terminal.clone().unwrap_or_default(),
+            custom_colors: config.gui.background.is_some() || config.gui.foreground.is_some(),
             background,
             foreground,
             proportional: config.gui.proportional.unwrap_or(false),
             inline_images: config.gui.inline_images.unwrap_or(true),
             html_text: config.pager.html_as_text(),
             editor: config.gui.editor_mode(),
+            look: config.gui.look(),
+            layout: config.gui.layout(),
+            appearance: config.gui.appearance(),
+            section: 0,
         }
     }
 }
@@ -1332,6 +1346,9 @@ pub fn load_gui_overlay(config: &mut rmut_core::config::Config) {
     for (mine, theirs) in [
         (&mut gui.html, saved.html),
         (&mut gui.editor, saved.editor),
+        (&mut gui.look, saved.look),
+        (&mut gui.layout, saved.layout),
+        (&mut gui.appearance, saved.appearance),
         (&mut gui.font, saved.font),
         (&mut gui.terminal, saved.terminal),
         (&mut gui.background, saved.background),
