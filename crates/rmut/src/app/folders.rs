@@ -277,11 +277,7 @@ impl App {
     /// background, and [`App::opened`] finishes the job when the
     /// session says it is there.
     pub(super) fn switch_mailbox(&mut self, spec: &str, read_only: bool) {
-        self.session.mark_old_unread();
-        // Message-hook settings belong to the message being left, not
-        // to the config the new mailbox inherits.
-        self.session.clear_message_hooks();
-        self.session.switch_to(spec, read_only);
+        self.session.leave_for(spec, read_only);
         self.run_requests_quietly();
     }
 

@@ -1466,6 +1466,38 @@ fn the_pagers_error_history_is_the_index_ones() {
     assert!(matches!(gui.mode, Mode::Help { .. }));
 }
 
+/// Leaving a mailbox in the window does what leaving does in the
+/// terminal: unread mail that arrived and was not read ages to old
+/// ($mark_old), and the file moves from new/ to cur/ on the way out.
+#[test]
+fn leaving_marks_new_mail_old() {
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    fs::write(
+        dir.path().join("new/0001.rmut"),
+        "From: s@example.com\nSubject: fresh\nMessage-ID: <f@example.com>\n\nx\n",
+    )
+    .unwrap();
+    let (session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let mut gui = Gui::new(session, Vec::new(), false);
+    let other = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(other.path().join(sub)).unwrap();
+    }
+    press(&mut gui, "c");
+    press(&mut gui, other.path().to_str().unwrap());
+    key(&mut gui, KeyCode::Enter);
+    assert_eq!(gui.session.dir, other.path(), "switched");
+    assert_eq!(
+        fs::read_dir(dir.path().join("new")).unwrap().count(),
+        0,
+        "aged to old"
+    );
+    assert_eq!(fs::read_dir(dir.path().join("cur")).unwrap().count(), 1);
+}
+
 #[test]
 fn paging_past_the_end_reads_on() {
     let (_dir, mut gui) = fixture(&["one", "two"]);

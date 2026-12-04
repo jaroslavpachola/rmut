@@ -11,11 +11,7 @@ impl Gui {
     /// background, and [`Gui::opened`] finishes the job when the
     /// session says it is there.
     pub(super) fn switch_mailbox(&mut self, spec: &str, read_only: bool) {
-        if !self.session.ready_to_leave() {
-            self.run_requests();
-            return;
-        }
-        self.session.switch_to(spec, read_only);
+        self.session.leave_for(spec, read_only);
         self.complete = None;
         self.run_requests();
     }

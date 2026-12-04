@@ -2864,6 +2864,29 @@ fn mark_message_binds_a_hotkey_that_searches_the_id() {
     assert_eq!(seq, "/~i m1@example\\.com<enter>");
 }
 
+/// Leaving is refused while deleted messages wait for a sync, however
+/// the switch was asked for (next-unread-mailbox went straight to it),
+/// and before anything about the mailbox changes.
+#[test]
+fn leaving_waits_for_pending_deletions() {
+    let other = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(other.path().join(sub)).unwrap();
+    }
+    let mut f = Fixture::new(&["one"]);
+    let here = f.session.dir.clone();
+    f.select("one");
+    f.session.run_function(Function::Delete, false, 10);
+    f.session.leave_for(other.path().to_str().unwrap(), false);
+    assert_eq!(f.session.dir, here, "still here");
+    assert!(
+        f.log.said("deleted messages pending"),
+        "{}",
+        f.log.last_text()
+    );
+    assert!(f.is_deleted("one"));
+}
+
 #[test]
 fn next_unread_mailbox_finds_the_next_with_new_mail() {
     let quiet = tempfile::tempdir().unwrap();

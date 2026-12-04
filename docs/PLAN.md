@@ -3599,13 +3599,23 @@ Mail lost or wrong:
       the new cache cannot be made to fail after the server-side
       switch succeeded). An e2e scenario leaves during a slow Fcc
       APPEND, where the old code lost the copy's note
-- [ ] next-unread-mailbox goes to `switch_to` without
+- [x] next-unread-mailbox goes to `switch_to` without
       `ready_to_leave` in the terminal (FrontOp::OpenMailbox); check
       with a test whether pending changes are lost
-- [ ] The window's mailbox switch skips `mark_old_unread` and
+      Done with the next item: `Session::leave_for` refuses while
+      deleted messages are pending, however the switch was asked for;
+      a session test holds it. Unsynced flag changes were not lost
+      before (`become_` synced them), only the deletion check skipped
+- [x] The window's mailbox switch skips `mark_old_unread` and
       `clear_message_hooks`, so mail stays new and hook settings carry
       into the next mailbox; the terminal marks old before a switch
       that may be refused. One `Session::leave_for` for both
+      Done: `Session::leave_for` is the one way both fronts change
+      mailbox: refused first while another mailbox is on its way or
+      deletions are pending, then $mark_old, the message hooks
+      cleared, the flag changes written, the switch. `ready_to_leave`
+      no longer queues a second sync when asked twice. A window test
+      (new mail left in new/) fails on the old code
 - [ ] An address picked in the query menu is lost when $recall asks
       first (both fronts fill it into the prompt only if that prompt
       is a line prompt)

@@ -254,6 +254,29 @@ impl Session {
         }
     }
 
+    /// Leave for `spec`, the one way both front ends change mailbox:
+    /// unread mail that arrived ages to old ($mark_old), message-hook
+    /// settings stay with the message they were for rather than
+    /// passing into the next mailbox's config, the flag changes are
+    /// written, and the next mailbox opens. Refused, before anything
+    /// changes, while another is still on its way in or while deleted
+    /// messages wait for a sync.
+    pub fn leave_for(&mut self, spec: &str, read_only: bool) {
+        if self.holding() {
+            self.error("still opening the last one (Ctrl+G gives up on it)");
+            return;
+        }
+        if self.deleted_count() > 0 {
+            self.error("deleted messages pending; sync with $ or undelete first");
+            return;
+        }
+        self.mark_old_unread();
+        self.clear_message_hooks();
+        if self.ready_to_leave() {
+            self.switch_to(spec, read_only);
+        }
+    }
+
     /// Leaving the mailbox (c, sidebar open, folder browser): flag
     /// changes are written silently like q; only pending deletions
     /// block the switch. True when it is safe to go.
@@ -263,7 +286,11 @@ impl Session {
             return false;
         }
         if self.pending_count() > 0 {
-            self.sync(false);
+            // Asked twice (the change-mailbox prompt, then the switch),
+            // one sync is enough.
+            if !self.sync_queued() {
+                self.sync(false);
+            }
             // On IMAP the sync is on its way, and the screen does not
             // wait for it: a switch on this connection queues behind
             // it, and a mailbox opened any other way waits for it
