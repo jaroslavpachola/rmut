@@ -3696,8 +3696,13 @@ The screen and the config:
       `sort_aux` any of them with `last-` in front. Two core tests
       fail on the old code; a session test holds the two sort lists
       together
-- [ ] An unreadable config (permissions, a directory, bad UTF-8)
+- [x] An unreadable config (permissions, a directory, bad UTF-8)
       starts with defaults and no warning
+      Done: `config::load_from` keeps a missing file quiet and answers
+      any other read error with "config ignored (path): why", as a
+      broken one already did. A core test holds the three cases
+      (`load_default` read the environment, so the old one had no
+      test to fail)
 - [ ] IDLE treats keepalives (`* OK Still here`) as changes, and
       NOOP's `* OK` triggers a full `UID FETCH 1:*`
 - [ ] The window: a second desktop notification with the same text

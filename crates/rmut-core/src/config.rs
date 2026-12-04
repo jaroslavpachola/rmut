@@ -72,7 +72,7 @@
 //! ```
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, ensure};
@@ -1600,15 +1600,32 @@ pub fn path() -> Option<PathBuf> {
 /// Load the config; a missing file is fine (defaults), a broken file
 /// returns defaults plus a warning to show the user.
 pub fn load_default() -> (Config, Option<String>) {
-    let Some(p) = path() else {
-        return (Config::default(), None);
-    };
-    let Ok(text) = std::fs::read_to_string(&p) else {
-        return (Config::default(), None);
+    match path() {
+        Some(p) => load_from(&p),
+        None => (Config::default(), None),
+    }
+}
+
+/// The config at `p`. Only a missing file is quietly the defaults: one
+/// that is there and cannot be read (its permissions, a directory, not
+/// UTF-8) is ignored with a warning saying so, rather than leaving the
+/// user to wonder where their settings went.
+pub fn load_from(p: &Path) -> (Config, Option<String>) {
+    let text = match std::fs::read_to_string(p) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return (Config::default(), None);
+        }
+        Err(err) => {
+            return (
+                Config::default(),
+                Some(format!("config ignored ({}): {err}", p.display())),
+            );
+        }
     };
     match toml::from_str::<Config>(&text) {
         Ok(cfg) => {
-            let warning = secret_exposed(&cfg, &p);
+            let warning = secret_exposed(&cfg, p);
             (cfg, warning)
         }
         Err(err) => {
@@ -1665,6 +1682,23 @@ impl Identity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A config file that is missing gives the defaults quietly; one
+    /// that is there and cannot be read says so.
+    #[test]
+    fn an_unreadable_config_is_said_not_swallowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, warning) = load_from(&dir.path().join("absent.toml"));
+        assert_eq!(warning, None);
+        // A directory where the file should be cannot be read.
+        let (cfg, warning) = load_from(dir.path());
+        assert_eq!(cfg, Config::default());
+        let warning = warning.expect("a warning");
+        assert!(warning.starts_with("config ignored"), "{warning}");
+        let bad = dir.path().join("latin1.toml");
+        std::fs::write(&bad, b"[identity]\nname = \"J\xe1ra\"\n").unwrap();
+        assert!(load_from(&bad).1.is_some(), "not UTF-8");
+    }
 
     #[test]
     fn a_readable_config_holding_a_password_warns() {
