@@ -32,9 +32,11 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   mechanical before semantic.
 - **R117 (what the second review found broken) done (2.28.1), R118
   (code health, second pass) done (2.29.0)**, from a review of the
-  whole code after 2.27.2. No round is queued: bugs and paper cuts
-  from daily use come first, then whatever the plan's "Still open"
-  list holds.
+  whole code after 2.27.2. **The window, modernized (R120 to R123)**
+  done (2.30.0 to 2.33.0): its decisions are in the plan, and the
+  classic look and layout stay one setting away. No round is queued:
+  bugs and paper cuts from daily use come first, then whatever the
+  plan's "Still open" list holds.
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or
   setting is documented there.
 - `tests/e2e/run.py` - the end-to-end suite: the real terminal binary in
