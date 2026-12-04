@@ -161,3 +161,79 @@ pub fn row(
     }
     (text, style)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::style::Color;
+    use crate::testing::{session, session_with};
+
+    fn theme() -> Theme {
+        Theme::from_config(&rmut_core::config::Config::default()).0
+    }
+
+    /// The third %Z slot: a tag, then how the mail relates to me,
+    /// in mutt's order.
+    #[test]
+    fn the_mark_says_how_the_mail_reaches_me() {
+        let mut config = rmut_core::config::Config::default();
+        config.ui.theme = None;
+        config.identity.email = Some("sam@example.com".into());
+        config.index.format = Some("%Z|%s".into());
+        let (_dir, mut s) = session_with(1, config);
+        let mark = |s: &Session| {
+            let (text, _) = row(s, &theme(), &[], &HashMap::new(), 0, 0);
+            text.chars().nth(2).unwrap()
+        };
+        assert_eq!(mark(&s), '+', "sole recipient");
+        s.msgs[0].env.cc = vec!["pat@example.com".into()];
+        assert_eq!(mark(&s), 'T', "To, among others");
+        s.msgs[0].env.to = vec!["pat@example.com".into()];
+        s.msgs[0].env.cc = vec!["sam@example.com".into()];
+        assert_eq!(mark(&s), 'C');
+        s.msgs[0].env.from_full = "Sam <sam@example.com>".into();
+        assert_eq!(mark(&s), 'F', "sent by me first");
+        s.msgs[0].env.tagged = true;
+        assert_eq!(mark(&s), '*', "a tag before all");
+    }
+
+    /// New mail is bold, a deleted message wears the theme's color,
+    /// and the first matching color rule goes over both.
+    #[test]
+    fn the_style_follows_flags_then_rules() {
+        let (_dir, mut s) = session(2);
+        let theme = theme();
+        s.msgs[0].env.file.flags.seen = false;
+        s.msgs[0].env.file.is_new = true;
+        let (_, style) = row(&s, &theme, &[], &HashMap::new(), 0, 0);
+        assert!(style.bold);
+        s.msgs[1].env.file.flags.deleted = true;
+        let (_, style) = row(&s, &theme, &[], &HashMap::new(), 1, 1);
+        assert_eq!(style.fg, Some(theme.deleted));
+        let rules = vec![(
+            rmut_core::pattern::parse("~s m1").unwrap(),
+            Style::new().fg(Color::Magenta),
+        )];
+        let (_, style) = row(&s, &theme, &rules, &HashMap::new(), 1, 1);
+        assert_eq!(style.fg, Some(Color::Magenta));
+    }
+
+    /// Message-IDs are counted only for a rule with `~=` in it, and
+    /// then a repeated one marks both rows.
+    #[test]
+    fn duplicates_are_counted_only_when_asked() {
+        let (_dir, mut s) = session(3);
+        s.msgs[1].env.msg_id = s.msgs[0].env.msg_id.clone();
+        let plain = vec![(rmut_core::pattern::parse("~s m").unwrap(), Style::new())];
+        assert!(id_counts(&s, &plain).is_empty());
+        let dup = vec![(
+            rmut_core::pattern::parse("~=").unwrap(),
+            Style::new().fg(Color::Red),
+        )];
+        let counts = id_counts(&s, &dup);
+        assert_eq!(counts.values().max(), Some(&2));
+        let red = |vi: usize, mi: usize| row(&s, &theme(), &dup, &counts, vi, mi).1.fg;
+        let dups = (0..3).filter(|&i| red(i, s.visible[i]) == Some(Color::Red));
+        assert_eq!(dups.count(), 2);
+    }
+}

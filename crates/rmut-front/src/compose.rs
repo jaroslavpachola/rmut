@@ -250,3 +250,115 @@ pub fn run_file_filter(command: &str, path: &std::path::Path) -> Result<String, 
         false => Err(format!("{command} exited with {}", out.status)),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::session;
+
+    /// A draft in hand, at `dir/draft`, with `head` in its header.
+    fn draft(s: &mut Session, dir: &std::path::Path, head: &str) {
+        let path = dir.join("draft");
+        std::fs::write(
+            &path,
+            format!("To: sam@example.com\nSubject: notes\n{head}\nthe body\n"),
+        )
+        .unwrap();
+        s.set_draft(rmut_session::Compose {
+            path,
+            recall_source: None,
+            security: rmut_session::Security::None,
+            attach: None,
+            hidden_head: None,
+            fcc: None,
+            opportunistic: false,
+        });
+    }
+
+    /// The menu's header lines: what the draft says, From from the
+    /// identity when it says none, and the Fcc as it will be kept.
+    #[test]
+    fn the_header_lines_say_what_send_will_do() {
+        let (dir, mut s) = session(1);
+        s.config.identity.email = Some("jane@example.com".into());
+        draft(&mut s, dir.path(), "");
+        let lines: std::collections::HashMap<_, _> = header_lines(&s).into_iter().collect();
+        assert_eq!(lines["To"], "sam@example.com");
+        assert_eq!(lines["Subject"], "notes");
+        assert!(
+            lines["From"].contains("jane@example.com"),
+            "{}",
+            lines["From"]
+        );
+        assert_eq!(lines["Security"], "none");
+        assert_eq!(lines["Markdown"], "no");
+        s.config.mail.copy = Some(false);
+        let lines: std::collections::HashMap<_, _> = header_lines(&s).into_iter().collect();
+        assert_eq!(lines["Fcc"], "(no copy)");
+    }
+
+    /// The attachment table: the body first, then each file with its
+    /// type, its marks and its description; a file gone says so.
+    #[test]
+    fn the_table_lists_the_body_then_the_files() {
+        let (dir, mut s) = session(1);
+        let notes = dir.path().join("notes.txt");
+        std::fs::write(&notes, "the notes\n").unwrap();
+        let head = format!(
+            "Attach: {} @inline @unlink @name=n.txt the notes\nAttach: {}\n",
+            notes.display(),
+            dir.path().join("gone.pdf").display()
+        );
+        draft(&mut s, dir.path(), &head);
+        let rows = entries(&s);
+        assert_eq!(rows.len(), 3, "{rows:?}");
+        assert!(rows[0].starts_with("(message body)"), "{}", rows[0]);
+        assert!(rows[1].starts_with("notes.txt"), "{}", rows[1]);
+        assert!(
+            rows[1].contains("text/plain [inline] [unlink] as n.txt  (the notes)"),
+            "{}",
+            rows[1]
+        );
+        assert!(rows[2].contains("missing!"), "{}", rows[2]);
+    }
+
+    /// Enter on the body shows it without the header block; a text
+    /// file is shown as it is; a type with neither a filter nor a
+    /// text form says so.
+    #[test]
+    fn entries_show_as_text_or_say_why_not() {
+        let (dir, mut s) = session(1);
+        let notes = dir.path().join("notes.txt");
+        std::fs::write(&notes, "the notes\n").unwrap();
+        let blob = dir.path().join("blob.bin");
+        std::fs::write(&blob, [0u8, 1, 2]).unwrap();
+        let head = format!("Attach: {}\nAttach: {}\n", notes.display(), blob.display());
+        draft(&mut s, dir.path(), &head);
+        assert_eq!(
+            view_entry(&mut s, 0, View::Filter),
+            Shown::Text {
+                title: "Message body".into(),
+                text: "the body\n".into()
+            }
+        );
+        assert!(matches!(
+            view_entry(&mut s, 1, View::Filter),
+            Shown::Text { text, .. } if text == "the notes\n"
+        ));
+        assert_eq!(
+            view_entry(&mut s, 2, View::Filter),
+            Shown::Note("no [filters] entry for application/octet-stream".into())
+        );
+        assert_eq!(view_entry(&mut s, 9, View::Filter), Shown::Nothing);
+    }
+
+    #[test]
+    fn a_filter_reads_the_file_on_its_stdin() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("x.txt");
+        std::fs::write(&file, "abc").unwrap();
+        assert_eq!(run_file_filter("tr a-z A-Z", &file).unwrap(), "ABC");
+        let err = run_file_filter("exit 3", &file).unwrap_err();
+        assert!(err.contains("exit status: 3"), "{err}");
+    }
+}

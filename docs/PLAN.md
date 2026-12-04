@@ -3865,9 +3865,18 @@ put, no new dependencies, mechanical before semantic.
       `-j 1` too (SIGALRM), and writes its 57 helper scripts through
       `script()`. The configs stay written out per scenario: each is
       what the scenario is about
-- [ ] Tests: rmut-front's `status.rs`, `index.rs` and `compose.rs`
+- [x] Tests: rmut-front's `status.rs`, `index.rs` and `compose.rs`
       have none; the session's sync, outbox and Fcc paths only have
       e2e cover
+      Done: eleven tests over the three (wrap, the status line's
+      counts, marks and %P, the title; the index row's mark, style
+      and duplicate counting; the compose menu's header lines, table,
+      entry views and filters), on a fixture shared with pager.rs's
+      (`testing::session`). The session's local halves are covered
+      by now (the sync's counts and renames, sends through the
+      recording sendmail into a Sent maildir, $fcc_attach, held sends,
+      the forwarded bytes); the IMAP halves stay e2e, where the fake
+      server is
 - [ ] docs/CODE-GUIDE.md: a dozen items fixed in the code but not
       marked done, and its tooling and testing numbers are stale
 

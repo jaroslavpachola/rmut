@@ -17,5 +17,8 @@ pub mod style;
 pub mod theme;
 pub mod triage;
 
+#[cfg(test)]
+pub(crate) mod testing;
+
 pub use key::{EscPrefix, KeyCode, KeyEvent, KeyModifiers};
 pub use keymap::{KeyPattern, Keymap, PagerAction, parse_key, parse_sequence, resolve_function};

@@ -630,27 +630,7 @@ mod tests {
     use rmut_session::Session;
 
     /// A maildir of `n` messages a day apart, opened; the directory lives as long as the session needs it.
-    fn session(n: usize) -> (tempfile::TempDir, Session) {
-        let dir = tempfile::tempdir().unwrap();
-        for sub in ["cur", "new", "tmp"] {
-            std::fs::create_dir_all(dir.path().join(sub)).unwrap();
-        }
-        for i in 0..n {
-            let text = format!(
-                "From: jane@example.com\nTo: sam@example.com\nSubject: m{i}\n\
-                 Date: Mon, {} Mar 2024 10:00:00 +0000\nMessage-ID: <m{i}@example.com>\n\n\
-                 body {i}\n",
-                10 + i
-            );
-            std::fs::write(dir.path().join("cur").join(format!("{i:04}.x:2,S")), text).unwrap();
-        }
-        let config = rmut_core::config::Config {
-            cache_dir: Some(dir.path().join(".rmut-cache")),
-            ..Default::default()
-        };
-        let (session, _) = Session::open(dir.path(), config).unwrap();
-        (dir, session)
-    }
+    use crate::testing::session;
 
     fn flags(session: &Session) -> (bool, bool, bool) {
         let m = &session.msgs[session.visible[session.sel]];
