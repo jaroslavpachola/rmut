@@ -3781,22 +3781,46 @@ Decisions, made going in:
   place, derived from `[colors]` / `[gui.colors]` so configs keep
   working; presets dark, light, and following the system theme.
 
-## R120: the look and the chrome
+## R120: the look and the chrome (done, unreleased)
 
-- [ ] `Look`: surfaces (canvas, raised, sunken), spacing scale, radius,
+- [x] `Look`: surfaces (canvas, raised, sunken), spacing scale, radius,
       hairline, an accent, semantic roles; dark / light / system
       presets; `[gui] look`; a contrast test (WCAG AA) per preset
-- [ ] Fonts: Inter and JetBrains Mono subset and bundled, OFL.txt,
+      Done: `look.rs`, `[gui] look` and `appearance` (with typed
+      readers in config.rs); egui's visuals and spacing are made from
+      it, the sixteen terminal colors map onto its roles, and bold
+      uses the bold faces rather than a lighter color. Both presets
+      pass AA for every text role on canvas and raised surfaces
+- [x] Fonts: Inter and JetBrains Mono subset and bundled, OFL.txt,
       egui's fonts as fallback; Phosphor subset as an icon family
-- [ ] The help bar as key-hint chips (keycap style, clickable), from
+      Done, but not subset: fonttools could not be installed here (the
+      sandbox refused pip's bootstrap script), so the files ship as
+      released, about 1.9 MB; `fonts/README` has the pyftsubset lines
+      for when it can be done. Icons are drawn from the Phosphor
+      family by name: egui's own icon font sits on the same private
+      code points. The window installs its fonts itself (not under a
+      host, which keeps its own) and uses the bold faces only once
+      egui has them
+- [x] The help bar as key-hint chips (keycap style, clickable), from
       the same tables
-- [ ] The status bar as a slim footer: mailbox, then chips for counts,
+      Done: `chrome::hint_strip`, each chip one painted widget whose
+      accessible name is "key: label" (so "o: Sort" is not the Sort
+      menu); a click sends the key
+- [x] The status bar as a slim footer: mailbox, then chips for counts,
       sort, limit, read-only, from the `$status_format` fields
-- [ ] Network work as a thin progress bar at the top edge with a
+      Done, for the index and the pager when `$status_format` is the
+      default; a format the user set keeps its text line
+- [x] Network work as a thin progress bar at the top edge with a
       Cancel (Ctrl+G) button, instead of a text line
-- [ ] Notes as toasts (bottom right, fading); errors stay until a key
-- [ ] Prompts as a floating command bar: label, the line editor, and
+      Done: a sweeping bar over the content, and the footer's right
+      end says what is out with a spinner and a Cancel button
+- [x] Notes as toasts (bottom right, fading); errors stay until a key
+      Done: four seconds, then a short fade; it wakes the window only
+      for the fade
+- [x] Prompts as a floating command bar: label, the line editor, and
       Tab's candidates shown as a list
+      Done: `Complete::candidates` gives the list; up to eight show
+      above the line, the current one in the accent
 
 ## R121: the index and the reading view
 

@@ -29,11 +29,7 @@ impl Gui {
         let font_changed = gui.font.as_deref().unwrap_or("") != font;
         gui.font = (!font.is_empty()).then(|| font.clone());
         if font_changed {
-            if font.is_empty() {
-                ctx.set_fonts(eframe::egui::FontDefinitions::default());
-            } else {
-                install_font(ctx, &font);
-            }
+            install_fonts(ctx, gui);
         }
         // The html choice lives in the shared pager config; the
         // display rebuilds so the next message opens the new way.

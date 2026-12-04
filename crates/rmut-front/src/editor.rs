@@ -297,6 +297,12 @@ pub struct Complete {
 }
 
 impl Complete {
+    /// The candidates a Tab offered, and which one the line holds,
+    /// for a front end that shows them.
+    pub fn candidates(&self) -> (&[String], usize) {
+        (&self.candidates, self.index)
+    }
+
     /// Where the token to complete begins, and the token: what stands
     /// before the cursor, after the last comma before it at an
     /// address prompt (mutt's address list) or from the start of the

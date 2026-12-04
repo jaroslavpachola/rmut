@@ -186,11 +186,28 @@ section of
 belongs to the window; the terminal never reads it. Every key is
 optional.
 .TP
+.B look
+"modern" (the default): the window's own look, with the bundled Inter
+and JetBrains Mono faces and Phosphor icons, the key hints as chips,
+a footer of counts, notes as toasts and the prompt as a floating
+command bar. "classic": the terminal drawn in a window, mutt's help
+line, status line and message line as text.
+.TP
+.B appearance
+The modern look's palette: "system" (the default, following the
+desktop's light or dark), "dark" or
+"light".
+.B background
+and
+.B foreground
+still win where set.
+.TP
 .B size
 Text size in points (14).
 .TP
 .B font
-A .ttf or .otf file for the monospace face (egui's own when unset).
+A .ttf or .otf file for every face, in front of the bundled ones
+(egui's own in the classic look).
 .TP
 .B terminal
 The emulator that hosts
@@ -258,6 +275,11 @@ The menu entry, in the release archive and in the source's
 installs it with
 .B Exec
 pinned to the installed binary.
+.TP
+.I crates/rmut-egui/fonts
+The bundled faces: Inter and JetBrains Mono under the SIL Open Font
+License 1.1, Phosphor's icons under MIT; the licences are beside
+them, and its README says where each came from.
 .SH EXIT STATUS
 0 when the window closes normally; 1 when the mailbox could not be
 opened, and for

@@ -10,8 +10,13 @@ use rmut_session::SortKey;
 
 use crate::app::{Gui, Mode, Prompt};
 
-/// The terminal palette on a dark window, xterm's shades.
+/// A named color as the window paints it: in the modern look, a
+/// palette tuned to its surfaces; in the classic one, xterm's shades.
 fn color32(c: Color, fallback: Color32) -> Color32 {
+    let look = LOOK.with(|l| l.get());
+    if look.modern {
+        return modern_color(c, fallback, &look);
+    }
     match c {
         Color::Reset => fallback,
         Color::Black => Color32::from_rgb(0x00, 0x00, 0x00),
@@ -29,6 +34,32 @@ fn color32(c: Color, fallback: Color32) -> Color32 {
         Color::LightBlue => Color32::from_rgb(0x8c, 0xa8, 0xff),
         Color::LightMagenta => Color32::from_rgb(0xff, 0x5c, 0xff),
         Color::LightCyan => Color32::from_rgb(0x5c, 0xff, 0xff),
+        Color::Rgb(r, g, b) => Color32::from_rgb(r, g, b),
+    }
+}
+
+/// The modern look's reading of the sixteen terminal colors: the
+/// semantic ones where a role fits, softer shades for the rest, the
+/// bright variants the same hue a step toward the text.
+fn modern_color(c: Color, fallback: Color32, look: &crate::look::Look) -> Color32 {
+    let toward = |c: Color32| c.lerp_to_gamma(look.text, 0.25);
+    match c {
+        Color::Reset => fallback,
+        Color::Black => look.canvas,
+        Color::White => look.text,
+        Color::DarkGray => look.weak,
+        Color::Red => look.error,
+        Color::LightRed => toward(look.error),
+        Color::Green => look.quotes[1],
+        Color::LightGreen => toward(look.quotes[1]),
+        Color::Yellow => look.flagged,
+        Color::LightYellow => toward(look.flagged),
+        Color::Blue => look.accent,
+        Color::LightBlue => look.unread,
+        Color::Magenta => look.tagged,
+        Color::LightMagenta => toward(look.tagged),
+        Color::Cyan => look.quotes[0],
+        Color::LightCyan => toward(look.quotes[0]),
         Color::Rgb(r, g, b) => Color32::from_rgb(r, g, b),
     }
 }
@@ -55,6 +86,16 @@ fn luma(c: Color32) -> f32 {
 /// zebra. Above the midpoint, so a mid grey stays with the dark ones.
 const LIGHT_CANVAS: f32 = 140.0;
 
+/// The classic look on the built-in canvas, before the first frame
+/// sets the configured one.
+const CLASSIC: crate::look::Look = crate::look::Look {
+    modern: false,
+    dark: true,
+    canvas: BG,
+    text: FG,
+    ..crate::look::DARK
+};
+
 /// The built-in canvas pair, where `[gui]` names none: the boot
 /// screen, the preferences dialog and the embedded Neovim start
 /// from it too.
@@ -62,24 +103,39 @@ pub(crate) const FG: Color32 = Color32::from_rgb(0xd8, 0xd8, 0xd8);
 pub(crate) const BG: Color32 = Color32::from_rgb(0x10, 0x10, 0x10);
 
 thread_local! {
-    /// The frame's canvas pair, set at the top of every draw so the
-    /// style mapping reads the configured colors, not the consts.
-    static CANVAS: std::cell::Cell<(Color32, Color32)> = const { std::cell::Cell::new((BG, FG)) };
+    /// The frame's look, set at the top of every draw so the style
+    /// mapping reads the configured colors and faces, not the consts.
+    static LOOK: std::cell::Cell<crate::look::Look> = const { std::cell::Cell::new(CLASSIC) };
 }
 
-/// The window canvas: `[gui] background` / `foreground`, or the
-/// built-in dark pair.
-fn canvas(gui: &Gui) -> (Color32, Color32) {
+/// The window canvas `[gui] background` / `foreground` name, when
+/// they name one; None leaves it to the look.
+fn configured_canvas(gui: &Gui) -> Option<(Color32, Color32)> {
+    let gui_cfg = &gui.session.config.gui;
+    if gui_cfg.background.is_none() && gui_cfg.foreground.is_none() {
+        return None;
+    }
     let pick = |name: &Option<String>, fallback| {
         name.as_deref()
             .and_then(rmut_front::style::parse_color)
-            .map(|c| color32(c, fallback))
+            .map(|c| match c {
+                Color::Rgb(r, g, b) => Color32::from_rgb(r, g, b),
+                other => xterm(other, fallback),
+            })
             .unwrap_or(fallback)
     };
-    (
-        pick(&gui.session.config.gui.background, BG),
-        pick(&gui.session.config.gui.foreground, FG),
-    )
+    Some((pick(&gui_cfg.background, BG), pick(&gui_cfg.foreground, FG)))
+}
+
+/// xterm's shade of a named color, whatever the look.
+fn xterm(c: Color, fallback: Color32) -> Color32 {
+    LOOK.with(|l| {
+        let saved = l.get();
+        l.set(CLASSIC);
+        let out = color32(c, fallback);
+        l.set(saved);
+        out
+    })
 }
 
 /// A front-end style as egui text: bold is left to the color (egui
@@ -91,7 +147,8 @@ fn format(style: Style, size: f32) -> TextFormat {
 /// The same, choosing the face: the index and headers are always
 /// monospace; the body may go proportional ([gui] proportional).
 fn format_in(style: Style, size: f32, mono: bool) -> TextFormat {
-    let (canvas_bg, canvas_fg) = CANVAS.with(|c| c.get());
+    let look = LOOK.with(|l| l.get());
+    let (canvas_bg, canvas_fg) = (look.canvas, look.text);
     let mut fg = color32(style.fg.unwrap_or(Color::Reset), canvas_fg);
     let mut bg = style
         .bg
@@ -105,7 +162,16 @@ fn format_in(style: Style, size: f32, mono: bool) -> TextFormat {
         };
         (fg, bg) = (solid_bg, fg);
     }
-    if style.bold {
+    // The modern look has bold faces; the classic one fakes bold by
+    // color.
+    let faces = look.modern && look.faces;
+    let family = match (style.bold && faces, mono) {
+        (true, true) => egui::FontFamily::Name(crate::look::MONO_BOLD.into()),
+        (true, false) => egui::FontFamily::Name(crate::look::BOLD.into()),
+        (false, true) => egui::FontFamily::Monospace,
+        (false, false) => egui::FontFamily::Proportional,
+    };
+    if style.bold && !faces {
         let ground = if bg == Color32::TRANSPARENT {
             canvas_bg
         } else {
@@ -114,11 +180,7 @@ fn format_in(style: Style, size: f32, mono: bool) -> TextFormat {
         fg = embolden(fg, ground);
     }
     TextFormat {
-        font_id: if mono {
-            FontId::monospace(size)
-        } else {
-            FontId::proportional(size)
-        },
+        font_id: FontId::new(size, family),
         color: fg,
         background: bg,
         underline: if style.underline {
@@ -147,28 +209,37 @@ fn panel_id(gui: &Gui, root: &egui::Ui, name: &str) -> egui::Id {
 }
 
 pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
-    let (canvas_bg, canvas_fg) = canvas(gui);
-    CANVAS.with(|c| c.set((canvas_bg, canvas_fg)));
+    let system_dark = root.ctx().system_theme().map(|t| t == egui::Theme::Dark);
+    // The window's own fonts, for its look; a host keeps its own.
+    let wanted = gui.session.config.gui.look();
+    if !gui.hosted && gui.fonts_for != Some(wanted) {
+        crate::app::install_fonts(root.ctx(), &gui.session.config.gui);
+        gui.fonts_for = Some(wanted);
+    }
+    let mut look = crate::look::Look::of(&gui.session.config, system_dark, configured_canvas(gui));
+    // egui takes new fonts in at the next pass: until then, no faces.
+    look.faces = root.ctx().fonts(|f| {
+        f.definitions()
+            .families
+            .contains_key(&egui::FontFamily::Name(crate::look::BOLD.into()))
+    });
+    LOOK.with(|l| l.set(look));
     // The canvas is the whole window's ground: every panel (menu
     // bar, help, status, sidebar) and every modal sits on it, not on
-    // egui's stock gray. The widget theme follows its brightness so
-    // menus and dialogs stay readable on a light canvas.
-    if root.style().visuals.panel_fill != canvas_bg {
-        let bright = luma(canvas_bg) > LIGHT_CANVAS;
-        let mut visuals = if bright {
-            egui::Visuals::light()
-        } else {
-            egui::Visuals::dark()
-        };
-        visuals.panel_fill = canvas_bg;
-        visuals.window_fill = canvas_bg;
+    // egui's stock gray. The widget theme follows the look, so menus
+    // and dialogs stay readable on a light canvas too.
+    if gui.look_applied != Some(look) || root.style().visuals.panel_fill != look.canvas {
+        let visuals = look.visuals();
         // A host's window is the host's to style: rmut's visuals stay
         // on its own part of it
         if gui.hosted {
             *root.visuals_mut() = visuals;
+            look.spacing(root.style_mut());
         } else {
             root.ctx().set_visuals(visuals);
+            root.ctx().global_style_mut(|style| look.spacing(style));
         }
+        gui.look_applied = Some(look);
     }
     if gui.prefs.is_some() {
         draw_prefs(gui, root);
@@ -205,38 +276,56 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                 Mode::Files { .. } => FILES_HELP,
                 Mode::Triage { .. } => rmut_front::triage::HELP,
             };
+            if look.modern {
+                if let Some(keys) = crate::chrome::hint_strip(ui, &look, help, size) {
+                    gui.click(&keys);
+                }
+                return;
+            }
             let mut job = LayoutJob::default();
             job.append(help, 0.0, format(bar_style, size));
             ui.add(egui::Label::new(job).truncate());
         });
     }
 
-    // The message line at the very bottom, the status bar above it.
-    egui::Panel::bottom(panel_id(gui, root, "message")).show(root, |ui| {
-        let text = match &gui.prompt {
-            // The marker sits at the cursor, which stays in view.
-            Some(Prompt::Line { label, edit, .. }) => {
-                rmut_front::editor::prompt_line(label, edit, gui.view_size.cols)
-            }
-            Some(Prompt::Key { label, .. }) => label.clone(),
-            None => gui
-                .notice()
-                .map(|n| n.text().to_string())
-                .unwrap_or_default(),
-        };
-        let style = match gui.notice() {
-            Some(n) if n.is_error() && gui.prompt.is_none() => gui.theme.error,
-            _ => Style::new(),
-        };
-        let mut job = LayoutJob::default();
-        job.append(
-            if text.is_empty() { " " } else { &text },
-            0.0,
-            format(style, size),
-        );
-        ui.add(egui::Label::new(job).truncate());
-    });
-    egui::Panel::bottom(panel_id(gui, root, "status")).show(root, |ui| {
+    // The message line at the very bottom, the status bar above it;
+    // the modern look floats both (toasts, the command bar).
+    if !look.modern {
+        egui::Panel::bottom(panel_id(gui, root, "message")).show(root, |ui| {
+            let text = match &gui.prompt {
+                // The marker sits at the cursor, which stays in view.
+                Some(Prompt::Line { label, edit, .. }) => {
+                    rmut_front::editor::prompt_line(label, edit, gui.view_size.cols)
+                }
+                Some(Prompt::Key { label, .. }) => label.clone(),
+                None => gui
+                    .notice()
+                    .map(|n| n.text().to_string())
+                    .unwrap_or_default(),
+            };
+            let style = match gui.notice() {
+                Some(n) if n.is_error() && gui.prompt.is_none() => gui.theme.error,
+                _ => Style::new(),
+            };
+            let mut job = LayoutJob::default();
+            job.append(
+                if text.is_empty() { " " } else { &text },
+                0.0,
+                format(style, size),
+            );
+            ui.add(egui::Label::new(job).truncate());
+        });
+    }
+    // The footer: the modern look's chips where the status line is
+    // the default one, mutt's line otherwise.
+    let chips = look.modern
+        && gui.session.config.ui.status_format.is_none()
+        && matches!(gui.mode, Mode::Index | Mode::Pager(_));
+    let footer = egui::Panel::bottom(panel_id(gui, root, "status")).show(root, |ui| {
+        if chips {
+            crate::chrome::footer(ui, gui, &look, size);
+            return;
+        }
         let width = (ui.available_width() / char_w) as usize;
         let rows = gui.view_size.rows;
         let text = match &gui.mode {
@@ -319,9 +408,13 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
             });
     }
 
+    let footer_height = footer.response.rect.height();
     egui::CentralPanel::default()
-        .frame(egui::Frame::NONE.fill(canvas_bg))
+        .frame(egui::Frame::NONE.fill(look.canvas))
         .show(root, |ui| {
+            if look.modern && gui.session.busy().is_some() {
+                crate::chrome::busy_bar(ui, &look, ui.max_rect());
+            }
             let rows = (ui.available_height() / row_h).max(1.0) as usize;
             let width = ((ui.available_width() / char_w) as usize).max(20);
             gui.view_size = rmut_front::ViewSize { rows, cols: width };
@@ -361,6 +454,11 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                 Mode::Folders(_) => draw_folders(gui, ui, rows, size),
             }
         });
+    if look.modern {
+        let ctx = root.ctx().clone();
+        crate::chrome::toast(&ctx, gui, &look, size, footer_height);
+        crate::chrome::command_bar(&ctx, gui, &look, size, footer_height);
+    }
 }
 
 /// The Preferences dialog, over everything, while it is open.
@@ -904,7 +1002,7 @@ fn draw_index(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
         ui.label(
             RichText::new(text)
                 .monospace()
-                .color(CANVAS.with(|c| c.get().1)),
+                .color(LOOK.with(|l| l.get().text)),
         );
         return;
     }
@@ -967,7 +1065,7 @@ fn draw_index(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
         // itself, nudged a few percent toward the other pole, so it
         // shades whatever ground the config picked.
         if vi % 2 == 1 && fmt.background == Color32::TRANSPARENT {
-            let (bg, _) = CANVAS.with(|c| c.get());
+            let bg = LOOK.with(|l| l.get().canvas);
             let bright = luma(bg) > LIGHT_CANVAS;
             let pole = if bright {
                 Color32::BLACK
@@ -1527,7 +1625,7 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
             Mode::Pager(p) => p.scroll,
             _ => 0,
         };
-        let (_, canvas_fg) = CANVAS.with(|c| c.get());
+        let canvas_fg = LOOK.with(|l| l.get().text);
         let painter = ui.painter();
         painter.rect_filled(bar, 2.0, canvas_fg.gamma_multiply(0.08));
         let top = bar.top() + bar.height() * (scroll as f32 / total as f32);

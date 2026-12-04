@@ -1,0 +1,28 @@
+The window's bundled fonts, used by its modern look ([gui] look).
+
+  Inter-Regular.ttf, Inter-SemiBold.ttf
+      Inter 4.1, https://github.com/rsms/inter (extras/ttf from the
+      release zip). SIL Open Font License 1.1: OFL-Inter.txt.
+  JetBrainsMono-Regular.ttf, JetBrainsMono-Bold.ttf
+      JetBrains Mono 2.304, https://github.com/JetBrains/JetBrainsMono
+      (fonts/ttf from the release zip). SIL Open Font License 1.1:
+      OFL-JetBrainsMono.txt.
+  Phosphor.ttf
+      Phosphor Icons, regular weight, from @phosphor-icons/web 2.1.2
+      (src/regular/Phosphor.ttf). MIT: LICENSE-Phosphor.txt.
+
+All are as released, unmodified; neither font declares a Reserved
+Font Name. The icons the window uses are named in src/look.rs
+(`icon`), by their code points in Phosphor's style.css.
+
+They are not subset yet. With fonttools installed, a subset keeps the
+binary smaller, e.g. for Phosphor (the code points from look.rs):
+
+  pyftsubset Phosphor.ttf --unicodes=U+E218,U+E21A,... --output-file=Phosphor.ttf
+
+and for the text faces Latin, Greek and Cyrillic:
+
+  pyftsubset Inter-Regular.ttf --unicodes=U+0000-024F,U+0370-03FF,U+0400-04FF,U+2000-206F,U+20A0-20CF,U+2100-218F,U+2190-21FF \
+      --layout-features='*' --output-file=Inter-Regular.ttf
+
+egui's own fonts stay behind them for whatever a subset leaves out.

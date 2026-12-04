@@ -11,7 +11,9 @@
 pub mod app;
 pub mod boot;
 pub mod chooser;
+mod chrome;
 mod input;
+pub mod look;
 mod nvim;
 mod paint;
 #[cfg(test)]

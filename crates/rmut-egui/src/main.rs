@@ -89,7 +89,7 @@ fn run() -> Result<()> {
         folders: cli.folders,
         config_warning,
     };
-    let font = config.gui.font.clone();
+    let gui_config = config.gui.clone();
     // -z / -Z answer through the exit code, window or no window:
     // they keep the blocking open (progress on stderr, as a script
     // expects). Everything else opens the window first and brings
@@ -129,9 +129,7 @@ fn run() -> Result<()> {
             }
             // image/* parts decode through egui's loaders.
             egui_extras::install_image_loaders(&cc.egui_ctx);
-            if let Some(path) = font {
-                app::install_font(&cc.egui_ctx, &path);
-            }
+            app::install_fonts(&cc.egui_ctx, &gui_config);
             let boot = match ready {
                 Some(gui) => Boot::Ready(Box::new(gui)),
                 None => Boot::open(spec, config, plan, failed, &cc.egui_ctx),

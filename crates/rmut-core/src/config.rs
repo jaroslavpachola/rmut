@@ -1054,6 +1054,19 @@ pub struct Gui {
     /// ($TERMINAL, then foot/alacritty/kitty/xterm, when unset).
     #[serde(skip_serializing_if = "is_default")]
     pub terminal: Option<String>,
+    /// "modern" (the default): the window's own look, with bundled
+    /// fonts and icons; "classic": the terminal drawn in a window.
+    #[serde(skip_serializing_if = "is_default")]
+    pub look: Option<String>,
+    /// "split" (the default): sidebar, index and message side by
+    /// side; "classic": the message replaces the index, mutt's way.
+    #[serde(skip_serializing_if = "is_default")]
+    pub layout: Option<String>,
+    /// The modern look's palette: "system" (the default, following
+    /// the desktop's light or dark), "dark" or "light". `background`
+    /// and `foreground` still win where set.
+    #[serde(skip_serializing_if = "is_default")]
+    pub appearance: Option<String>,
     /// The window canvas: what the text sits on and its default ink
     /// (named colors or `#rrggbb`; a dark gray on off-white unset).
     #[serde(skip_serializing_if = "is_default")]
@@ -1096,7 +1109,56 @@ pub enum GuiEditor {
     Nvim,
 }
 
+/// How the window looks: `[gui] look`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuiLook {
+    /// The window's own look (the default, and any value not known).
+    Modern,
+    /// The terminal drawn in a window.
+    Classic,
+}
+
+/// How the window lays out a mailbox: `[gui] layout`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuiLayout {
+    /// Sidebar, index and message side by side (the default).
+    Split,
+    /// The message replaces the index.
+    Classic,
+}
+
+/// The modern look's palette: `[gui] appearance`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Appearance {
+    /// The desktop's light or dark (the default).
+    System,
+    Dark,
+    Light,
+}
+
 impl Gui {
+    pub fn look(&self) -> GuiLook {
+        match self.look.as_deref() {
+            Some("classic") => GuiLook::Classic,
+            _ => GuiLook::Modern,
+        }
+    }
+
+    pub fn layout(&self) -> GuiLayout {
+        match self.layout.as_deref() {
+            Some("classic") => GuiLayout::Classic,
+            _ => GuiLayout::Split,
+        }
+    }
+
+    pub fn appearance(&self) -> Appearance {
+        match self.appearance.as_deref() {
+            Some("dark") => Appearance::Dark,
+            Some("light") => Appearance::Light,
+            _ => Appearance::System,
+        }
+    }
+
     pub fn editor_mode(&self) -> GuiEditor {
         match self.editor.as_deref() {
             Some("builtin") => GuiEditor::Builtin,

@@ -194,6 +194,14 @@ pub struct Gui {
     number_jump: rmut_front::index::NumberJump,
     /// mutt's suspend (Ctrl+Z) was asked for: the window minimizes.
     minimize: bool,
+    /// The look the window's visuals were last set from, so they
+    /// are set again only when it changes.
+    pub(crate) look_applied: Option<crate::look::Look>,
+    /// The look the window's fonts were installed for.
+    pub(crate) fonts_for: Option<rmut_core::config::GuiLook>,
+    /// The notice a toast shows, by its count, and when it was first
+    /// seen: the fade counts from there.
+    pub(crate) toast_seen: Option<(u64, std::time::Instant)>,
     /// Keys were handled this frame, so the index recenters on the
     /// cursor; wheel scrolling moves the view without it.
     pub keys_this_frame: bool,
@@ -208,7 +216,7 @@ pub struct Gui {
     /// Its raw text, prefilling the next Search for: prompt.
     pager_search_text: String,
     /// Address completion state at a prompt (Tab cycles).
-    complete: Option<Complete>,
+    pub(crate) complete: Option<Complete>,
     /// The file prompt's line as the last Tab left it: a Tab on it
     /// unchanged opens the file browser (mutt's enter.c tempbuf).
     file_tab: Option<String>,
@@ -297,6 +305,9 @@ impl Gui {
             esc: rmut_front::EscPrefix::default(),
             number_jump: Default::default(),
             minimize: false,
+            look_applied: None,
+            fonts_for: None,
+            toast_seen: None,
             keys_this_frame: false,
             scroll_px: 0.0,
             pager_search: None,
@@ -1281,34 +1292,28 @@ pub fn load_gui_overlay(config: &mut rmut_core::config::Config) {
     }
 }
 
-/// `[gui] font`: the file's face becomes the monospace family (and
-/// the fallback for everything), egui's built-ins behind it. A file
+/// The window's fonts for its look: the bundled faces and icons, and
+/// `[gui] font` in front of them as the face for everything. A file
 /// that cannot be read is said and skipped, never fatal.
-pub fn install_font(ctx: &eframe::egui::Context, path: &str) {
-    use eframe::egui::{FontData, FontDefinitions, FontFamily};
-    let expanded = rmut_session::expand_tilde(path);
-    let bytes = match std::fs::read(&expanded) {
-        Ok(bytes) => bytes,
-        Err(err) => {
-            eprintln!(
-                "rmut-egui: cannot read [gui] font {}: {err}",
-                expanded.display()
-            );
-            return;
-        }
-    };
-    let mut fonts = FontDefinitions::default();
-    fonts
-        .font_data
-        .insert("gui.font".to_string(), FontData::from_owned(bytes).into());
-    for family in [FontFamily::Monospace, FontFamily::Proportional] {
-        fonts
-            .families
-            .entry(family)
-            .or_default()
-            .insert(0, "gui.font".to_string());
-    }
-    ctx.set_fonts(fonts);
+pub fn install_fonts(ctx: &eframe::egui::Context, gui: &rmut_core::config::Gui) {
+    let user = gui
+        .font
+        .as_deref()
+        .filter(|p| !p.trim().is_empty())
+        .and_then(|path| {
+            let expanded = rmut_session::expand_tilde(path);
+            match std::fs::read(&expanded) {
+                Ok(bytes) => Some(bytes),
+                Err(err) => {
+                    eprintln!(
+                        "rmut-egui: cannot read [gui] font {}: {err}",
+                        expanded.display()
+                    );
+                    None
+                }
+            }
+        });
+    ctx.set_fonts(crate::look::fonts(gui.look(), user.as_deref()));
 }
 
 /// How this terminal takes a command line. gnome-terminal without

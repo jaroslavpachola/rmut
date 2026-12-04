@@ -1184,7 +1184,9 @@ fn scrollbar_stays_on_screen_beside_wide_rows() {
         let _ = writeln!(text, "line {i}");
     }
     fs::write(dir.path().join("cur").join("0001.x:2,S"), text).unwrap();
-    let config: Config = toml::from_str("[pager]\nindex_lines = 3\n").unwrap();
+    // Pixel positions below are the classic look's rows.
+    let config: Config =
+        toml::from_str("[pager]\nindex_lines = 3\n[gui]\nlook = \"classic\"\n").unwrap();
     let (session, _) = open_here(dir.path(), config).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     key(&mut gui, KeyCode::Enter);
@@ -1232,7 +1234,9 @@ fn wheel_scrolls_only_the_hovered_region() {
         let _ = writeln!(text, "line {i}");
     }
     fs::write(dir.path().join("cur").join("0100.x:2,S"), text).unwrap();
-    let config: Config = toml::from_str("[pager]\nindex_lines = 3\n").unwrap();
+    // Pixel positions below are the classic look's rows.
+    let config: Config =
+        toml::from_str("[pager]\nindex_lines = 3\n[gui]\nlook = \"classic\"\n").unwrap();
     let (session, _) = open_here(dir.path(), config).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     // Open the long message, wherever the date sort put it.
@@ -1295,7 +1299,9 @@ fn click_on_the_mini_index_opens_that_message() {
     for (i, subject) in ["one", "two", "three"].iter().enumerate() {
         write_message(dir.path(), i, subject);
     }
-    let config: Config = toml::from_str("[pager]\nindex_lines = 3\n").unwrap();
+    // Pixel positions below are the classic look's rows.
+    let config: Config =
+        toml::from_str("[pager]\nindex_lines = 3\n[gui]\nlook = \"classic\"\n").unwrap();
     let (session, _) = open_here(dir.path(), config).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     gui.session.sel = 0;
@@ -1334,6 +1340,8 @@ fn click_on_the_mini_index_opens_that_message() {
 #[test]
 fn ctrl_and_shift_clicks_tag_rows() {
     let (_dir, mut gui) = fixture(&["one", "two", "three", "four", "five"]);
+    // Pixel positions below are the classic look's rows.
+    gui.session.config.gui.look = Some("classic".into());
     gui.session.sel = 0;
     let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
     harness.set_size(eframe::egui::Vec2::new(400.0, 400.0));
