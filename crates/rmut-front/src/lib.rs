@@ -5,6 +5,7 @@
 
 pub mod compose;
 pub mod copy;
+pub mod derived;
 pub mod editor;
 pub mod files;
 pub mod index;

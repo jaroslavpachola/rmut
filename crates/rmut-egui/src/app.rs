@@ -24,7 +24,7 @@ use rmut_front::editor::{Complete, Edit, History, LineEdit};
 use rmut_front::files;
 use rmut_front::pager::PagerStyle;
 use rmut_front::status;
-use rmut_front::style::{Style, rule_style};
+use rmut_front::style::Style;
 use rmut_front::theme::Theme;
 use rmut_front::{KeyCode, KeyEvent, Keymap, PagerAction, parse_sequence, resolve_function};
 use rmut_session::{
@@ -262,28 +262,15 @@ pub struct Gui {
 impl Gui {
     pub fn new(session: Session, mut warnings: Vec<String>, read_only: bool) -> Gui {
         let config = &session.config;
-        let (theme, mut all) = Theme::from_config(&gui_colored(config));
-        let (keymap, key_warnings) = Keymap::with_config(
-            &config.keys.index,
-            &config.keys.pager,
-            &config.macros.index,
-            &config.macros.pager,
-        );
-        all.extend(key_warnings);
-        let mut index_rules = Vec::new();
-        for rule in &config.color_index {
-            match rmut_core::pattern::parse(&rule.pattern) {
-                Ok(p) => index_rules.push((p, rule_style(rule, "color_index", &mut all))),
-                Err(err) => all.push(format!("bad color_index pattern {:?}: {err}", rule.pattern)),
-            }
-        }
-        let mut body_rules = Vec::new();
-        for rule in &config.color_body {
-            match regex_lite::Regex::new(&rule.pattern) {
-                Ok(re) => body_rules.push((re, rule_style(rule, "color_body", &mut all))),
-                Err(err) => all.push(format!("bad color_body regex {:?}: {err}", rule.pattern)),
-            }
-        }
+        let (
+            rmut_front::derived::Derived {
+                theme,
+                keymap,
+                index_rules,
+                body_rules,
+            },
+            mut all,
+        ) = rmut_front::derived::Derived::from_config(&gui_colored(config));
         all.append(&mut warnings);
         let sidebar_visible = config.sidebar.visible;
         let notices = MessageLine::default();
@@ -560,33 +547,12 @@ impl Gui {
     /// from it, warnings collected rather than fatal.
     fn recompile_ui(&mut self) -> Vec<String> {
         let mut warnings = self.session.recompile();
-        let config = &self.session.config;
-        let (theme, mut more) = Theme::from_config(&gui_colored(config));
-        let (keymap, key_warnings) = Keymap::with_config(
-            &config.keys.index,
-            &config.keys.pager,
-            &config.macros.index,
-            &config.macros.pager,
-        );
-        more.extend(key_warnings);
-        let mut index_rules = Vec::new();
-        for rule in &config.color_index {
-            match rmut_core::pattern::parse(&rule.pattern) {
-                Ok(p) => index_rules.push((p, rule_style(rule, "color_index", &mut more))),
-                Err(err) => more.push(format!("bad color_index pattern {:?}: {err}", rule.pattern)),
-            }
-        }
-        let mut body_rules = Vec::new();
-        for rule in &config.color_body {
-            match regex_lite::Regex::new(&rule.pattern) {
-                Ok(re) => body_rules.push((re, rule_style(rule, "color_body", &mut more))),
-                Err(err) => more.push(format!("bad color_body regex {:?}: {err}", rule.pattern)),
-            }
-        }
-        self.theme = theme;
-        self.keymap = keymap;
-        self.index_rules = index_rules;
-        self.body_rules = body_rules;
+        let (derived, more) =
+            rmut_front::derived::Derived::from_config(&gui_colored(&self.session.config));
+        self.theme = derived.theme;
+        self.keymap = derived.keymap;
+        self.index_rules = derived.index_rules;
+        self.body_rules = derived.body_rules;
         warnings.extend(more);
         warnings
     }

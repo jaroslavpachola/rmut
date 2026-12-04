@@ -29,7 +29,6 @@ use rmut_session::{
 
 use rmut_front::editor::{Complete, Edit, History};
 use rmut_front::files;
-use rmut_front::style::rule_style;
 use rmut_front::theme::Theme;
 use rmut_front::{KeyPattern, Keymap, PagerAction, parse_sequence, resolve_function};
 
@@ -214,65 +213,7 @@ impl App {
     }
 }
 
-/// Everything the running app derives from [`Config`]: compiled rules,
-/// the theme, and the key tables. Kept in one place so `:` commands can
-/// rebuild it after changing the config, exactly as startup built it.
-struct Derived {
-    theme: Theme,
-    keymap: Keymap,
-    index_rules: Vec<(Vec<Pattern>, rmut_front::style::Style)>,
-    body_rules: Vec<(regex_lite::Regex, rmut_front::style::Style)>,
-}
-
-impl Derived {
-    /// Compile the config, collecting warnings for anything unusable
-    /// (a bad pattern, an unknown color) rather than failing.
-    fn from_config(config: &Config) -> (Derived, Vec<String>) {
-        let (theme, mut warnings) = Theme::from_config(config);
-        let (keymap, key_warnings) = Keymap::with_config(
-            &config.keys.index,
-            &config.keys.pager,
-            &config.macros.index,
-            &config.macros.pager,
-        );
-        warnings.extend(key_warnings);
-        // Compile [[color_index]] rules; broken ones warn and drop.
-        let mut index_rules = Vec::new();
-        for rule in &config.color_index {
-            let patterns = match pattern::parse(&rule.pattern) {
-                Ok(p) => p,
-                Err(err) => {
-                    warnings.push(format!("bad color_index pattern {:?}: {err}", rule.pattern));
-                    continue;
-                }
-            };
-            let style = rule_style(rule, "color_index", &mut warnings);
-            index_rules.push((patterns, style));
-        }
-        // Compile [[color_body]] rules (plain regexes) the same way.
-        let mut body_rules = Vec::new();
-        for rule in &config.color_body {
-            let re = match regex_lite::Regex::new(&rule.pattern) {
-                Ok(re) => re,
-                Err(err) => {
-                    warnings.push(format!("bad color_body regex {:?}: {err}", rule.pattern));
-                    continue;
-                }
-            };
-            let style = rule_style(rule, "color_body", &mut warnings);
-            body_rules.push((re, style));
-        }
-        (
-            Derived {
-                theme,
-                keymap,
-                index_rules,
-                body_rules,
-            },
-            warnings,
-        )
-    }
-}
+use rmut_front::derived::Derived;
 
 impl App {
     /// Wrap an open session in a front end: the menus, the key
