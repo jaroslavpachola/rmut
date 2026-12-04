@@ -258,8 +258,7 @@ fn run() -> Result<ExitCode> {
     if cli.exit_unless_new && app.session.new_count() == 0 {
         return Ok(ExitCode::FAILURE);
     }
-    app.session.read_only = cli.read_only;
-    app.session.read_only_session = cli.read_only;
+    app.session.set_read_only_session(cli.read_only);
     if let Some(warning) = config_warning {
         app.note(warning);
     }
@@ -358,8 +357,7 @@ fn export(mut config: rmut_core::config::Config, cli: &Cli, pattern: &str) -> Re
         eprint!("\r\x1b[K");
     }
     let (mut session, _warnings) = opened.with_context(|| format!("cannot open {spec}"))?;
-    session.read_only = true;
-    session.read_only_session = true;
+    session.set_read_only_session(true);
     let records = session.export(pattern, !cli.no_body)?;
     let text = render(&records, format);
     // The record went out with an empty body and an error field.

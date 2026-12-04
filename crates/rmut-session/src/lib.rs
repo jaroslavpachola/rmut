@@ -1508,6 +1508,20 @@ impl Session {
         (depth, None)
     }
 
+    /// mutt's -R: this mailbox, and every one opened after it,
+    /// read-only.
+    pub fn set_read_only_session(&mut self, on: bool) {
+        self.read_only = on;
+        self.read_only_session = on;
+    }
+
+    /// The open mailbox is a notmuch query's mirror: named by the
+    /// query, and never written through its symlinks.
+    pub fn as_notmuch_result(&mut self, query: &str) {
+        self.read_only = true;
+        self.title = format!("notmuch: {query}");
+    }
+
     pub fn select(&mut self, index: usize) {
         if self.visible.is_empty() {
             return;

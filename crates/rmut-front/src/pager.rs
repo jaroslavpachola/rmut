@@ -161,7 +161,7 @@ pub fn apply(
             // index from the last message.
             match session.step_message(Direction::Next, Landing::Undeleted) {
                 Some(pos) => {
-                    session.sel = pos;
+                    session.select(pos);
                     PagerEffect::Open
                 }
                 None => PagerEffect::Index,
@@ -198,7 +198,7 @@ pub fn apply(
 pub fn step(session: &mut rmut_session::Session, dir: Direction, landing: Landing) -> PagerEffect {
     match session.step_message(dir, landing) {
         Some(pos) => {
-            session.sel = pos;
+            session.select(pos);
             PagerEffect::Open
         }
         None => match dir {

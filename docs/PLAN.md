@@ -3778,9 +3778,17 @@ put, no new dependencies, mechanical before semantic.
       `ViewSize { rows, cols }` in both. Left: the folder browser
       (the window has none of its commands), mailto and resend
       drafts, the postponed and query menus, triage's review
-- [ ] `Session` has 66 fields, 25 pub, and fronts write `read_only`,
+- [x] `Session` has 66 fields, 25 pub, and fronts write `read_only`,
       `title`, `msgs` and `sel` directly: sub-structs (index view,
       compose, connection) and setters
+      Done: the draft and its compose flow are a `Drafting`, the
+      connection's bookkeeping a `Network` (16 fields out of the top
+      level); the front ends no longer write `read_only`, `title` or
+      `sel` (`set_read_only_session` for -R, `as_notmuch_result`,
+      `select`). The pub fields stay readable: making them private
+      means an accessor at every read in five crates, for no
+      behaviour, and the decisions say mechanical first. rmut-front's
+      pager still changes `msgs` (its shared delete and flag rules)
 - [x] `start()` drops its `Pending` when the job cannot start, and
       `have_bodies` reads a failed start as "bodies here"
       Done: a refused job's continuation hears the error as its

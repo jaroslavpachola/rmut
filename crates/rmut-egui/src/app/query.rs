@@ -132,8 +132,7 @@ impl Gui {
         self.open_mailbox_spec(&dir.display().to_string());
         if self.session.dir == dir {
             // The virtual mailbox: never write through the symlinks.
-            self.session.read_only = true;
-            self.session.title = format!("notmuch: {query}");
+            self.session.as_notmuch_result(query);
             self.note(format!("{count} matching message(s)"));
         }
     }

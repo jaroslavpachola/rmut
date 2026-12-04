@@ -325,8 +325,7 @@ impl Gui {
             hosted: false,
         };
         // -R: the whole session stays read-only, exactly the TUI's.
-        gui.session.read_only = read_only;
-        gui.session.read_only_session = read_only;
+        gui.session.set_read_only_session(read_only);
         gui.session.install_notices(Box::new(notices));
         if let Some(path) = gui.history_path() {
             gui.history.load(&path);
