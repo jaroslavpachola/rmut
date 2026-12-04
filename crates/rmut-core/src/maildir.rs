@@ -165,14 +165,33 @@ pub fn store_flags(file: &MailFile) -> Result<PathBuf> {
 /// (a plain write truncates first). A symlink, as in the notmuch
 /// view, is followed to the message it stands for.
 pub fn replace_content(path: &Path, bytes: &[u8]) -> Result<()> {
+    let real = fs::canonicalize(path).with_context(|| format!("reading {}", path.display()))?;
+    let perms = fs::metadata(&real)
+        .with_context(|| format!("reading {}", real.display()))?
+        .permissions();
+    swap_in(&real, bytes, Some(perms)).with_context(|| format!("rewriting {}", real.display()))
+}
+
+/// Put `bytes` at `path` whole, whether a file is there or not: as
+/// [`replace_content`] does, through tmp/ and a rename, so nothing
+/// reading the maildir (a scan, a crash's aftermath) ever sees half
+/// of it. For what rmut writes into a maildir of its own, the IMAP
+/// cache.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
+    swap_in(path, bytes, None).with_context(|| format!("writing {}", path.display()))
+}
+
+/// The bytes into a fresh file in the maildir's tmp/ (the message's
+/// own directory when there is none, under a dot name a scan skips),
+/// synced and renamed over `target`.
+fn swap_in(target: &Path, bytes: &[u8], perms: Option<fs::Permissions>) -> std::io::Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
     use std::sync::atomic::{AtomicUsize, Ordering};
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
-    let real = fs::canonicalize(path).with_context(|| format!("reading {}", path.display()))?;
-    let parent = real.parent().context("a message path has a parent")?;
+    let parent = target.parent().unwrap_or(Path::new("."));
     // tmp/ beside cur/ and new/, on the same filesystem, as maildir
-    // has it; the message's own directory when there is none.
+    // has it.
     let dir = parent
         .parent()
         .map(|d| d.join("tmp"))
@@ -183,7 +202,6 @@ pub fn replace_content(path: &Path, bytes: &[u8]) -> Result<()> {
         std::process::id(),
         COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
-    let perms = fs::metadata(&real)?.permissions();
     let written = (|| -> std::io::Result<()> {
         let mut file = fs::OpenOptions::new()
             .write(true)
@@ -191,15 +209,16 @@ pub fn replace_content(path: &Path, bytes: &[u8]) -> Result<()> {
             .mode(0o600)
             .open(&tmp)?;
         file.write_all(bytes)?;
-        file.set_permissions(perms)?;
+        if let Some(perms) = perms {
+            file.set_permissions(perms)?;
+        }
         file.sync_all()?;
-        fs::rename(&tmp, &real)
+        fs::rename(&tmp, target)
     })();
-    if let Err(err) = written {
+    if written.is_err() {
         let _ = fs::remove_file(&tmp);
-        return Err(err).with_context(|| format!("rewriting {}", real.display()));
     }
-    Ok(())
+    written
 }
 
 pub fn remove(file: &MailFile) -> Result<()> {
@@ -367,6 +386,28 @@ mod tests {
                 .is_symlink()
         );
         assert_eq!(fs::read_to_string(&msg).unwrap(), "Subject: newer\n\nx\n");
+    }
+
+    /// What rmut writes into its IMAP cache arrives whole: made in
+    /// tmp/ and renamed in, private to us, over a partial if one is
+    /// there. (A cut write, from a full disk, is what this guards
+    /// against; a test cannot fill the disk, so it holds the way.)
+    #[test]
+    fn write_whole_goes_through_tmp() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        make_maildir(tmp.path());
+        let msg = tmp.path().join("new/7.rmut,S=10");
+        write_whole(&msg, b"X-Rmut-Partial: 1\nSubject: a\n\n").unwrap();
+        write_whole(&msg, b"Subject: a\n\nthe whole body\n").unwrap();
+        assert_eq!(
+            fs::read_to_string(&msg).unwrap(),
+            "Subject: a\n\nthe whole body\n"
+        );
+        let mode = fs::metadata(&msg).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(fs::read_dir(tmp.path().join("tmp")).unwrap().count(), 0);
+        assert!(write_whole(&tmp.path().join("gone/cur/1"), b"x").is_err());
     }
 
     #[test]

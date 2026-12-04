@@ -3560,9 +3560,14 @@ Mail lost or wrong:
       command once; a connection lost under it is the error. Subscribe
       and delete-and-expunge can run twice and keep the retry. Two
       tests against the scripted server fail on the old code
-- [ ] Cache body writes truncate then write (remote.rs), so a full
+- [x] Cache body writes truncate then write (remote.rs), so a full
       disk leaves a cut message without the partial marker, never
       fetched again; partials go straight into `new/`
+      Done: the new `maildir::write_whole` (sharing
+      `replace_content`'s tmp/, sync and rename) writes every body, every
+      partial and the `.uidvalidity` file of the cache, which are now
+      mode 0600 too. A full disk cannot be made in a test, so the test
+      holds the way (through tmp/, whole, private), not the failure
 - [ ] Fcc to an IMAP folder other than the default Sent is treated as
       a local path and fails, with the cause dropped and said as a
       note; `send_draft`'s fcc-hook gets an empty path; a draft whose

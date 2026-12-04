@@ -353,7 +353,7 @@ impl Remote {
             for file in maildir::scan(&cache)? {
                 let _ = fs::remove_file(&file.path);
             }
-            fs::write(&uv_file, format!("{}\n", select.uidvalidity))?;
+            maildir::write_whole(&uv_file, format!("{}\n", select.uidvalidity).as_bytes())?;
         }
         self.spec = format!("imap:{}/{mailbox}", self.account.name);
         self.mailbox = mailbox;
@@ -559,7 +559,7 @@ impl Remote {
             progress("fetching message...");
             client.uid_fetch_full(uid)
         })?;
-        fs::write(path, &body).with_context(|| format!("writing {}", path.display()))
+        maildir::write_whole(path, &body)
     }
 
     /// [`fetch_body`](Self::fetch_body) for many messages, a chunk
@@ -590,8 +590,7 @@ impl Remote {
             })?;
             for f in fetched {
                 if let (Some(path), Some(body)) = (by_uid.remove(&f.uid), f.body) {
-                    fs::write(path, &body)
-                        .with_context(|| format!("writing {}", path.display()))?;
+                    maildir::write_whole(path, &body)?;
                 }
             }
             if let Some(uid) = by_uid.keys().min() {
@@ -772,8 +771,8 @@ fn write_partial(cache: &Path, fetched: &Fetched) -> Result<()> {
         fetched.size,
         fetched.flags.to_info()
     );
-    let path = cache.join(sub).join(name);
-    fs::write(&path, &content).with_context(|| format!("writing {}", path.display()))
+    // Whole or not at all: a cut partial would be read as the message.
+    maildir::write_whole(&cache.join(sub).join(name), &content)
 }
 
 impl Drop for Remote {
