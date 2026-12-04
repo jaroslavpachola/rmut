@@ -20,6 +20,79 @@ use crate::{
 };
 
 impl Session {
+    /// A draft from a mailto: link, staged for the editor: its To,
+    /// Cc, Bcc, Subject and body, From as the identity would have it.
+    /// None when it could not be written, and said why.
+    pub fn mailto_draft(&mut self, m: &rmut_core::mailto::Mailto) -> Option<Compose> {
+        let from = self.compose_from(None, &m.to);
+        let text = compose::draft_text(
+            &compose::DraftHeaders {
+                from,
+                to: m.to.clone(),
+                cc: m.cc.clone(),
+                subject: m.subject.clone(),
+                in_reply_to: None,
+                references: None,
+            },
+            &m.body,
+        );
+        // DraftHeaders has no Bcc slot; it goes ahead of the blank
+        // line, where the send path strips it off the wire copy.
+        let text = match m.bcc.as_deref().filter(|b| !b.trim().is_empty()) {
+            Some(bcc) => match text.split_once("\n\n") {
+                Some((head, body)) => format!("{head}\nBcc: {bcc}\n\n{body}"),
+                None => text,
+            },
+            None => text,
+        };
+        self.staged_compose(&text)
+    }
+
+    /// mutt's resend-message: a copy of the selected message as a new
+    /// draft, its recipients, subject and text, for the editor. None
+    /// when there is nothing to copy yet (an IMAP body on its way, or
+    /// no message) or it could not be written, and said why.
+    pub fn resend_draft(&mut self) -> Option<Compose> {
+        // Completes a partial IMAP file so the body is really there.
+        self.full_message_bytes()?;
+        let Some(base) = self.compose_base() else {
+            self.error("no message selected");
+            return None;
+        };
+        let body = self.body_text(&base.path).unwrap_or_default();
+        let text = compose::draft_text(
+            &compose::DraftHeaders {
+                from: self.compose_from(None, &base.orig_to),
+                to: base.orig_to.clone(),
+                cc: (!base.orig_cc.trim().is_empty()).then(|| base.orig_cc.clone()),
+                subject: base.subject.clone(),
+                in_reply_to: None,
+                references: None,
+            },
+            &body,
+        );
+        self.staged_compose(&text)
+    }
+
+    /// `text` staged as a fresh draft, ready for the editor.
+    fn staged_compose(&mut self, text: &str) -> Option<Compose> {
+        match self.stage_draft(text) {
+            Ok((path, hidden_head)) => Some(Compose {
+                path,
+                recall_source: None,
+                security: self.default_security(),
+                attach: None,
+                hidden_head,
+                fcc: None,
+                opportunistic: false,
+            }),
+            Err(err) => {
+                self.error(format!("cannot write draft: {err:#}"));
+                None
+            }
+        }
+    }
+
     /// Start a draft: new, a reply, or a forward. The first question
     /// comes back, or none when nothing needs asking.
     ///

@@ -138,39 +138,8 @@ impl App {
     /// To/Cc/Subject and body prefill the editor, then the normal send
     /// prompt takes over.
     pub(super) fn resend_current(&mut self) {
-        // Completes a partial IMAP file so the body is really there.
-        if self.session.full_message_bytes().is_none() {
-            return;
-        }
-        let Some(base) = self.session.compose_base() else {
-            self.error("no message selected");
-            return;
-        };
-        let body = self.session.body_text(&base.path).unwrap_or_default();
-        let text = compose::draft_text(
-            &compose::DraftHeaders {
-                from: self.session.compose_from(None, &base.orig_to),
-                to: base.orig_to.clone(),
-                cc: (!base.orig_cc.trim().is_empty()).then(|| base.orig_cc.clone()),
-                subject: base.subject.clone(),
-                in_reply_to: None,
-                references: None,
-            },
-            &body,
-        );
-        match self.session.stage_draft(&text) {
-            Ok((path, hidden_head)) => {
-                self.pending_editor = Some(Compose {
-                    path,
-                    recall_source: None,
-                    security: self.session.default_security(),
-                    attach: None,
-                    hidden_head,
-                    fcc: None,
-                    opportunistic: false,
-                });
-            }
-            Err(err) => self.error(format!("cannot write draft: {err:#}")),
+        if let Some(compose) = self.session.resend_draft() {
+            self.pending_editor = Some(compose);
         }
     }
 }

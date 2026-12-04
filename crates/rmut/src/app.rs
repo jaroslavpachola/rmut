@@ -19,7 +19,7 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 use rmut_core::config::Config;
 use rmut_core::notice::{MessageLine, Notice, NoticeSink};
 use rmut_core::pattern::{self, Pattern};
-use rmut_core::{alias, command, compose, maildir, message};
+use rmut_core::{alias, command, maildir, message};
 use rmut_front::compose::{Shown, View, run_file_filter};
 use rmut_front::{EscPrefix, KeyCode, KeyEvent, KeyModifiers};
 use rmut_session::{

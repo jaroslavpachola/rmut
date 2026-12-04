@@ -83,40 +83,8 @@ impl App {
     /// already filled in, straight into the editor, skipping the
     /// prompts the `m` key would ask.
     pub fn start_mailto(&mut self, m: &rmut_core::mailto::Mailto) {
-        let from = self.session.compose_from(None, &m.to);
-        let text = compose::draft_text(
-            &compose::DraftHeaders {
-                from,
-                to: m.to.clone(),
-                cc: m.cc.clone(),
-                subject: m.subject.clone(),
-                in_reply_to: None,
-                references: None,
-            },
-            &m.body,
-        );
-        // DraftHeaders has no Bcc slot; it goes ahead of the blank
-        // line, where the send path strips it off the wire copy.
-        let text = match m.bcc.as_deref().filter(|b| !b.trim().is_empty()) {
-            Some(bcc) => match text.split_once("\n\n") {
-                Some((head, body)) => format!("{head}\nBcc: {bcc}\n\n{body}"),
-                None => text,
-            },
-            None => text,
-        };
-        match self.session.stage_draft(&text) {
-            Ok((path, hidden_head)) => {
-                self.pending_editor = Some(Compose {
-                    path,
-                    recall_source: None,
-                    security: self.session.default_security(),
-                    attach: None,
-                    hidden_head,
-                    fcc: None,
-                    opportunistic: false,
-                });
-            }
-            Err(err) => self.error(format!("cannot write draft: {err:#}")),
+        if let Some(compose) = self.session.mailto_draft(m) {
+            self.pending_editor = Some(compose);
         }
     }
 

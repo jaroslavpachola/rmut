@@ -135,75 +135,15 @@ impl Gui {
     }
 
     pub fn start_mailto(&mut self, m: &rmut_core::mailto::Mailto) {
-        let from = self.session.compose_from(None, &m.to);
-        let text = rmut_core::compose::draft_text(
-            &rmut_core::compose::DraftHeaders {
-                from,
-                to: m.to.clone(),
-                cc: m.cc.clone(),
-                subject: m.subject.clone(),
-                in_reply_to: None,
-                references: None,
-            },
-            &m.body,
-        );
-        let text = match m.bcc.as_deref().filter(|b| !b.trim().is_empty()) {
-            Some(bcc) => match text.split_once("\n\n") {
-                Some((head, body)) => format!("{head}\nBcc: {bcc}\n\n{body}"),
-                None => text,
-            },
-            None => text,
-        };
-        match self.session.stage_draft(&text) {
-            Ok((path, hidden_head)) => {
-                self.start_editor(Compose {
-                    path,
-                    recall_source: None,
-                    security: self.session.default_security(),
-                    attach: None,
-                    hidden_head,
-                    fcc: None,
-                    opportunistic: false,
-                });
-            }
-            Err(err) => self.error(format!("cannot write draft: {err:#}")),
+        if let Some(compose) = self.session.mailto_draft(m) {
+            self.start_editor(compose);
         }
     }
 
     /// Open a copy of the message as a new draft (mutt's resend).
     pub(super) fn resend_current(&mut self) {
-        if self.session.full_message_bytes().is_none() {
-            return;
-        }
-        let Some(base) = self.session.compose_base() else {
-            self.error("no message selected");
-            return;
-        };
-        let body = self.session.body_text(&base.path).unwrap_or_default();
-        let text = rmut_core::compose::draft_text(
-            &rmut_core::compose::DraftHeaders {
-                from: self.session.compose_from(None, &base.orig_to),
-                to: base.orig_to.clone(),
-                cc: (!base.orig_cc.trim().is_empty()).then(|| base.orig_cc.clone()),
-                subject: base.subject.clone(),
-                in_reply_to: None,
-                references: None,
-            },
-            &body,
-        );
-        match self.session.stage_draft(&text) {
-            Ok((path, hidden_head)) => {
-                self.start_editor(Compose {
-                    path,
-                    recall_source: None,
-                    security: self.session.default_security(),
-                    attach: None,
-                    hidden_head,
-                    fcc: None,
-                    opportunistic: false,
-                });
-            }
-            Err(err) => self.error(format!("cannot write draft: {err:#}")),
+        if let Some(compose) = self.session.resend_draft() {
+            self.start_editor(compose);
         }
     }
 
