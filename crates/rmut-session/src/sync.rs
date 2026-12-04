@@ -97,9 +97,10 @@ impl Session {
                 flags: flags.iter().cloned().collect(),
                 deletes: deletes.iter().cloned().collect(),
             };
-            if self.start(Job::Sync { flags, deletes }, Pending::Sync { purge, sent }) {
-                return;
-            }
+            // Refused, the connection is gone and start has said so:
+            // nothing is applied here that the server does not have.
+            self.start(Job::Sync { flags, deletes }, Pending::Sync { purge, sent });
+            return;
         }
         self.finish_sync(purge, None);
     }

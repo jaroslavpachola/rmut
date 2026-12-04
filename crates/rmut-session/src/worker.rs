@@ -162,6 +162,24 @@ pub struct Imap {
 }
 
 impl Imap {
+    /// A handle whose thread has gone, as after a panic on it: every
+    /// job it is given is refused. For tests of what the session does
+    /// then.
+    #[cfg(test)]
+    pub(crate) fn gone(facts: Facts) -> Imap {
+        let (jobs, _) = channel::<Job>();
+        let (_, answers) = channel::<Result<Done>>();
+        Imap {
+            facts,
+            jobs,
+            answers,
+            thread: None,
+            progress: Arc::new(Mutex::new(None)),
+            busy: None,
+            cutoff: rmut_core::net::Cutoff::default(),
+        }
+    }
+
     /// Take an open connection onto a thread of its own.
     pub fn new(remote: Remote) -> Imap {
         let facts = Facts::of(&remote);

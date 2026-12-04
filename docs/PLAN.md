@@ -3765,8 +3765,16 @@ put, no new dependencies, mechanical before semantic.
 - [ ] `Session` has 66 fields, 25 pub, and fronts write `read_only`,
       `title`, `msgs` and `sel` directly: sub-structs (index view,
       compose, connection) and setters
-- [ ] `start()` drops its `Pending` when the job cannot start, and
+- [x] `start()` drops its `Pending` when the job cannot start, and
       `have_bodies` reads a failed start as "bodies here"
+      Done: a refused job's continuation hears the error as its
+      answer (anything else has it said), `have_bodies` no longer
+      runs the operation on the headers-only copy when the fetch
+      could not start, and a refused IMAP sync no longer finishes
+      locally what the server never got. A session test, the
+      connection's thread gone and a pipe of a message not fetched,
+      fails on the old code (the pipe went ahead) through a test-only
+      `Imap::gone`
 - [ ] Errors as strings in the session (`Result<_, String>` in copy,
       reading, triage), `{err}` and `{err:#}` mixed; `run_hook` still
       reads its error back off the message line

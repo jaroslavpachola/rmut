@@ -3481,6 +3481,43 @@ fn the_sent_copy(out: &Path) -> String {
     fs::read_to_string(copy).unwrap()
 }
 
+/// With the connection's thread gone, an operation that needs a body
+/// not fetched yet is refused, rather than run on the headers-only
+/// copy as though the body were there: a pipe gets nothing, and the
+/// message line says why.
+#[test]
+fn a_gone_connection_does_not_pass_off_a_partial_body() {
+    let mut f = Fixture::new(&["one"]);
+    let path = f.session.msgs[0].env.file.path.clone();
+    let partial = format!(
+        "X-Rmut-Partial: 1\r\n{}",
+        fs::read_to_string(&path).unwrap()
+    );
+    fs::write(&path, partial).unwrap();
+    f.session.backend = crate::Backend::Imap {
+        imap: Box::new(crate::Imap::gone(crate::Facts {
+            spec: "imap:work/INBOX".into(),
+            account: rmut_core::config::Account::new("work", "jane"),
+            mailbox: "INBOX".into(),
+            cache: f.session.dir.clone(),
+            pending_backfill: Vec::new(),
+        })),
+        idle: None,
+        backfill: None,
+    };
+    let out = f._dir.path().join("piped");
+    f.session
+        .pipe_message(&format!("cat > {}", out.display()), false);
+    assert!(!out.exists(), "the partial copy was piped");
+    assert!(
+        f.log.last_text().contains("connection is gone"),
+        "{}",
+        f.log.last_text()
+    );
+    // Taken back to a local mailbox for the fixture's own cleanup.
+    f.session.backend = crate::Backend::Maildir;
+}
+
 /// A message forwarded as an attachment goes out as it came, byte
 /// for byte: an 8bit Latin-1 original is not repaired into UTF-8 on
 /// the wire or in the sent copy.

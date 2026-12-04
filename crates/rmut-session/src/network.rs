@@ -300,8 +300,13 @@ impl Session {
                 self.pending = Some(pending);
                 true
             }
+            // The operation waiting hears it: a continuation gets the
+            // error as its answer, anything else has it said here.
             Err(err) => {
-                self.error(format!("imap: {err:#}"));
+                match pending {
+                    Pending::Then { then, .. } => then(self, Err(err)),
+                    _ => self.error(format!("imap: {err:#}")),
+                }
                 false
             }
         }
@@ -326,8 +331,8 @@ impl Session {
             then(self, Err(anyhow::anyhow!("not connected")));
             return;
         }
-        // start() only refuses when the channel is gone, and has said
-        // so; the operation waiting is dropped with it.
+        // start() only refuses when the channel is gone, and then
+        // hands `then` the error.
         self.start(job, Pending::Then { hold, then });
     }
 
@@ -451,10 +456,14 @@ impl Session {
             self.deferred.push_back(Deferred::Again(again));
             return false;
         }
-        !self.start(
+        // Started, the operation runs again when the bodies land;
+        // refused (the connection is gone, and start said so), it
+        // does not run at all, rather than on the headers alone.
+        self.start(
             Job::FetchBodies(missing.clone()),
             Pending::Again(again, missing),
-        )
+        );
+        false
     }
 
     /// The selected message's body, here before `function` reads it.
