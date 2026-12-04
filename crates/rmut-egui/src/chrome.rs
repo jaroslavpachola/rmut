@@ -465,9 +465,332 @@ pub fn command_bar(ctx: &egui::Context, gui: &Gui, look: &Look, size: f32, above
         });
 }
 
+/// What the sidebar was asked for.
+pub enum SidebarAction {
+    /// A click: open this mailbox.
+    Open(usize, String),
+    /// Index row `vi` dropped on this mailbox: save it there.
+    Drop { spec: String, vi: usize },
+}
+
+/// The icon a mailbox gets from its name: the special folders their
+/// own, everything else a folder.
+pub fn folder_icon(spec: &str) -> &'static str {
+    let name = spec
+        .trim_end_matches('/')
+        .rsplit(['/', '.'])
+        .next()
+        .unwrap_or(spec)
+        .to_lowercase();
+    match name.as_str() {
+        "inbox" => icon::INBOX,
+        n if n.starts_with("sent") => icon::SEND,
+        n if n.starts_with("draft") || n == "postponed" => icon::DRAFT,
+        "trash" | "deleted" | "deleted items" | "bin" => icon::TRASH,
+        n if n.starts_with("archive") => icon::ARCHIVE,
+        "spam" | "junk" => icon::WARNING,
+        _ => icon::FOLDER,
+    }
+}
+
+/// The account a sidebar entry belongs to, for its heading: an
+/// `imap:` spec's account, "Local" for the rest.
+fn group_of(spec: &str) -> String {
+    match rmut_core::remote::parse_spec(spec) {
+        Some((account, _)) => account.to_string(),
+        None => "Local".into(),
+    }
+}
+
+/// The modern look's sidebar: mailboxes with an icon and an unread
+/// badge, grouped under their account when there is more than one,
+/// the open one marked, the cursor in the accent. A message dragged
+/// from the index can be dropped on one.
+pub fn sidebar(
+    ui: &mut egui::Ui,
+    entries: &[(String, usize)],
+    selected: usize,
+    open: Option<usize>,
+    look: &Look,
+    size: f32,
+) -> Option<SidebarAction> {
+    let mut action = None;
+    let groups: Vec<String> = entries.iter().map(|(s, _)| group_of(s)).collect();
+    let headed = groups.iter().any(|g| *g != groups[0]);
+    let row_h = (size * 1.9).round();
+    ui.add_space(look.space[1]);
+    for (i, (spec, count)) in entries.iter().enumerate() {
+        if headed && (i == 0 || groups[i] != groups[i - 1]) {
+            if i > 0 {
+                ui.add_space(look.space[1]);
+            }
+            ui.label(
+                RichText::new(groups[i].to_uppercase())
+                    .size(size * 0.75)
+                    .color(look.weak),
+            );
+        }
+        let (rect, response) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), row_h), Sense::click());
+        let dropping = response.dnd_hover_payload::<usize>().is_some();
+        if let Some(vi) = response.dnd_release_payload::<usize>() {
+            action = Some(SidebarAction::Drop {
+                spec: spec.clone(),
+                vi: *vi,
+            });
+        }
+        if response.clicked() {
+            action = Some(SidebarAction::Open(i, spec.clone()));
+        }
+        if ui.is_rect_visible(rect) {
+            let painter = ui.painter();
+            let inner = rect.shrink2(egui::vec2(4.0, 1.0));
+            let radius = CornerRadius::same(look.radius as u8);
+            if dropping {
+                painter.rect(
+                    inner,
+                    radius,
+                    look.accent.gamma_multiply(0.25),
+                    Stroke::new(1.0, look.accent),
+                    egui::StrokeKind::Inside,
+                );
+            } else if i == selected {
+                painter.rect_filled(inner, radius, look.accent.gamma_multiply(0.22));
+            } else if response.hovered() {
+                painter.rect_filled(inner, radius, look.raised);
+            }
+            let is_open = Some(i) == open;
+            let mid = inner.center().y;
+            let mut x = inner.left() + 8.0;
+            if look.faces {
+                let g = painter.layout_no_wrap(
+                    folder_icon(spec).to_string(),
+                    FontId::new(size, FontFamily::Name(crate::look::ICONS.into())),
+                    if is_open { look.accent } else { look.weak },
+                );
+                painter.galley(
+                    egui::pos2(x, mid - g.size().y / 2.0),
+                    g,
+                    if is_open { look.accent } else { look.weak },
+                );
+                x += size * 1.5;
+            }
+            // The badge first, from the right, so the name knows its room.
+            let mut right = inner.right() - 8.0;
+            if *count > 0 {
+                let g = painter.layout_no_wrap(
+                    count.to_string(),
+                    FontId::proportional(size * 0.78),
+                    look.on_accent,
+                );
+                let pill = egui::Rect::from_min_size(
+                    egui::pos2(right - g.size().x - 12.0, mid - g.size().y / 2.0 - 2.0),
+                    g.size() + egui::vec2(12.0, 4.0),
+                );
+                painter.rect_filled(pill, CornerRadius::same(255), look.accent);
+                painter.galley(pill.min + egui::vec2(6.0, 2.0), g, look.on_accent);
+                right = pill.left() - 6.0;
+            }
+            let font = match (is_open || *count > 0, look.faces) {
+                (true, true) => FontId::new(size * 0.95, bold_family(look)),
+                _ => FontId::proportional(size * 0.95),
+            };
+            let mut job = egui::text::LayoutJob {
+                wrap: egui::text::TextWrapping {
+                    max_width: (right - x).max(1.0),
+                    max_rows: 1,
+                    break_anywhere: true,
+                    overflow_character: Some('…'),
+                },
+                ..Default::default()
+            };
+            job.append(
+                sidebar_name(spec),
+                0.0,
+                egui::TextFormat {
+                    font_id: font,
+                    color: look.text,
+                    ..Default::default()
+                },
+            );
+            let g = painter.layout_job(job);
+            painter.galley(egui::pos2(x, mid - g.size().y / 2.0), g, look.text);
+        }
+        let name = match count {
+            0 => sidebar_name(spec).to_string(),
+            n => format!("{}, {n} new", sidebar_name(spec)),
+        };
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, true, &name));
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+    }
+    action
+}
+
+/// The name a sidebar entry shows: its last path component.
+fn sidebar_name(spec: &str) -> &str {
+    spec.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(spec)
+}
+
+/// The command palette over the window: what is typed, and the
+/// functions it finds with their keys. The function a click picked
+/// comes back to be run.
+pub fn palette(
+    ctx: &egui::Context,
+    gui: &Gui,
+    look: &Look,
+    size: f32,
+) -> Option<rmut_session::Function> {
+    let state = gui.palette.as_ref()?;
+    let found = rmut_front::palette::matches(&gui.keymap, &state.query);
+    let screen = ctx.content_rect();
+    let width = (screen.width() - 2.0 * look.space[3]).min(620.0);
+    let mut picked = None;
+    egui::Area::new(egui::Id::unique("rmut-palette"))
+        .anchor(Align2::CENTER_TOP, egui::vec2(0.0, screen.height() * 0.12))
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            ui.set_width(width);
+            Frame::new()
+                .fill(look.raised)
+                .stroke(Stroke::new(1.0, look.border))
+                .corner_radius(CornerRadius::same((look.radius * 1.5) as u8))
+                .inner_margin(Margin::same(10))
+                .shadow(egui::epaint::Shadow {
+                    offset: [0, 8],
+                    blur: 28,
+                    spread: 0,
+                    color: Color32::from_black_alpha(if look.dark { 150 } else { 60 }),
+                })
+                .show(ui, |ui| {
+                    ui.set_width(width - 20.0);
+                    ui.horizontal(|ui| {
+                        if look.faces {
+                            ui.label(icon_text(icon::COMMAND, size, look.accent));
+                        }
+                        let shown = match state.query.is_empty() {
+                            true => RichText::new("Type to find a command…").color(look.weak),
+                            // The caret is a block element: the monospace
+                            // face has it, Inter does not.
+                            false => RichText::new(format!("{}\u{258f}", state.query))
+                                .font(FontId::monospace(size * 1.05))
+                                .color(look.text),
+                        };
+                        ui.label(shown.size(size * 1.05));
+                    });
+                    ui.separator();
+                    // The entries around the cursor, ten at a time.
+                    let first = state.sel.saturating_sub(9);
+                    for (i, entry) in found.iter().enumerate().skip(first).take(10) {
+                        let (rect, response) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), (size * 2.0).round()),
+                            Sense::click(),
+                        );
+                        if response.clicked() {
+                            picked = Some(entry.function);
+                        }
+                        let painter = ui.painter();
+                        if i == state.sel {
+                            painter.rect_filled(
+                                rect,
+                                CornerRadius::same(look.radius as u8),
+                                look.accent.gamma_multiply(0.22),
+                            );
+                        } else if response.hovered() {
+                            painter.rect_filled(
+                                rect,
+                                CornerRadius::same(look.radius as u8),
+                                look.sunken,
+                            );
+                        }
+                        let mid = rect.center().y;
+                        let name = painter.layout_no_wrap(
+                            entry.name.to_string(),
+                            FontId::new(size, bold_family(look)),
+                            look.text,
+                        );
+                        let x = rect.left() + 10.0;
+                        let name_w = name.size().x;
+                        painter.galley(egui::pos2(x, mid - name.size().y / 2.0), name, look.text);
+                        let mut right = rect.right() - 10.0;
+                        if !entry.keys.is_empty() {
+                            let keys = painter.layout_no_wrap(
+                                entry.keys.clone(),
+                                FontId::new(size * 0.85, mono_family(look)),
+                                look.text,
+                            );
+                            let cap = egui::Rect::from_min_size(
+                                egui::pos2(
+                                    right - keys.size().x - 10.0,
+                                    mid - keys.size().y / 2.0 - 2.0,
+                                ),
+                                keys.size() + egui::vec2(10.0, 4.0),
+                            );
+                            painter.rect(
+                                cap,
+                                CornerRadius::same(4),
+                                look.sunken,
+                                Stroke::new(1.0, look.border),
+                                egui::StrokeKind::Inside,
+                            );
+                            painter.galley(cap.min + egui::vec2(5.0, 2.0), keys, look.text);
+                            right = cap.left() - 10.0;
+                        }
+                        let mut job = egui::text::LayoutJob {
+                            wrap: egui::text::TextWrapping {
+                                max_width: (right - x - name_w - 12.0).max(1.0),
+                                max_rows: 1,
+                                break_anywhere: true,
+                                overflow_character: Some('…'),
+                            },
+                            ..Default::default()
+                        };
+                        job.append(
+                            entry.describe,
+                            0.0,
+                            egui::TextFormat {
+                                font_id: FontId::proportional(size * 0.9),
+                                color: look.weak,
+                                ..Default::default()
+                            },
+                        );
+                        let describe = painter.layout_job(job);
+                        painter.galley(
+                            egui::pos2(x + name_w + 12.0, mid - describe.size().y / 2.0),
+                            describe,
+                            look.weak,
+                        );
+                        let label = format!("{}: {}", entry.name, entry.describe);
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::ListItem, true, &label)
+                        });
+                    }
+                    if found.is_empty() {
+                        ui.label(RichText::new("No command matches.").color(look.weak));
+                    }
+                });
+        });
+    picked
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn special_folders_get_their_icons() {
+        assert_eq!(folder_icon("imap:work/INBOX"), icon::INBOX);
+        assert_eq!(folder_icon("~/Mail/Sent Items"), icon::SEND);
+        assert_eq!(folder_icon("imap:work/[Gmail]/Drafts"), icon::DRAFT);
+        assert_eq!(folder_icon("~/Mail/.Trash"), icon::TRASH);
+        assert_eq!(folder_icon("~/Mail/archive-2025"), icon::ARCHIVE);
+        assert_eq!(folder_icon("~/Mail/lists/rust"), icon::FOLDER);
+    }
 
     #[test]
     fn help_lines_read_as_hints() {

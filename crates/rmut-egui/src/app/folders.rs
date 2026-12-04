@@ -114,4 +114,17 @@ impl Gui {
             rmut_front::KeyModifiers::NONE,
         ));
     }
+
+    /// Index row `vi` dropped on mailbox `spec` in the sidebar: mutt's
+    /// save, the `s` key with `spec` typed.
+    pub(crate) fn drop_on_mailbox(&mut self, vi: usize, spec: &str) {
+        self.click_row(vi);
+        self.session.copy_message(
+            spec,
+            rmut_session::CopyOp::Save,
+            false,
+            rmut_session::CopyForm::Raw,
+        );
+        self.run_requests();
+    }
 }

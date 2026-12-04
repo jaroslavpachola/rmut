@@ -194,6 +194,8 @@ pub struct Gui {
     number_jump: rmut_front::index::NumberJump,
     /// mutt's suspend (Ctrl+Z) was asked for: the window minimizes.
     minimize: bool,
+    /// The command palette (Ctrl+Shift+P), while it is open.
+    pub(crate) palette: Option<PaletteState>,
     /// The look the window's visuals were last set from, so they
     /// are set again only when it changes.
     pub(crate) look_applied: Option<crate::look::Look>,
@@ -305,6 +307,7 @@ impl Gui {
             esc: rmut_front::EscPrefix::default(),
             number_jump: Default::default(),
             minimize: false,
+            palette: None,
             look_applied: None,
             fonts_for: None,
             toast_seen: None,
@@ -705,6 +708,20 @@ impl Gui {
     }
 
     fn handle_key(&mut self, key: KeyEvent) {
+        // The command palette has the keyboard while it is open; it
+        // opens on Ctrl+Shift+P, over the index or a message.
+        if self.palette.is_some() {
+            self.palette_key(key);
+            return;
+        }
+        if key.code == KeyCode::Char('P')
+            && key.modifiers.contains(rmut_front::KeyModifiers::CONTROL)
+            && matches!(self.mode, Mode::Index | Mode::Pager(_))
+            && self.prompt.is_none()
+        {
+            self.palette = Some(PaletteState::default());
+            return;
+        }
         // A key ends the pager's page selection and closes its menu,
         // as a key ends a selection in a terminal.
         if let Mode::Pager(pager) = &mut self.mode {
@@ -1175,6 +1192,49 @@ impl Gui {
         } else {
             poll_every
         });
+    }
+}
+
+/// The command palette's state: what is typed, and the entry the
+/// cursor is on.
+#[derive(Default)]
+pub(crate) struct PaletteState {
+    pub(crate) query: String,
+    pub(crate) sel: usize,
+}
+
+impl Gui {
+    /// A key in the open palette: letters search, Up and Down move,
+    /// Enter runs, Esc closes.
+    fn palette_key(&mut self, key: KeyEvent) {
+        let Some(palette) = &mut self.palette else {
+            return;
+        };
+        let found = rmut_front::palette::matches(&self.keymap, &palette.query);
+        match key.code {
+            KeyCode::Esc => self.palette = None,
+            KeyCode::Char('g') if key.modifiers.contains(rmut_front::KeyModifiers::CONTROL) => {
+                self.palette = None
+            }
+            KeyCode::Enter => {
+                let pick = found.get(palette.sel).map(|e| e.function);
+                self.palette = None;
+                if let Some(function) = pick {
+                    self.run_index_action(function, false);
+                }
+            }
+            KeyCode::Down => palette.sel = (palette.sel + 1).min(found.len().saturating_sub(1)),
+            KeyCode::Up => palette.sel = palette.sel.saturating_sub(1),
+            KeyCode::Backspace => {
+                palette.query.pop();
+                palette.sel = 0;
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(rmut_front::KeyModifiers::CONTROL) => {
+                palette.query.push(c);
+                palette.sel = 0;
+            }
+            _ => {}
+        }
     }
 }
 

@@ -65,7 +65,12 @@ impl KeyPattern {
             other => format!("{other:?}"),
         };
         if self.mods.contains(KeyModifiers::CONTROL) {
-            format!("Ctrl+{base}")
+            // A capital under Control is the letter with Shift held:
+            // the window tells the two apart.
+            match self.code {
+                KeyCode::Char(c) if c.is_ascii_uppercase() => format!("Ctrl+Shift+{base}"),
+                _ => format!("Ctrl+{base}"),
+            }
         } else if self.mods.contains(KeyModifiers::ALT) {
             format!("Alt+{base}")
         } else {
@@ -686,6 +691,15 @@ impl Keymap {
             .iter()
             .find(|(p, _)| p.matches(key))
             .map(|&(_, a)| a)
+    }
+
+    /// The index keys bound to `function`, as they read.
+    pub fn index_keys(&self, function: Function) -> Vec<String> {
+        self.index
+            .iter()
+            .filter(|&&(_, a)| a == function)
+            .map(|(k, _)| k.display())
+            .collect()
     }
 
     /// Lines for the help screen, grouped and ordered by action.

@@ -356,18 +356,47 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
             },
             _ => status::index_status(&gui.session, gui.index_offset, width, rows),
         };
+        if look.modern {
+            ui.label(RichText::new(text).color(look.weak).size(size * 0.9));
+            return;
+        }
         let mut job = LayoutJob::default();
         job.append(&text, 0.0, format(bar_style, size));
         ui.add(egui::Label::new(job).truncate());
     });
 
+    // The split layout: a message open shows beside the index rather
+    // than in its place (a part view keeps the whole window).
+    let split = gui.session.config.gui.layout() == rmut_core::config::GuiLayout::Split
+        && matches!(&gui.mode, Mode::Pager(p) if p.back.is_none());
     // The sidebar, a left slice of the index view.
-    if matches!(gui.mode, Mode::Index) && gui.sidebar_visible {
+    if (matches!(gui.mode, Mode::Index) || split) && gui.sidebar_visible {
         egui::Panel::left(panel_id(gui, root, "sidebar"))
             .resizable(false)
             .show(root, |ui| {
                 ui.set_width(char_w * gui.session.config.sidebar.width.clamp(10, 40) as f32);
                 ui.spacing_mut().item_spacing.y = 0.0;
+                if look.modern {
+                    let action = crate::chrome::sidebar(
+                        ui,
+                        &gui.sidebar,
+                        gui.sidebar_sel,
+                        gui.sidebar_open,
+                        &look,
+                        size,
+                    );
+                    match action {
+                        Some(crate::chrome::SidebarAction::Open(i, spec)) => {
+                            gui.sidebar_sel = i;
+                            gui.open_mailbox_spec(&spec);
+                        }
+                        Some(crate::chrome::SidebarAction::Drop { spec, vi }) => {
+                            gui.drop_on_mailbox(vi, &spec);
+                        }
+                        None => {}
+                    }
+                    return;
+                }
                 let mut open = None;
                 for (i, (spec, count)) in gui.sidebar.iter().enumerate() {
                     let marker = if Some(i) == gui.sidebar_open {
@@ -409,6 +438,27 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
     }
 
     let footer_height = footer.response.rect.height();
+    if split {
+        let index_row = match crate::rows::structured(gui, &look) {
+            true => crate::rows::row_height(size),
+            false => row_h,
+        };
+        let full = root.available_rect_before_wrap().width();
+        egui::Panel::left(panel_id(gui, root, "split-index"))
+            .resizable(true)
+            .default_size((full * 0.42).max(320.0))
+            .size_range(240.0..=(full * 0.7).max(260.0))
+            .frame(
+                egui::Frame::NONE
+                    .fill(look.canvas)
+                    .stroke(egui::Stroke::new(1.0, look.border)),
+            )
+            .show(root, |ui| {
+                let rows = (ui.available_height() / index_row).max(1.0) as usize;
+                let width = ((ui.available_width() / char_w) as usize).max(20);
+                draw_index(gui, ui, rows, width, size);
+            });
+    }
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE.fill(look.canvas))
         .show(root, |ui| {
@@ -435,8 +485,12 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                 Mode::Pager(_) => {
                     // mutt's $pager_index_lines: a slice of the index
                     // stays above the message.
-                    let il =
-                        (gui.session.config.pager.index_lines as usize).min(rows.saturating_sub(1));
+                    let il = match split {
+                        // The index is beside it already.
+                        true => 0,
+                        false => (gui.session.config.pager.index_lines as usize)
+                            .min(rows.saturating_sub(1)),
+                    };
                     if il > 0 {
                         draw_index(gui, ui, il, width, size);
                     }
@@ -470,6 +524,13 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
         let ctx = root.ctx().clone();
         crate::chrome::toast(&ctx, gui, &look, size, footer_height);
         crate::chrome::command_bar(&ctx, gui, &look, size, footer_height);
+    }
+    if gui.palette.is_some() {
+        let ctx = root.ctx().clone();
+        if let Some(function) = crate::chrome::palette(&ctx, gui, &look, size) {
+            gui.palette = None;
+            gui.run_index_action(function, false);
+        }
     }
 }
 
@@ -598,11 +659,112 @@ fn draw_help(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
     };
     let max = lines.len().saturating_sub(rows);
     *scroll = (*scroll as i64 + wheel).clamp(0, max as i64) as usize;
+    let look = LOOK.with(|l| l.get());
+    if look.modern {
+        draw_help_modern(ui, lines, *scroll, rows, &look, size);
+        return;
+    }
     let mut job = LayoutJob::default();
     for line in lines.iter().skip(*scroll).take(rows) {
         mono_line(&mut job, line, Style::new(), size);
     }
     ui.add(egui::Label::new(job).extend());
+}
+
+/// The help screen in the modern look: section headings, and under
+/// the key tables each line as its keys on keycaps and what they do;
+/// other sections (the patterns) as they are written.
+fn draw_help_modern(
+    ui: &mut egui::Ui,
+    lines: &[String],
+    scroll: usize,
+    rows: usize,
+    look: &crate::look::Look,
+    size: f32,
+) {
+    // The section a line is in: its heading, the last unindented line
+    // above it.
+    let heading_above = |at: usize| {
+        lines[..=at]
+            .iter()
+            .rev()
+            .find(|l| !l.is_empty() && !l.starts_with(' '))
+            .map(String::as_str)
+            .unwrap_or("")
+    };
+    let margin = ((ui.available_width() - 760.0) / 2.0).max(look.space[3]);
+    ui.spacing_mut().item_spacing.y = 2.0;
+    for (at, line) in lines.iter().enumerate().skip(scroll).take(rows) {
+        ui.horizontal(|ui| {
+            ui.add_space(margin);
+            if line.is_empty() {
+                ui.add_space(size * 0.4);
+                return;
+            }
+            if !line.starts_with(' ') {
+                ui.label(
+                    RichText::new(line)
+                        .font(FontId::new(
+                            size * 1.1,
+                            match look.faces {
+                                true => egui::FontFamily::Name(crate::look::BOLD.into()),
+                                false => egui::FontFamily::Proportional,
+                            },
+                        ))
+                        .color(look.accent),
+                );
+                return;
+            }
+            let keyed = heading_above(at).ends_with("keys");
+            // A key line is its keys, then what they do: told apart by
+            // the description it ends with, so a long key list does not
+            // run into it.
+            let split = keyed
+                .then(|| {
+                    rmut_session::Function::all()
+                        .iter()
+                        .map(|f| f.describe())
+                        .chain(rmut_front::PagerAction::all().iter().map(|a| a.describe()))
+                        .filter(|d| line.ends_with(d))
+                        .max_by_key(|d| d.len())
+                })
+                .flatten();
+            let Some(what) = split else {
+                ui.label(
+                    RichText::new(line.trim_start())
+                        .monospace()
+                        .color(look.weak),
+                );
+                return;
+            };
+            let keys = line[..line.len() - what.len()].trim();
+            let (rect, _) =
+                ui.allocate_exact_size(egui::vec2(180.0, size * 1.6), egui::Sense::hover());
+            let mut x = rect.left();
+            for key in keys.split_whitespace() {
+                let g = ui.painter().layout_no_wrap(
+                    key.to_string(),
+                    FontId::monospace(size * 0.85),
+                    look.text,
+                );
+                let cap = egui::Rect::from_min_size(
+                    egui::pos2(x, rect.center().y - g.size().y / 2.0 - 2.0),
+                    g.size() + egui::vec2(10.0, 4.0),
+                );
+                ui.painter().rect(
+                    cap,
+                    egui::CornerRadius::same(4),
+                    look.sunken,
+                    egui::Stroke::new(1.0, look.border),
+                    egui::StrokeKind::Inside,
+                );
+                ui.painter()
+                    .galley(cap.min + egui::vec2(5.0, 2.0), g, look.text);
+                x = cap.right() + 4.0;
+            }
+            ui.label(RichText::new(what).color(look.text).size(size * 0.95));
+        });
+    }
 }
 
 /// Embedded Neovim's grid, cell by cell, with its cursor.
@@ -1084,7 +1246,7 @@ fn draw_index(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
                 .then_some(style.fg)
                 .flatten()
                 .map(|c| color32(c, look.text));
-            crate::rows::draw_row(ui, gui, &look, mi, vi == gui.session.sel, tint, size)
+            crate::rows::draw_row(ui, gui, &look, vi, mi, vi == gui.session.sel, tint, size)
         } else {
             if vi == gui.session.sel {
                 style = style.reversed();
@@ -1457,6 +1619,7 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
         }
         ui.menu_button("Help", |ui| {
             item(&mut fire, ui, "Keys", "?");
+            item(&mut fire, ui, "Command palette", "<ctrl+P>");
             item(&mut fire, ui, "Version", "V");
             ui.separator();
             // Window chrome, not a mail function: no key to queue.

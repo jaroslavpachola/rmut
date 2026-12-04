@@ -3857,15 +3857,36 @@ Decisions, made going in:
       selection and scrollbar count equal rows); left for a reading
       view that is laid out rather than counted
 
-## R122: layout and finding things
+## R122: layout and finding things (done, unreleased)
 
-- [ ] `[gui] layout = "split"`: sidebar, index, message, resizable and
+- [x] `[gui] layout = "split"`: sidebar, index, message, resizable and
       remembered; Enter opens to the right, q returns to the index
-- [ ] The sidebar: special-folder icons, unread badges, account
+      Done: an open message shows beside the index (a resizable
+      panel, egui remembering its width), the mini-index above it
+      gone; the index stays full width until a message opens, so
+      moving the cursor fetches nothing; a part view keeps the whole
+      window. A window test clicks another row beside the message
+- [x] The sidebar: special-folder icons, unread badges, account
       groups, dropping messages on a folder saves them there
-- [ ] A command palette (Ctrl+K): every function by name, with its
+      Done: `chrome::sidebar`; icons by name (inbox, sent, drafts,
+      trash, archive, spam), a pill for the new count, account
+      headings when there is more than one, and index rows are drag
+      sources: a drop saves the message there (mutt's `s`). Tests for
+      the icons and the drop
+- [x] A command palette (Ctrl+K): every function by name, with its
       description and key; picking runs it
-- [ ] Help as a searchable cheat sheet, grouped as the menus are
+      Done on Ctrl+Shift+P rather than Ctrl+K, which is mutt's
+      extract-keys; also in the Help menu. `rmut_front::palette`
+      matches words against names and descriptions (a name's start
+      first) and shows the keys bound; a capital under Control now
+      reads Ctrl+Shift+ wherever keys are shown. Tests in both crates
+- [x] Help as a searchable cheat sheet, grouped as the menus are
+      Done as a cheat sheet in the key tables' own groups (index,
+      pager, macros, patterns): headings, keys on keycaps, what they
+      do; the palette is the search. A key line is split at the
+      description it ends with, so long key lists do not run into it.
+      Outside the index and pager the footer shows mutt's line as
+      plain secondary text
 
 ## R123: compose and settings
 

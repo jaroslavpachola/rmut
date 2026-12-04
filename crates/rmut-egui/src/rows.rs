@@ -94,10 +94,12 @@ fn one_line(text: &str, font: FontId, color: Color32, width: f32, strike: bool) 
 /// Paint the row for message `mi` across the width available, and
 /// hand back its response (clicks, the context menu). `tint` is the
 /// color a `[[color_index]]` rule gave it, if one did.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_row(
     ui: &mut egui::Ui,
     gui: &Gui,
     look: &Look,
+    vi: usize,
     mi: usize,
     selected: bool,
     tint: Option<Color32>,
@@ -106,8 +108,12 @@ pub fn draw_row(
     let now = chrono_now();
     let row = data(gui, mi, now);
     let height = row_height(size);
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), height), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        Sense::click_and_drag(),
+    );
+    // A row can be dragged onto a mailbox in the sidebar.
+    response.dnd_set_drag_payload(vi);
     if !ui.is_rect_visible(rect) {
         return response;
     }

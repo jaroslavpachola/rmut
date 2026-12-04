@@ -149,6 +149,18 @@ the way q does: mail still waiting out
 .B undo_send
 goes, and so do the flag changes a quit writes.
 .TP
+.B Command palette
+Ctrl+Shift+P (or Help \(-> Command palette) lists every index function
+by name, what it does and its keys; typing narrows it, Up and Down
+move, Enter runs the one chosen as its key would, Esc closes it.
+.TP
+.B Sidebar
+In the modern look each mailbox has an icon and a count of new mail,
+grouped under its account when there are several; a message dragged
+from the index onto one is saved there, as
+.B s
+would.
+.TP
 .B Suspend
 Ctrl+Z, mutt's suspend, minimizes the window: there is no shell to
 drop to. A compositor that does not minimize windows (some Wayland
@@ -192,6 +204,15 @@ and JetBrains Mono faces and Phosphor icons, the key hints as chips,
 a footer of counts, notes as toasts and the prompt as a floating
 command bar. "classic": the terminal drawn in a window, mutt's help
 line, status line and message line as text.
+.TP
+.B layout
+"split" (the default): an open message shows beside the index, which
+stays on the left (drag the divider to size it); q closes the
+message. "classic": the message takes the index's place, as in
+.BR rmut (1),
+with
+.B [pager] index_lines
+above it.
 .TP
 .B appearance
 The modern look's palette: "system" (the default, following the

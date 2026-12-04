@@ -300,6 +300,91 @@ fn the_modern_index_rows_name_sender_subject_and_date() {
     );
 }
 
+/// The split layout keeps the index beside an open message: its rows
+/// are still there, and a click on another one shows that message.
+#[test]
+fn the_split_layout_shows_the_index_beside_the_message() {
+    use egui_kittest::kittest::Queryable as _;
+    let (_dir, mut gui) = fixture(&["one", "two", "three"]);
+    gui.session.sel = 0;
+    key(&mut gui, KeyCode::Enter);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let name_of = |gui: &Gui, vi: usize| {
+        let env = &gui.session.msgs[gui.session.visible[vi]].env;
+        format!(
+            "{}: {}, {}",
+            env.from,
+            env.subject,
+            rmut_core::message::relative_date(env.date, now)
+        )
+    };
+    let other = name_of(&gui, 2);
+    let subject = gui.session.msgs[gui.session.visible[2]].env.subject.clone();
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(1000.0, 500.0));
+    harness.run();
+    assert!(matches!(harness.state().mode, Mode::Pager(_)));
+    harness.get_by_label(&other).click();
+    harness.run();
+    let Mode::Pager(pager) = &harness.state().mode else {
+        panic!("still reading");
+    };
+    assert!(
+        pager.view.body.contains(&format!("body of {subject}")),
+        "{}",
+        pager.view.body
+    );
+}
+
+/// A message dropped on a mailbox in the sidebar is saved there, as
+/// `s` and its name would.
+#[test]
+fn a_message_dropped_on_a_mailbox_is_saved_there() {
+    let (dir, mut gui) = fixture(&["one", "two"]);
+    let other = dir.path().join("other");
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(other.join(sub)).unwrap();
+    }
+    let subject = gui.session.msgs[gui.session.visible[1]].env.subject.clone();
+    gui.drop_on_mailbox(1, &other.display().to_string());
+    let saved: Vec<String> = fs::read_dir(other.join("cur"))
+        .unwrap()
+        .map(|e| fs::read_to_string(e.unwrap().path()).unwrap())
+        .collect();
+    assert_eq!(saved.len(), 1, "{:?}", gui.notice());
+    assert!(saved[0].contains(&format!("Subject: {subject}")));
+}
+
+/// The command palette: Ctrl+Shift+P opens it, letters narrow it,
+/// Enter runs the function under the cursor as its key would, and
+/// Esc closes it without running anything.
+#[test]
+fn the_command_palette_finds_and_runs_a_function() {
+    let (_dir, mut gui) = fixture(&["one"]);
+    let ctrl_shift_p = || KeyEvent::new(KeyCode::Char('P'), KeyModifiers::CONTROL);
+    gui.handle_keys(vec![ctrl_shift_p()]);
+    assert!(gui.palette.is_some());
+    press(&mut gui, "q");
+    key(&mut gui, KeyCode::Esc);
+    assert!(gui.palette.is_none());
+    assert!(!gui.quit, "q was typed into the palette, not run");
+    gui.handle_keys(vec![ctrl_shift_p()]);
+    press(&mut gui, "group-reply");
+    key(&mut gui, KeyCode::Enter);
+    assert!(gui.palette.is_none());
+    assert!(
+        matches!(
+            &gui.prompt,
+            Some(crate::app::Prompt::Line { .. }) | Some(crate::app::Prompt::Key { .. })
+        ),
+        "group-reply asked its first question: {:?}",
+        gui.notice()
+    );
+}
+
 #[test]
 fn minus_r_never_writes() {
     let dir = tempfile::tempdir().unwrap();
@@ -1225,8 +1310,10 @@ fn scrollbar_stays_on_screen_beside_wide_rows() {
     }
     fs::write(dir.path().join("cur").join("0001.x:2,S"), text).unwrap();
     // Pixel positions below are the classic look's rows.
-    let config: Config =
-        toml::from_str("[pager]\nindex_lines = 3\n[gui]\nlook = \"classic\"\n").unwrap();
+    let config: Config = toml::from_str(
+        "[pager]\nindex_lines = 3\n[gui]\nlook = \"classic\"\nlayout = \"classic\"\n",
+    )
+    .unwrap();
     let (session, _) = open_here(dir.path(), config).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     key(&mut gui, KeyCode::Enter);
@@ -1275,8 +1362,10 @@ fn wheel_scrolls_only_the_hovered_region() {
     }
     fs::write(dir.path().join("cur").join("0100.x:2,S"), text).unwrap();
     // Pixel positions below are the classic look's rows.
-    let config: Config =
-        toml::from_str("[pager]\nindex_lines = 3\n[gui]\nlook = \"classic\"\n").unwrap();
+    let config: Config = toml::from_str(
+        "[pager]\nindex_lines = 3\n[gui]\nlook = \"classic\"\nlayout = \"classic\"\n",
+    )
+    .unwrap();
     let (session, _) = open_here(dir.path(), config).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     // Open the long message, wherever the date sort put it.
@@ -1341,8 +1430,10 @@ fn click_on_the_mini_index_opens_that_message() {
         write_message(dir.path(), i, subject);
     }
     // Pixel positions below are the classic look's rows.
-    let config: Config =
-        toml::from_str("[pager]\nindex_lines = 3\n[gui]\nlook = \"classic\"\n").unwrap();
+    let config: Config = toml::from_str(
+        "[pager]\nindex_lines = 3\n[gui]\nlook = \"classic\"\nlayout = \"classic\"\n",
+    )
+    .unwrap();
     let (session, _) = open_here(dir.path(), config).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     gui.session.sel = 0;
@@ -2387,7 +2478,9 @@ fn a_part_view_refuses_message_actions() {
 fn the_pager_menu_selects_and_copies_a_page() {
     use eframe::egui::{Event, OutputCommand, PointerButton, Pos2};
     use egui_kittest::kittest::Queryable as _;
-    let (_dir, gui) = copy_fixture();
+    let (_dir, mut gui) = copy_fixture();
+    // The pager over the whole window: the positions below are its.
+    gui.session.config.gui.layout = Some("classic".into());
     let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
     harness.run();
     harness
