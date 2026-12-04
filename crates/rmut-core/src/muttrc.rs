@@ -676,11 +676,11 @@ impl State {
                 }
             }
             "sort" => {
-                let (rev, name) = match v.strip_prefix("reverse-") {
-                    Some(rest) => ("reverse-", rest),
-                    None => ("", v.as_str()),
-                };
+                let spec = crate::config::SortSpec::parse(v.as_str());
+                let rev = if spec.reverse { "reverse-" } else { "" };
+                let name = spec.key;
                 match name {
+                    _ if spec.last => self.skip(line, "no matching rmut sort order"),
                     "date" | "date-sent" | "date-received" => {
                         self.cfg.index.sort = Some(format!("{rev}date"));
                     }
@@ -696,8 +696,7 @@ impl State {
                 // orders a thread by its newest message, `reverse-`
                 // turns the threads round.
                 let spec = v.trim().to_lowercase();
-                let bare = spec.strip_prefix("reverse-").unwrap_or(&spec);
-                let bare = bare.strip_prefix("last-").unwrap_or(bare);
+                let bare = crate::config::SortSpec::parse(&spec).key;
                 match bare {
                     "date" | "date-sent" | "date-received" => {
                         if spec == "date" {

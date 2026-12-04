@@ -271,7 +271,7 @@ impl Session {
     }
 
     pub fn forward_attaches(&self) -> bool {
-        self.config.mail.forward.as_deref() == Some("attach")
+        self.config.mail.forward_mode() == rmut_core::config::Forward::Attach
     }
 
     /// The sent copy's default target, as the Fcc line shows it. An

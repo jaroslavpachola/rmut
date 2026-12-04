@@ -133,12 +133,7 @@ pub enum Mode {
 pub type PagerImage = (String, std::sync::Arc<[u8]>);
 
 /// Which editor hosts a draft, from `[gui] editor`.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum EditorMode {
-    External,
-    Builtin,
-    Nvim,
-}
+pub use rmut_core::config::GuiEditor as EditorMode;
 
 /// What the built-in editor was editing, so Done knows where the
 /// text goes - the mirror of [`PendingEdit`] minus the shell.
@@ -1370,12 +1365,8 @@ impl Prefs {
             foreground,
             proportional: config.gui.proportional.unwrap_or(false),
             inline_images: config.gui.inline_images.unwrap_or(true),
-            html_text: config.pager.html.as_deref() != Some("raw"),
-            editor: match config.gui.editor.as_deref() {
-                Some("builtin") => EditorMode::Builtin,
-                Some("nvim") => EditorMode::Nvim,
-                _ => EditorMode::External,
-            },
+            html_text: config.pager.html_as_text(),
+            editor: config.gui.editor_mode(),
         }
     }
 }

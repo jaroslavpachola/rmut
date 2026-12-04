@@ -172,13 +172,10 @@ impl ThreadOrder {
     /// a date order under another name.
     pub fn parse(spec: &str) -> ThreadOrder {
         let spec = spec.trim().to_lowercase();
-        let (reverse, rest) = match spec.strip_prefix("reverse-") {
-            Some(rest) => (true, rest.to_string()),
-            None => (false, spec),
-        };
+        let spec = crate::config::SortSpec::parse(&spec);
         ThreadOrder {
-            newest: rest.starts_with("last-"),
-            reverse,
+            newest: spec.last,
+            reverse: spec.reverse,
         }
     }
 }

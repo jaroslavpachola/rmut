@@ -97,7 +97,7 @@ pub fn send_cut(
         caps = ehlo(&mut conn)?;
     }
     authenticate(&mut conn, &caps, account, password).context("SMTP authentication")?;
-    let dsn = offers(&caps, "DSN");
+    let dsn = caps.offers("DSN");
     let mut mail_from = format!("MAIL FROM:<{from}>");
     if let Some(ret) = envelope.ret.as_deref().filter(|_| dsn) {
         let _ = write!(mail_from, " RET={}", ret.to_ascii_uppercase());
@@ -131,26 +131,53 @@ fn dsn_value(value: &str) -> bool {
     !value.is_empty() && value.chars().all(|c| c.is_ascii_alphanumeric() || c == ',')
 }
 
-/// Whether the EHLO reply (its lines joined by "; ", each starting
-/// with the "250-"/"250 " code) names this extension.
-fn offers(caps: &str, extension: &str) -> bool {
-    caps.split("; ")
-        .filter_map(|line| line.get(4..))
-        .any(|line| {
-            line.split_whitespace()
-                .next()
-                .is_some_and(|word| word.eq_ignore_ascii_case(extension))
+/// What the server's EHLO said it offers: one entry per extension
+/// line, its words in upper case, the keyword first.
+struct Extensions(Vec<Vec<String>>);
+
+impl Extensions {
+    /// From the EHLO reply, its lines joined by "; ", each starting
+    /// with the "250-"/"250 " code.
+    fn parse(reply: &str) -> Extensions {
+        Extensions(
+            reply
+                .split("; ")
+                .filter_map(|line| line.get(4..))
+                .map(|line| {
+                    line.split_whitespace()
+                        .map(str::to_ascii_uppercase)
+                        .collect()
+                })
+                .collect(),
+        )
+    }
+
+    /// Whether the server names this extension.
+    fn offers(&self, extension: &str) -> bool {
+        self.0.iter().any(|words| {
+            words
+                .first()
+                .is_some_and(|w| w.eq_ignore_ascii_case(extension))
         })
+    }
+
+    /// The SASL mechanisms its AUTH line lists.
+    fn mechanisms(&self) -> &[String] {
+        self.0
+            .iter()
+            .find(|words| words.first().is_some_and(|w| w == "AUTH"))
+            .map_or(&[], |words| &words[1..])
+    }
 }
 
-fn ehlo(conn: &mut Conn) -> Result<String> {
-    command(conn, &format!("EHLO {}", maildir::hostname()), 250)
+fn ehlo(conn: &mut Conn) -> Result<Extensions> {
+    command(conn, &format!("EHLO {}", maildir::hostname()), 250).map(|r| Extensions::parse(&r))
 }
 
 /// AUTH PLAIN (or LOGIN when the server's EHLO offered only that) with
 /// the password; the OAuth kinds run their SASL mechanism with the
 /// access token in `secret`.
-fn authenticate(conn: &mut Conn, caps: &str, account: &Account, secret: &str) -> Result<()> {
+fn authenticate(conn: &mut Conn, caps: &Extensions, account: &Account, secret: &str) -> Result<()> {
     let user = &account.user;
     match account.auth_kind() {
         AuthKind::Password => {}
@@ -162,14 +189,9 @@ fn authenticate(conn: &mut Conn, caps: &str, account: &Account, secret: &str) ->
             return Ok(());
         }
     }
-    // `caps` is the EHLO reply with its lines joined by "; ", each
-    // starting with the "250-"/"250 " code.
-    let caps = caps.to_ascii_uppercase();
-    let mechanisms = caps
-        .split("; ")
-        .filter_map(|line| line.get(4..))
-        .find_map(|line| line.trim_start().strip_prefix("AUTH "));
-    let login_only = mechanisms.is_some_and(|m| m.contains("LOGIN") && !m.contains("PLAIN"));
+    let mechanisms = caps.mechanisms();
+    let offered = |name: &str| mechanisms.iter().any(|m| m == name);
+    let login_only = offered("LOGIN") && !offered("PLAIN");
     if login_only {
         command(conn, "AUTH LOGIN", 334)?;
         command(conn, &b64(user.as_bytes()), 334)?;

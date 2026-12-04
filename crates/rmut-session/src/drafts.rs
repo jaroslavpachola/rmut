@@ -473,7 +473,7 @@ impl Session {
                 ComposeKind::Reply | ComposeKind::GroupReply | ComposeKind::ListReply
             ) && s.base.is_some()
         });
-        let ask_fwd = self.config.mail.forward.as_deref() == Some("ask")
+        let ask_fwd = self.config.mail.forward_mode() == rmut_core::config::Forward::Ask
             && self
                 .setup
                 .as_ref()

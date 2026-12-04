@@ -159,11 +159,7 @@ impl Gui {
     /// $EDITOR in a terminal, and the window honours that unless the
     /// config names the built-in box or embedded nvim.
     pub(super) fn editor_mode(&self) -> EditorMode {
-        match self.session.config.gui.editor.as_deref() {
-            Some("builtin") => EditorMode::Builtin,
-            Some("nvim") => EditorMode::Nvim,
-            _ => EditorMode::External,
-        }
+        self.session.config.gui.editor_mode()
     }
 
     pub(super) fn builtin_editor(&self) -> bool {

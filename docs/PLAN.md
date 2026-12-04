@@ -3814,8 +3814,17 @@ put, no new dependencies, mechanical before semantic.
       stays: the draft splits that do something of their own where
       there is no blank line (seven, each a `match` with its own
       `None` arm), and `short_from`, which reads a group's name
-- [ ] Stringly typed: `mail.forward`, `[gui] editor` and `html`, the
+- [x] Stringly typed: `mail.forward`, `[gui] editor` and `html`, the
       sort specs (`reverse-` parsed in four places), SMTP capabilities
+      Done: `config::SortSpec` reads `[reverse-][last-]key` for all six
+      sort settings (the index's sort still refuses `last-`, which is
+      $sort_aux's); `Mail::forward_mode`, `Pager::html_as_text` and
+      `Gui::editor_mode` (a `GuiEditor` the window now uses as its
+      own) read the three strings once, the window's two copies of
+      the editor match gone; smtp.rs reads the EHLO reply into
+      `Extensions`, and the LOGIN-only test compares mechanism names
+      rather than substrings. The settings stay strings in the file,
+      so a value rmut does not know still loads as the default
 - [ ] About 30 doc comments sit on the wrong item since the file
       splits, and module docs list less than the code does (imap.rs's
       command list, smtp.rs's AUTH)

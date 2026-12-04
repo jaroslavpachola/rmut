@@ -683,7 +683,28 @@ pub struct Mail {
     pub markdown: bool,
 }
 
+/// How a forward carries the original: `[mail] forward`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Forward {
+    /// Quoted in the body (the default, and any value not known).
+    Inline,
+    /// As a message/rfc822 attachment: mutt's $mime_forward.
+    Attach,
+    /// Asked each time: mutt's $mime_forward = ask-yes/ask-no.
+    Ask,
+}
+
 impl Mail {
+    /// `forward` read: a value it does not know is the default rather
+    /// than an error, as it always was.
+    pub fn forward_mode(&self) -> Forward {
+        match self.forward.as_deref() {
+            Some("attach") => Forward::Attach,
+            Some("ask") => Forward::Ask,
+            _ => Forward::Inline,
+        }
+    }
+
     /// How often a front end looks for new mail: `poll_seconds`, 5 by
     /// default, and never under a second.
     pub fn poll_interval(&self) -> std::time::Duration {
@@ -838,6 +859,13 @@ pub struct Pager {
     /// the built-in text ranking.
     #[serde(skip_serializing_if = "is_default")]
     pub alternative_order: Vec<String>,
+}
+
+impl Pager {
+    /// Whether text/html renders as text: anything but `html = "raw"`.
+    pub fn html_as_text(&self) -> bool {
+        self.html.as_deref() != Some("raw")
+    }
 }
 
 /// How long to wait on the network before saying so. A mail client
@@ -1055,6 +1083,27 @@ pub struct Gui {
     /// the terminal keeps the shared one.
     #[serde(skip_serializing_if = "is_default")]
     pub colors: HashMap<String, String>,
+}
+
+/// Which editor hosts a draft in the window: `[gui] editor`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuiEditor {
+    /// $EDITOR in a terminal (the default, and any value not known).
+    External,
+    /// The window's own text box.
+    Builtin,
+    /// Neovim embedded in the window.
+    Nvim,
+}
+
+impl Gui {
+    pub fn editor_mode(&self) -> GuiEditor {
+        match self.editor.as_deref() {
+            Some("builtin") => GuiEditor::Builtin,
+            Some("nvim") => GuiEditor::Nvim,
+            _ => GuiEditor::External,
+        }
+    }
 }
 
 /// The optional left pane listing `mail.mailboxes` with new-mail
@@ -1680,6 +1729,32 @@ impl Identity {
             (None, Some(e)) => Some(e.clone()),
             _ => None,
         }
+    }
+}
+
+/// A sort setting as mutt spells it, `[reverse-][last-]key`: every
+/// sort (the index's, $sort_aux, the browser's, the aliases') is read
+/// through this one, each then taking the keys it knows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SortSpec<'a> {
+    /// `reverse-`: the order turned round.
+    pub reverse: bool,
+    /// `last-` ($sort_aux): a thread by its newest message.
+    pub last: bool,
+    pub key: &'a str,
+}
+
+impl<'a> SortSpec<'a> {
+    pub fn parse(spec: &'a str) -> SortSpec<'a> {
+        let (reverse, rest) = match spec.strip_prefix("reverse-") {
+            Some(rest) => (true, rest),
+            None => (false, spec),
+        };
+        let (last, key) = match rest.strip_prefix("last-") {
+            Some(key) => (true, key),
+            None => (false, rest),
+        };
+        SortSpec { reverse, last, key }
     }
 }
 

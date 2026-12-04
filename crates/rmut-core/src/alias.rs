@@ -138,10 +138,8 @@ pub fn complete(
         .iter()
         .filter(|(nick, _)| nick.to_lowercase().starts_with(&lower))
         .collect();
-    let (reverse, key) = match sort.unwrap_or("address").strip_prefix("reverse-") {
-        Some(key) => (true, key),
-        None => (false, sort.unwrap_or("address")),
-    };
+    let crate::config::SortSpec { reverse, key, .. } =
+        crate::config::SortSpec::parse(sort.unwrap_or("address"));
     match key {
         "alias" | "unsorted" => hits.sort_by(|a, b| a.0.cmp(b.0)),
         _ => hits.sort_by(|a, b| a.1.cmp(b.1)),

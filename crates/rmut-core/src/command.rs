@@ -647,14 +647,11 @@ fn set(cfg: &mut Config, name: &str, value: &str) -> Result<(), String> {
         _ => {}
     }
     if name == "sort" || name == "sort_aux" {
-        let base = value.strip_prefix("reverse-").unwrap_or(value);
-        let known = if name == "sort" {
-            SORTS.contains(&base)
-        } else {
+        let spec = crate::config::SortSpec::parse(value);
+        let known = SORTS.contains(&spec.key)
             // mutt's $sort_aux takes any order, and `last-` in front
             // of one orders threads by their newest message.
-            SORTS.contains(&base.strip_prefix("last-").unwrap_or(base))
-        };
+            && (name == "sort_aux" || !spec.last);
         if !known {
             return Err(format!("no such sort order {value:?}"));
         }

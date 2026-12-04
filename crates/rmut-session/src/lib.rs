@@ -1766,10 +1766,15 @@ fn subject_key(subject: &str) -> String {
 
 /// "[reverse-]date|from|subject|size|threads" from the config.
 pub fn parse_sort(spec: &str) -> Option<(SortKey, bool)> {
-    let (rev, name) = match spec.strip_prefix("reverse-") {
-        Some(rest) => (true, rest),
-        None => (false, spec),
-    };
+    let rmut_core::config::SortSpec {
+        reverse: rev,
+        last,
+        key: name,
+    } = rmut_core::config::SortSpec::parse(spec);
+    // `last-` is $sort_aux's alone.
+    if last {
+        return None;
+    }
     let key = match name {
         "date" | "date-sent" | "date-received" => SortKey::Date,
         "from" => SortKey::From,
@@ -1855,10 +1860,7 @@ pub fn wrap_order(n: usize, sel: usize, forward: bool) -> Vec<(usize, bool)> {
 /// reads as alpha: a maildir's size is not worth a walk.
 pub fn sort_browser(dirs: &mut [(String, usize)], how: Option<&str>) {
     let how = how.unwrap_or("alpha");
-    let (reverse, key) = match how.strip_prefix("reverse-") {
-        Some(key) => (true, key),
-        None => (false, how),
-    };
+    let rmut_core::config::SortSpec { reverse, key, .. } = rmut_core::config::SortSpec::parse(how);
     match key {
         "unsorted" => {}
         "count" | "unread" => dirs.sort_by_key(|(_, count)| *count),
@@ -2135,7 +2137,7 @@ fn display_from_config(config: &Config, mailcaps: &[PathBuf]) -> message::Displa
             .iter()
             .map(|t| t.to_lowercase())
             .collect(),
-        html_to_text: config.pager.html.as_deref() != Some("raw"),
+        html_to_text: config.pager.html_as_text(),
     }
 }
 
