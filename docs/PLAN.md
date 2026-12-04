@@ -3857,7 +3857,7 @@ Decisions, made going in:
       selection and scrollbar count equal rows); left for a reading
       view that is laid out rather than counted
 
-## R122: layout and finding things (done, unreleased)
+## R122: layout and finding things (done, 2.32.0)
 
 - [x] `[gui] layout = "split"`: sidebar, index, message, resizable and
       remembered; Enter opens to the right, q returns to the index
@@ -4554,6 +4554,23 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.32.0 (released 2026-12-04)
+
+The window's layout and ways to find things (R122).
+
+- Split layout, on by default: open a message and it shows beside
+  the mail list, which stays on the left (drag the divider to size
+  it); q closes the message. `[gui] layout = "classic"` keeps the
+  message in the list's place.
+- The sidebar shows an icon for Inbox, Sent, Drafts, Trash, Archive
+  and Spam, a count of new mail, and account headings when there are
+  several; drag a message from the list onto a mailbox to save it
+  there.
+- Ctrl+Shift+P opens a command palette: every function by name, what
+  it does and its key; type a few letters, Enter runs it. It is in
+  the Help menu too.
+- The help screen is a cheat sheet, keys drawn as keys.
 
 ## 2.31.0 (released 2026-12-04)
 
