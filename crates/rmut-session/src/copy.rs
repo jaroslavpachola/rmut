@@ -47,7 +47,7 @@ impl Session {
                         paths.push(self.msgs[i].env.file.path.clone());
                         messages.push((self.msgs[i].env.file.flags, bytes));
                     }
-                    Err(err) => errors.push(err),
+                    Err(err) => errors.push(format!("{err:#}")),
                 }
             }
             if messages.is_empty() {
@@ -109,7 +109,7 @@ impl Session {
                 }
                 // One bad message does not undo the good ones: the
                 // rest still go, and the trouble is reported after.
-                Err(err) => errors.push(err),
+                Err(err) => errors.push(format!("{err:#}")),
             }
         }
         self.finish_copy(Copied {
@@ -187,17 +187,14 @@ impl Session {
     /// it (weeded headers, decoded body), decrypt-save/decrypt-copy
     /// the whole message with its encryption opened (still MIME, the
     /// attachments in it); plain save keeps the bytes verbatim.
-    pub(crate) fn copy_bytes(&mut self, i: usize, form: CopyForm) -> Result<Vec<u8>, String> {
+    pub(crate) fn copy_bytes(&mut self, i: usize, form: CopyForm) -> Result<Vec<u8>> {
         match form {
             CopyForm::Decoded => Ok(self.displayed_text(i)?.into_bytes()),
             CopyForm::Decrypted => {
                 let path = self.msgs[i].env.file.path.clone();
-                self.readable(&path)
-                    .map_err(|err| format!("cannot read the message: {err:#}"))
+                self.readable(&path).context("cannot read the message")
             }
-            CopyForm::Raw => self
-                .message_bytes(i)
-                .ok_or_else(|| "cannot read the message".into()),
+            CopyForm::Raw => self.message_bytes(i).context("cannot read the message"),
         }
     }
 
@@ -211,9 +208,9 @@ impl Session {
         spec: &str,
         form: CopyForm,
         created: &mut Vec<PathBuf>,
-    ) -> Result<String, String> {
+    ) -> Result<String> {
         if remote::parse_spec(spec).is_some() {
-            return Err("can only save to a folder of the open account".into());
+            anyhow::bail!("can only save to a folder of the open account");
         }
         let flags = self.msgs[i].env.file.flags;
         let bytes = self.copy_bytes(i, form)?;
@@ -224,7 +221,6 @@ impl Session {
                 created.push(path);
                 dir.display().to_string()
             })
-            .map_err(|err| format!("{err:#}"))
     }
 
     /// mutt's extract-keys: the PGP public keys the message carries
@@ -301,7 +297,7 @@ impl Session {
                 1 => format!("piped to {command}"),
                 _ => format!("piped {n} messages to {command}"),
             }),
-            Err(err) => self.error(format!("pipe failed: {err}")),
+            Err(err) => self.error(format!("pipe failed: {err:#}")),
         }
     }
 

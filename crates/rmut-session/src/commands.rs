@@ -20,6 +20,8 @@ pub struct CommandRun {
     pub reports: Vec<String>,
     /// Warnings from recompiling the session's derived state.
     pub warnings: Vec<String>,
+    /// The error that stopped the line, also said on the message line.
+    pub error: Option<String>,
 }
 
 impl Session {
@@ -34,7 +36,8 @@ impl Session {
         let commands = match command::parse(line) {
             Ok(commands) => commands,
             Err(err) => {
-                self.error(err);
+                self.error(err.clone());
+                run.error = Some(err);
                 return run;
             }
         };
@@ -74,7 +77,8 @@ impl Session {
                 Ok(Some(text)) => run.reports.push(text),
                 Ok(None) => {}
                 Err(err) => {
-                    self.error(err);
+                    self.error(err.clone());
+                    run.error = Some(err);
                     return run;
                 }
             }
@@ -127,9 +131,8 @@ impl Session {
     /// Run one hook's command line, naming the hook when it fails so
     /// it is clear where a bad line came from.
     fn run_hook(&mut self, what: &str, line: &str) {
-        self.clear_notice();
         let run = self.run_command_line(line);
-        if let Some(err) = self.notice().filter(|n| n.is_error()).map(|n| n.text()) {
+        if let Some(err) = run.error {
             self.error(format!("{what}: {err}"));
         } else if !run.warnings.is_empty() {
             self.error(format!("{what}: {}", run.warnings.join("; ")));

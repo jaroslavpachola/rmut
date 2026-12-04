@@ -127,7 +127,7 @@ impl Session {
         ) {
             Ok(t) => t,
             Err(err) => {
-                self.error(format!("{err}; press e to edit"));
+                self.error(format!("{err:#}; press e to edit"));
                 self.hand_back(compose_state);
                 return None;
             }
@@ -569,8 +569,7 @@ impl Session {
             &compose::make_message_id(&msg_host),
             &compose::rfc2822_now(),
             self.config.mail.user_agent.unwrap_or(false),
-        )
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
+        )?;
         let original = match &c.attach {
             Some(path) => Some(std::fs::read(path).context("reading the original")?),
             None => None,

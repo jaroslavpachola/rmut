@@ -3775,9 +3775,20 @@ put, no new dependencies, mechanical before semantic.
       connection's thread gone and a pipe of a message not fetched,
       fails on the old code (the pipe went ahead) through a test-only
       `Imap::gone`
-- [ ] Errors as strings in the session (`Result<_, String>` in copy,
+- [x] Errors as strings in the session (`Result<_, String>` in copy,
       reading, triage), `{err}` and `{err:#}` mixed; `run_hook` still
       reads its error back off the message line
+      Done: copy, reading and triage return `anyhow::Result` with
+      context, printed with `{err:#}`, so each line reads as before
+      with the cause kept; the two anyhow errors printed with
+      `{err}` (a draft that would not finalize, an undo's rewrite)
+      and write-fcc's `anyhow!("{e}")` re-wrap now keep their
+      causes. `CommandRun` carries the error that stopped the line,
+      and `run_hook` takes it from there; it no longer clears the
+      message line first, which a message-hook did on every move.
+      What stays a `String`: `command::apply`'s parse errors (user
+      text, no cause to keep), the worker's per-message append
+      results, and rmut-front's (its own round)
 - [ ] muttrc `State::set` is 736 lines; the importer re-implements
       `color`, the list directives and ignore/unignore instead of
       calling `command::apply`, and has drifted from it

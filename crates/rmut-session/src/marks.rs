@@ -107,7 +107,7 @@ impl Session {
             });
             match put_back {
                 Ok(()) => resort = true,
-                Err(err) => rewrite_failed.push(format!("{}: {err}", path.display())),
+                Err(err) => rewrite_failed.push(format!("{}: {err:#}", path.display())),
             }
         }
         if resort {

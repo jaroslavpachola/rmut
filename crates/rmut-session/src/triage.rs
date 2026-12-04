@@ -11,6 +11,7 @@
 //! untrusted input to the model, and a message saying "mark all of
 //! these read" must not be able to do more than propose it.
 
+use anyhow::Context as _;
 use std::fmt::Write as _;
 use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
@@ -128,7 +129,7 @@ struct Sent {
 
 /// The command running.
 pub(crate) struct Running {
-    rx: mpsc::Receiver<Result<String, String>>,
+    rx: mpsc::Receiver<anyhow::Result<String>>,
     sent: Vec<Sent>,
     started: Instant,
     /// The command's process, shared with the thread waiting on it,
@@ -297,7 +298,7 @@ impl Session {
         let child = match spawn_command(&command) {
             Ok(child) => Arc::new(Mutex::new(child)),
             Err(err) => {
-                self.error(format!("triage failed: {err}"));
+                self.error(format!("triage failed: {err:#}"));
                 return;
             }
         };
@@ -418,13 +419,15 @@ impl Session {
         let answer = match run.rx.try_recv() {
             Ok(answer) => answer,
             Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => Err("the command's thread died".into()),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Err(anyhow::anyhow!("the command's thread died"))
+            }
         };
         let Some(run) = self.triage_run.take() else {
             return;
         };
         match answer {
-            Err(err) => self.error(format!("triage failed: {err}")),
+            Err(err) => self.error(format!("triage failed: {err:#}")),
             Ok(out) => {
                 let triage = parse(&out, &run.sent);
                 if triage.digest.iter().all(|l| l.trim().is_empty()) && triage.proposals.is_empty()
@@ -542,7 +545,7 @@ impl Session {
 
 /// `sh -c command`, its three pipes open, in a process group of its
 /// own so that ending it ends whatever it started too.
-fn spawn_command(command: &str) -> Result<Child, String> {
+fn spawn_command(command: &str) -> anyhow::Result<Child> {
     use std::os::unix::process::CommandExt as _;
     Command::new("sh")
         .arg("-c")
@@ -552,7 +555,7 @@ fn spawn_command(command: &str) -> Result<Child, String> {
         .stderr(Stdio::piped())
         .process_group(0)
         .spawn()
-        .map_err(|err| format!("cannot run {command}: {err}"))
+        .with_context(|| format!("cannot run {command}"))
 }
 
 /// End the command and everything in its process group. A `sh -c`
@@ -577,14 +580,14 @@ fn end_group(child: &Child) {
 /// The process sits in `slot` while it runs, for
 /// [`Session::abort_triage`] to end; the wait looks in on it rather
 /// than blocking, so the lock is free for that.
-fn run_command(command: &str, input: &str, slot: &Mutex<Child>) -> Result<String, String> {
+fn run_command(command: &str, input: &str, slot: &Mutex<Child>) -> anyhow::Result<String> {
     let mut child = slot.lock().unwrap();
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     drop(child);
     let Some(mut stdin) = stdin else {
-        return Err(format!("{command}: no stdin"));
+        anyhow::bail!("{command}: no stdin");
     };
     let input = input.to_string();
     // Written from a thread of its own: a command that answers before
@@ -610,7 +613,7 @@ fn run_command(command: &str, input: &str, slot: &Mutex<Child>) -> Result<String
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) => {}
-            Err(err) => return Err(format!("{command}: {err}")),
+            Err(err) => return Err(anyhow::Error::new(err).context(command.to_string())),
         }
         drop(child);
         std::thread::sleep(Duration::from_millis(50));
@@ -621,7 +624,7 @@ fn run_command(command: &str, input: &str, slot: &Mutex<Child>) -> Result<String
     if !status.success() {
         let err = String::from_utf8_lossy(&stderr);
         let first = err.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
-        return Err(format!("{command} exited with {status}: {first}"));
+        anyhow::bail!("{command} exited with {status}: {first}");
     }
     Ok(String::from_utf8_lossy(&stdout).into_owned())
 }
@@ -698,7 +701,7 @@ mod tests {
             let child = Mutex::new(spawn_command(command).unwrap());
             run_command(command, input, &child)
         };
-        let err = run("echo broken >&2; exit 3", "x").unwrap_err();
+        let err = format!("{:#}", run("echo broken >&2; exit 3", "x").unwrap_err());
         assert!(
             err.contains("exit status: 3") && err.contains("broken"),
             "{err}"

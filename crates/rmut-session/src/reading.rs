@@ -284,11 +284,9 @@ impl Session {
     /// The message as the pager shows it: brief (weeded) headers and
     /// the decoded body. Used by print, decode-save/copy, and a
     /// decoded pipe.
-    pub(crate) fn displayed_text(&mut self, i: usize) -> Result<String, String> {
+    pub(crate) fn displayed_text(&mut self, i: usize) -> Result<String> {
         let path = self.msgs[i].env.file.path.clone();
-        let view = self
-            .load_view(&path)
-            .map_err(|err| format!("cannot decode: {err:#}"))?;
+        let view = self.load_view(&path).context("cannot decode")?;
         let mut text = String::new();
         for (name, value) in &view.brief {
             let _ = writeln!(text, "{name}: {value}");
@@ -327,13 +325,13 @@ impl Session {
                 1 => format!("printed via {command}"),
                 _ => format!("printed {n} messages via {command}"),
             }),
-            Err(err) => self.error(format!("print failed: {err}")),
+            Err(err) => self.error(format!("print failed: {err:#}")),
         }
     }
 
     /// The bytes of one message for pipe/print/save: decoded (as the
     /// pager shows it) or raw.
-    pub(crate) fn op_one_bytes(&mut self, i: usize, decode: bool) -> Result<Vec<u8>, String> {
+    pub(crate) fn op_one_bytes(&mut self, i: usize, decode: bool) -> Result<Vec<u8>> {
         if decode {
             self.displayed_text(i).map(String::into_bytes)
         } else {
@@ -344,7 +342,7 @@ impl Session {
                     }
                     b
                 })
-                .ok_or_else(|| "cannot read the message".into())
+                .context("cannot read the message")
         }
     }
 
@@ -358,11 +356,11 @@ impl Session {
         decode: bool,
         split: bool,
         sep: &str,
-    ) -> Result<(), String> {
+    ) -> Result<()> {
         if split {
             for &i in targets {
                 let bytes = self.op_one_bytes(i, decode)?;
-                pipe_to(command, &bytes).map_err(|err| format!("{err:#}"))?;
+                pipe_to(command, &bytes)?;
             }
             return Ok(());
         }
@@ -373,6 +371,6 @@ impl Session {
             }
             all.extend_from_slice(&self.op_one_bytes(i, decode)?);
         }
-        pipe_to(command, &all).map_err(|err| format!("{err:#}"))
+        pipe_to(command, &all)
     }
 }
