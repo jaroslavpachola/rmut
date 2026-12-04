@@ -3724,8 +3724,12 @@ The screen and the config:
       the way out is to have the thread hand back its connection and
       request path, and close the old request (the portal's
       Request.Close) before asking again
-- [ ] OAUTHBEARER's GS2 header does not escape `,` and `=` in the
+- [x] OAUTHBEARER's GS2 header does not escape `,` and `=` in the
       user name
+      Done: the saslname is escaped (`=3D`, `=2C`) as RFC 5801 has it;
+      `Account::secret` matches every `AuthKind` by name and its error
+      names the kind configured rather than "oauth". The test's new
+      case fails on the old code
 
 ## R118: code health, second pass
 

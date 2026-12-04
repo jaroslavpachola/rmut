@@ -1312,6 +1312,8 @@ impl AuthKind {
         match self {
             AuthKind::XOAuth2 => format!("user={user}\x01auth=Bearer {token}\x01\x01"),
             AuthKind::OAuthBearer => {
+                // RFC 5801's saslname: `=` and `,` escaped, `=` first.
+                let user = user.replace('=', "=3D").replace(',', "=2C");
                 format!("n,a={user},\x01host={host}\x01port={port}\x01auth=Bearer {token}\x01\x01")
             }
             AuthKind::Password => String::new(),
@@ -1418,13 +1420,15 @@ impl Account {
     /// The credential matching `auth_kind`: the password, or a fresh
     /// access token from `token_command`.
     pub fn secret(&self) -> Result<String> {
-        match self.auth_kind() {
+        let kind = self.auth_kind();
+        match kind {
             AuthKind::Password => self.password(),
-            _ => {
+            AuthKind::XOAuth2 | AuthKind::OAuthBearer => {
                 let command = self.token_command.as_deref().with_context(|| {
                     format!(
-                        "account {} has auth = oauth but no token_command",
-                        self.name
+                        "account {} has auth = {} but no token_command",
+                        self.name,
+                        kind.sasl_name().to_ascii_lowercase()
                     )
                 })?;
                 first_line_of(command, "token command", &self.name)
@@ -2096,6 +2100,11 @@ mod tests {
         assert_eq!(
             AuthKind::OAuthBearer.initial_response("jane", "tok", "imap.example.com", 993),
             "n,a=jane,\x01host=imap.example.com\x01port=993\x01auth=Bearer tok\x01\x01"
+        ); // RFC 5801's saslname: `,` and `=` in the user are escaped, or
+        // the GS2 header would end early.
+        assert_eq!(
+            AuthKind::OAuthBearer.initial_response("a=b,c@example.com", "tok", "h", 1),
+            "n,a=a=3Db=2Cc@example.com,\x01host=h\x01port=1\x01auth=Bearer tok\x01\x01"
         );
     }
 
