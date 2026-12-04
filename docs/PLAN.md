@@ -3517,16 +3517,21 @@ Hostile input:
       on the old code (the crafted line took the alias over)
 
 Mail lost or wrong:
-- [ ] Bounce and forward-as-attachment pass the original through
+- [x] Bounce and forward-as-attachment pass the original through
       `from_utf8_lossy` (compose.rs), so an 8bit non-UTF-8 message
       goes out with U+FFFD in place of its bytes
       Bounce done: `bounce_text` builds bytes and both senders take
       them, so a bounce goes out byte for byte (a test with a Latin-1
-      8bit body fails on the old code). Left: forward-as-attachment
-      and attach-message, whose part is assembled in `mixed_entity`
-      as a `String` and carried as one through `secure_message`,
-      `Held` and the Fcc copy; the outgoing message has to become
-      bytes end to end first
+      8bit body fails on the old code). Forward-as-attachment and
+      attach-message done after: the outgoing message is bytes end
+      to end, `mixed_entity`, `sign_entity`, `secure_message`,
+      `Held`, the Fcc copy, write-fcc and `rmut -a`'s batch send;
+      `smtp_envelope`, `from_address` and `in_reply_to` read bytes.
+      Found on the way: `sign_entity` read its entity back with
+      `from_utf8(..).expect(..)`, so signing such a message would
+      have panicked. A session test (the wire and the sent copy keep
+      the Latin-1 byte) fails on the old code, and a core test signs
+      an entity that is not UTF-8
 - [x] `Again::Copy`, `Pipe`, `Bounce`, `Print`, `View` and
       `ExtractKeys` carry only `tagged`, and on replay act on whatever
       is selected when the body lands: `j` during a slow fetch saves

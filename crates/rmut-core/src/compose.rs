@@ -777,9 +777,11 @@ pub fn mixed_entity(
     original: Option<&[u8]>,
     flowed: bool,
     markdown: bool,
-) -> Result<String> {
-    let mut parts: Vec<String> = Vec::new();
-    parts.push(body_entity(body, flowed, markdown));
+) -> Result<Vec<u8>> {
+    // Bytes, not text: an attached message goes in as it came, whatever
+    // charset its 8bit parts are in.
+    let mut parts: Vec<Vec<u8>> = Vec::new();
+    parts.push(body_entity(body, flowed, markdown).into_bytes());
     for a in files {
         let bytes =
             std::fs::read(&a.path).with_context(|| format!("reading {}", a.path.display()))?;
@@ -794,7 +796,8 @@ pub fn mixed_entity(
                 let _ = write!(p, "Content-Description: {}\r\n", one_line_value(d));
             }
             p += "\r\n";
-            p += &String::from_utf8_lossy(&crate::pgp::crlf(&bytes));
+            let mut p = p.into_bytes();
+            p.extend_from_slice(&crate::pgp::crlf(&bytes));
             parts.push(p);
             continue;
         }
@@ -807,34 +810,40 @@ pub fn mixed_entity(
         }
         p += "Content-Transfer-Encoding: base64\r\n\r\n";
         p += &b64_wrapped(&bytes);
-        parts.push(p);
+        parts.push(p.into_bytes());
     }
     if let Some(orig) = original {
         let mut p =
-            String::from("Content-Type: message/rfc822\r\nContent-Disposition: attachment\r\n\r\n");
-        p += &String::from_utf8_lossy(&crate::pgp::crlf(orig));
+            b"Content-Type: message/rfc822\r\nContent-Disposition: attachment\r\n\r\n".to_vec();
+        p.extend_from_slice(&crate::pgp::crlf(orig));
         parts.push(p);
     }
     let boundary = {
         let mut n = 0usize;
         loop {
             let b = format!("=-rmut-mixed-{}-{n}", std::process::id());
-            if !parts.iter().any(|p| p.contains(&b)) {
+            if !parts.iter().any(|p| contains(p, b.as_bytes())) {
                 break b;
             }
             n += 1;
         }
     };
-    let mut out = format!("Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n");
+    let mut out =
+        format!("Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n").into_bytes();
     for p in &parts {
-        let _ = write!(out, "--{boundary}\r\n");
-        out += p;
-        if !out.ends_with("\r\n") {
-            out += "\r\n";
+        out.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        out.extend_from_slice(p);
+        if !out.ends_with(b"\r\n") {
+            out.extend_from_slice(b"\r\n");
         }
     }
-    let _ = write!(out, "--{boundary}--\r\n");
+    out.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
     Ok(out)
+}
+
+/// Whether `needle` occurs anywhere in `hay`.
+fn contains(hay: &[u8], needle: &[u8]) -> bool {
+    hay.windows(needle.len()).any(|w| w == needle)
 }
 
 /// Message text for a bounce: the original with a fresh Resent-* block
@@ -1054,15 +1063,15 @@ pub fn bare_address(field: &str) -> Option<String> {
 }
 
 /// The SMTP envelope sender: the bare address of the From header.
-pub fn from_address(text: &str) -> Option<String> {
-    let mail = mailparse::parse_mail(text.as_bytes()).ok()?;
+pub fn from_address(text: impl AsRef<[u8]>) -> Option<String> {
+    let mail = mailparse::parse_mail(text.as_ref()).ok()?;
     bare_address(&crate::rfc2047::first(&mail.get_headers(), "From")?)
 }
 
 /// The message ids a draft's In-Reply-To names: what a sent reply
 /// answered, for marking those messages replied as mutt does.
-pub fn in_reply_to(text: &str) -> Vec<String> {
-    let Ok(mail) = mailparse::parse_mail(text.as_bytes()) else {
+pub fn in_reply_to(text: impl AsRef<[u8]>) -> Vec<String> {
+    let Ok(mail) = mailparse::parse_mail(text.as_ref()) else {
         return Vec::new();
     };
     use mailparse::MailHeaderMap;
@@ -1133,10 +1142,12 @@ pub fn reverse_from(orig_to: &str, orig_cc: &str, me: Me, realname: bool) -> Opt
     None
 }
 
-/// SMTP envelope for a finalized draft: every To/Cc/Bcc address, and
-/// the text with Bcc headers removed (they must not go on the wire).
-pub fn smtp_envelope(text: &str) -> Result<(Vec<String>, String)> {
-    let mail = mailparse::parse_mail(text.as_bytes())?;
+/// SMTP envelope for a finalized message: every To/Cc/Bcc address,
+/// and the message with Bcc headers removed (they must not go on the
+/// wire). Bytes: the body goes out as it is, whatever its charset.
+pub fn smtp_envelope(text: impl AsRef<[u8]>) -> Result<(Vec<String>, Vec<u8>)> {
+    let text = text.as_ref();
+    let mail = mailparse::parse_mail(text)?;
     let mut rcpts = Vec::new();
     for header in &mail.headers {
         let key = header.get_key();
@@ -1148,27 +1159,31 @@ pub fn smtp_envelope(text: &str) -> Result<(Vec<String>, String)> {
     // case, it would be delivered twice by some servers.
     let mut seen = std::collections::HashSet::new();
     rcpts.retain(|r: &String| seen.insert(r.to_ascii_lowercase()));
-    let (head, body) = text.split_once("\n\n").unwrap_or((text.trim_end(), ""));
-    let mut out = String::new();
+    let (head, body) = match text.windows(2).position(|w| w == b"\n\n") {
+        Some(at) => (&text[..at], &text[at + 2..]),
+        None => (text.trim_ascii_end(), &b""[..]),
+    };
+    let mut out = Vec::with_capacity(text.len());
     let mut skipping = false;
-    for line in head.lines() {
-        if line.starts_with(' ') || line.starts_with('\t') {
+    for line in head.split(|&b| b == b'\n') {
+        if line.starts_with(b" ") || line.starts_with(b"\t") {
             // Folded continuation belongs to the previous header.
             if skipping {
                 continue;
             }
         } else {
             skipping = line
-                .split_once(':')
-                .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case("bcc"));
+                .iter()
+                .position(|&b| b == b':')
+                .is_some_and(|at| line[..at].trim_ascii().eq_ignore_ascii_case(b"bcc"));
         }
         if !skipping {
-            out.push_str(line);
-            out.push('\n');
+            out.extend_from_slice(line);
+            out.push(b'\n');
         }
     }
-    out.push('\n');
-    out.push_str(body);
+    out.push(b'\n');
+    out.extend_from_slice(body);
     Ok((rcpts, out))
 }
 
@@ -1618,6 +1633,7 @@ mod tests {
         let text =
             "To: Alice <a@x>, b@y\nCc: c@z\nBcc: hidden@q,\n also-hidden@q\nSubject: s\n\nbody\n";
         let (rcpts, out) = smtp_envelope(text).unwrap();
+        let out = String::from_utf8(out).unwrap();
         assert_eq!(
             rcpts,
             vec!["a@x", "b@y", "c@z", "hidden@q", "also-hidden@q"]
@@ -1695,6 +1711,7 @@ mod tests {
         }];
         let orig = b"From: jane@x\r\nSubject: hi\r\n\r\noriginal body\r\n";
         let entity = mixed_entity("see attached", &files, Some(orig), false, false).unwrap();
+        let entity = String::from_utf8(entity).unwrap();
         let mail = mailparse::parse_mail(entity.as_bytes()).unwrap();
         assert_eq!(mail.ctype.mimetype, "multipart/mixed");
         assert_eq!(mail.subparts.len(), 3);
@@ -1799,6 +1816,7 @@ mod tests {
     fn smtp_envelope_without_bcc_is_unchanged() {
         let text = "To: a@x\nSubject: s\n\nbody\n";
         let (rcpts, out) = smtp_envelope(text).unwrap();
+        let out = String::from_utf8(out).unwrap();
         assert_eq!(rcpts, vec!["a@x"]);
         assert_eq!(out, text);
     }
@@ -1845,6 +1863,7 @@ mod tests {
         let mut m = Attachment::of(msg.clone());
         m.mime = Some("message/rfc822".into());
         let entity = mixed_entity("see attached", &[a, m], None, false, false).unwrap();
+        let entity = String::from_utf8(entity).unwrap();
         assert!(
             entity.contains("Content-Disposition: inline; filename=\"renamed.bin\""),
             "{entity}"
@@ -1872,6 +1891,7 @@ mod tests {
             a.name = Some(name.into());
             a.description = Some(desc.into());
             let entity = mixed_entity("hi", &[a], None, false, false).unwrap();
+            let entity = String::from_utf8(entity).unwrap();
             let raw = format!("MIME-Version: 1.0\r\n{entity}");
             let mail = mailparse::parse_mail(raw.as_bytes()).unwrap();
             let part = &mail.subparts[1];

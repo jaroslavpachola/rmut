@@ -1103,7 +1103,7 @@ pub fn protect_headers(head: &str, entity: &[u8], placeholder: &str) -> (String,
 
 /// Wrap a finalized draft in multipart/signed. `flowed` is mutt's
 /// $text_flowed, passed through to the text part inside.
-pub fn sign_message(cfg: &Pgp, text: &str, flowed: bool) -> Result<String> {
+pub fn sign_message(cfg: &Pgp, text: &str, flowed: bool) -> Result<Vec<u8>> {
     let (head, body) = split_head_body(text);
     sign_entity(cfg, head, &inner_entity(body, flowed))
 }
@@ -1111,7 +1111,7 @@ pub fn sign_message(cfg: &Pgp, text: &str, flowed: bool) -> Result<String> {
 /// Wrap an arbitrary MIME entity (its own Content-Type header + body,
 /// CRLF endings, e.g. compose::mixed_entity) in multipart/signed
 /// under `head`.
-pub fn sign_entity(cfg: &Pgp, head: &str, entity: &[u8]) -> Result<String> {
+pub fn sign_entity(cfg: &Pgp, head: &str, entity: &[u8]) -> Result<Vec<u8>> {
     let (sig, micalg) = sign_detached(cfg, entity)?;
     let b = boundary(&[entity, sig.as_bytes()]);
     let mut out = head.trim_end().to_string();
@@ -1121,7 +1121,9 @@ pub fn sign_entity(cfg: &Pgp, head: &str, entity: &[u8]) -> Result<String> {
     );
     let _ = write!(out, "--{b}\r\n");
     // Byte-identical to what was signed: entity, then the delimiter.
-    out += std::str::from_utf8(entity).expect("entity is built from str");
+    // Bytes, since an attached message may hold any charset.
+    let mut out = out.into_bytes();
+    out.extend_from_slice(entity);
     let _ = write!(
         out,
         "\r\n--{b}\r\nContent-Type: application/pgp-signature\r\n\r\n{}\r\n--{b}--\r\n",
@@ -2088,7 +2090,7 @@ printf '\305\241\305\245astn\303\275'"#,
 esac"#,
         );
         let draft = "To: bob@x\nFrom: jane@x\nSubject: s\n\nline one\nline two\n";
-        let msg = sign_message(&cfg, draft, false).unwrap();
+        let msg = String::from_utf8(sign_message(&cfg, draft, false).unwrap()).unwrap();
         assert!(msg.contains("Content-Type: multipart/signed"));
         assert!(msg.contains("micalg=pgp-sha256"));
         let mail = parse_mail(msg.as_bytes()).unwrap();
@@ -2103,6 +2105,23 @@ esac"#,
             scratch(dir.path(), "signed.in"),
             scratch(dir.path(), "verify.in")
         );
+    }
+
+    /// An entity that is not UTF-8 (a forwarded Latin-1 message inside
+    /// it) is signed and wrapped as the bytes it is.
+    #[test]
+    fn sign_entity_keeps_bytes_that_are_not_utf8() {
+        let (_dir, cfg) = stub(
+            r#"case "$*" in
+*--detach-sign*)
+  cat >/dev/null
+  echo "[GNUPG:] SIG_CREATED D 1 8 00 12 FPR" >&3
+  printf -- '-----BEGIN PGP SIGNATURE-----\nAAA\n-----END PGP SIGNATURE-----\n' ;;
+esac"#,
+        );
+        let entity = b"Content-Type: message/rfc822\r\n\r\nSubject: hi\r\n\r\nJ\xe1ra\r\n";
+        let msg = sign_entity(&cfg, "To: bob@x\nFrom: jane@x", entity).unwrap();
+        assert!(msg.windows(entity.len()).any(|w| w == entity));
     }
 
     /// Signing a multipart entity (draft with attachments) keeps the
@@ -2129,6 +2148,7 @@ esac"#,
             entity.as_bytes(),
         )
         .unwrap();
+        let msg = String::from_utf8(msg).unwrap();
         let mail = parse_mail(msg.as_bytes()).unwrap();
         assert_eq!(mail.ctype.mimetype, "multipart/signed");
         assert_eq!(mail.subparts[0].ctype.mimetype, "multipart/mixed");

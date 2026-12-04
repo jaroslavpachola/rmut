@@ -225,7 +225,7 @@ impl Session {
 
     /// How `text` goes out, worked out here (the password asked for,
     /// the Bcc taken off for SMTP) for whichever thread sends it.
-    pub(crate) fn transmission(&self, text: &str) -> anyhow::Result<Transmission> {
+    pub(crate) fn transmission(&self, text: &[u8]) -> anyhow::Result<Transmission> {
         let envelope = self
             .config
             .mail
@@ -243,7 +243,7 @@ impl Session {
                         from,
                         rcpts,
                     },
-                    bytes: stripped.into_bytes(),
+                    bytes: stripped,
                     envelope,
                 })
             }
@@ -252,7 +252,7 @@ impl Session {
                     command: self.config.mail.sendmail.clone(),
                     rcpts: None,
                 },
-                bytes: text.as_bytes().to_vec(),
+                bytes: text.to_vec(),
                 envelope,
             }),
         }
@@ -343,7 +343,7 @@ impl Session {
                     match remote::parse_spec(fcc) {
                         Some((account, folder)) => match self.imap() {
                             Some(imap) if imap.facts.account.name == account => {
-                                fcc_to_server = Some((copy.into_bytes(), Some(folder.to_string())));
+                                fcc_to_server = Some((copy, Some(folder.to_string())));
                             }
                             _ => {
                                 fcc_failed = Some(format!(
@@ -354,7 +354,7 @@ impl Session {
                         None => {
                             let dir = expand_tilde(fcc);
                             let kept = match dir.join("cur").is_dir() {
-                                true => maildir::deliver(&dir, copy.as_bytes(), seen).map(|_| ()),
+                                true => maildir::deliver(&dir, &copy, seen).map(|_| ()),
                                 false => Err(anyhow::anyhow!("{} is not a maildir", dir.display())),
                             };
                             match kept {
@@ -372,7 +372,7 @@ impl Session {
                         // Fcc goes to the account's Sent folder on the
                         // server, in the background: the send is done,
                         // and says so now.
-                        Some(_) => fcc_to_server = Some((copy.into_bytes(), None)),
+                        Some(_) => fcc_to_server = Some((copy, None)),
                         None => {
                             let sent_dir = self
                                 .config
@@ -385,15 +385,12 @@ impl Session {
                                     maildir::find_special(&self.dir, &["sent", "sent-mail"])
                                 });
                             match sent_dir {
-                                Some(sent) => {
-                                    match maildir::deliver(&sent, copy.as_bytes(), seen) {
-                                        Ok(_) => note += ", copy in Sent",
-                                        Err(err) => {
-                                            fcc_failed =
-                                                Some(format!("Fcc to Sent failed: {err:#}"));
-                                        }
+                                Some(sent) => match maildir::deliver(&sent, &copy, seen) {
+                                    Ok(_) => note += ", copy in Sent",
+                                    Err(err) => {
+                                        fcc_failed = Some(format!("Fcc to Sent failed: {err:#}"));
                                     }
-                                }
+                                },
                                 None => note += " (no Sent maildir, no copy kept)",
                             }
                         }
@@ -504,7 +501,7 @@ impl Session {
         files: &[compose::Attachment],
         original: Option<&[u8]>,
         markdown: bool,
-    ) -> Result<String> {
+    ) -> Result<Vec<u8>> {
         let cfg = &self.config.pgp;
         let text = compose::encode_headers(&text);
         // Encrypt to every recipient plus the sender, so the Fcc copy
@@ -530,7 +527,7 @@ impl Session {
             match security {
                 // No MIME wrapper at all, so the body has to be
                 // declared in the message's own header.
-                Security::None => return Ok(compose::declare_plain(&text, flowed)),
+                Security::None => return Ok(compose::declare_plain(&text, flowed).into_bytes()),
                 Security::Sign => return pgp::sign_message(cfg, &text, flowed),
                 // Encrypted, the text is an entity like any other, so
                 // its headers can be protected inside it.
@@ -539,20 +536,24 @@ impl Session {
         }
         let (head, body) = text.split_once("\n\n").unwrap_or((text.trim_end(), ""));
         let entity = match files.is_empty() && original.is_none() {
-            true => compose::body_entity(body, flowed, markdown),
+            true => compose::body_entity(body, flowed, markdown).into_bytes(),
             false => compose::mixed_entity(body, files, original, flowed, markdown)?,
         };
         match security {
-            Security::None => Ok(format!("{}\nMIME-Version: 1.0\n{entity}", head.trim_end())),
-            Security::Sign => pgp::sign_entity(cfg, head, entity.as_bytes()),
+            Security::None => {
+                let mut out = format!("{}\nMIME-Version: 1.0\n", head.trim_end()).into_bytes();
+                out.extend_from_slice(&entity);
+                Ok(out)
+            }
+            Security::Sign => pgp::sign_entity(cfg, head, &entity),
             Security::Encrypt | Security::Both => {
                 let (head, entity) = match cfg.protect_subject {
                     true => pgp::protect_headers(
                         head,
-                        entity.as_bytes(),
+                        &entity,
                         cfg.subject_placeholder.as_deref().unwrap_or("..."),
                     ),
-                    false => (head.to_string(), entity.into_bytes()),
+                    false => (head.to_string(), entity),
                 };
                 pgp::encrypt_entity(
                     cfg,
@@ -561,6 +562,7 @@ impl Session {
                     &head,
                     &entity,
                 )
+                .map(String::into_bytes)
             }
         }
     }

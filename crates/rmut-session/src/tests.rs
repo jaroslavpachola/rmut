@@ -3481,6 +3481,36 @@ fn the_sent_copy(out: &Path) -> String {
     fs::read_to_string(copy).unwrap()
 }
 
+/// A message forwarded as an attachment goes out as it came, byte
+/// for byte: an 8bit Latin-1 original is not repaired into UTF-8 on
+/// the wire or in the sent copy.
+#[test]
+fn a_forwarded_attachment_keeps_every_byte() {
+    let (mut f, out) = sending_fixture(Config::default());
+    let orig = out.path().join("original");
+    fs::write(
+        &orig,
+        b"From: jane@example.com\nSubject: hi\nContent-Type: text/plain; charset=iso-8859-1\n\
+          Content-Transfer-Encoding: 8bit\n\nna shledanou, J\xe1ra\n",
+    )
+    .unwrap();
+    f.session.draft_mut().unwrap().attach = Some(orig);
+    assert!(f.send_draft().is_none());
+    let wire = fs::read(out.path().join("sent")).unwrap();
+    let kept = {
+        let cur = out.path().join("Sent/cur");
+        let copy = fs::read_dir(&cur).unwrap().next().expect("a copy").unwrap();
+        fs::read(copy.path()).unwrap()
+    };
+    for (what, bytes) in [("sent", &wire), ("kept", &kept)] {
+        assert!(
+            bytes.windows(4).any(|w| w == b"J\xe1ra"),
+            "{what}: {}",
+            String::from_utf8_lossy(bytes)
+        );
+    }
+}
+
 /// Each question before a send is asked once: answering the last of
 /// them sends, rather than starting the round again from a question
 /// already answered. Here the copy nobody here could read, then

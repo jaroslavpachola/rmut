@@ -107,19 +107,22 @@ pub fn send(config: &Config, out: &Outgoing) -> Result<String> {
     )?;
     let markdown = config.mail.markdown;
     let final_text = compose::encode_headers(&final_text);
+    // Bytes from here: an attached message keeps its own charset.
     let final_text = if attachments.is_empty() && !markdown {
-        compose::declare_plain(&final_text, config.mail.text_flowed)
+        compose::declare_plain(&final_text, config.mail.text_flowed).into_bytes()
     } else {
         let (head, body) = final_text
             .split_once("\n\n")
             .context("draft has no header block")?;
         let flowed = config.mail.text_flowed;
         let entity = match attachments.is_empty() {
-            true => compose::body_entity(body, flowed, markdown),
+            true => compose::body_entity(body, flowed, markdown).into_bytes(),
             false => compose::mixed_entity(body, &attachments, None, flowed, markdown)?,
         };
         // The same join the compose menu makes, MIME-Version included.
-        format!("{}\nMIME-Version: 1.0\n{entity}", head.trim_end())
+        let mut out = format!("{}\nMIME-Version: 1.0\n", head.trim_end()).into_bytes();
+        out.extend_from_slice(&entity);
+        out
     };
     let envelope = config
         .mail
@@ -127,7 +130,7 @@ pub fn send(config: &Config, out: &Outgoing) -> Result<String> {
     match smtp_account(config) {
         Some(account) => rmut_session::send_via_smtp(&account, &final_text, &envelope)?,
         None => rmut_session::run_sendmail(
-            final_text.as_bytes(),
+            &final_text,
             config.mail.sendmail.as_deref(),
             None,
             &envelope,
@@ -137,12 +140,14 @@ pub fn send(config: &Config, out: &Outgoing) -> Result<String> {
     if config.mail.copy == Some(false) {
         return Ok(note);
     }
-    if let Some(sent) = fcc_hook_target(config, &final_text).or_else(|| sent_maildir(config)) {
+    if let Some(sent) = fcc_hook_target(config, &String::from_utf8_lossy(&final_text))
+        .or_else(|| sent_maildir(config))
+    {
         let flags = maildir::Flags {
             seen: true,
             ..Default::default()
         };
-        let _ = match maildir::deliver(&sent, final_text.as_bytes(), flags) {
+        let _ = match maildir::deliver(&sent, &final_text, flags) {
             Ok(_) => write!(note, ", copy in {}", sent.display()),
             // A failed copy is worth saying, but the mail did go out.
             Err(err) => write!(note, ", Fcc failed: {err}"),

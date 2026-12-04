@@ -547,7 +547,7 @@ impl Session {
 
     /// The message as it would go out: headers finalized, attachments
     /// and the forwarded original assembled, security applied.
-    pub(crate) fn outgoing_text(&self, c: &Compose) -> Result<String> {
+    pub(crate) fn outgoing_text(&self, c: &Compose) -> Result<Vec<u8>> {
         let raw = draft_full(c).context("reading the draft")?;
         let (raw, files) = compose::extract_attachments(&raw);
         let (raw, markdown) = self.take_markdown(&raw);
@@ -605,7 +605,7 @@ impl Session {
                     Job::Append {
                         mailbox: Some(folder.to_string()),
                         flags,
-                        body: text.into_bytes(),
+                        body: text,
                     },
                     false,
                     Box::new(move |session, done| match done {
@@ -620,7 +620,7 @@ impl Session {
                     self.error(format!("{mailbox} is not a maildir"));
                     return;
                 }
-                match maildir::deliver(&dir, text.as_bytes(), flags) {
+                match maildir::deliver(&dir, &text, flags) {
                     Ok(_) => self.note(format!("Message written to {mailbox}.")),
                     Err(err) => self.error(format!("write failed: {err:#}")),
                 }

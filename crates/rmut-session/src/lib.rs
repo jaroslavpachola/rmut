@@ -371,13 +371,15 @@ impl Compose {
 /// menu back exactly as it was.
 pub struct Held {
     pub state: Compose,
-    pub text: String,
+    /// The message as it goes out: bytes, since a forwarded original
+    /// keeps whatever charset it came in.
+    pub text: Vec<u8>,
     /// The Fcc target as it was decided at send time (menu, then
     /// fcc-hook); None means the default sent copy.
     pub fcc: Option<String>,
     /// The copy to keep, when it is not `text`: mutt's $fcc_attach
     /// said no, or $fcc_clear keeps it unsigned and unencrypted.
-    pub fcc_text: Option<String>,
+    pub fcc_text: Option<Vec<u8>>,
     /// What the status line calls it: the subject, or the recipients.
     pub label: String,
     pub due: Instant,
@@ -1884,12 +1886,12 @@ pub fn expand_tilde(input: &str) -> PathBuf {
     PathBuf::from(input)
 }
 
-pub fn send_via_smtp(account: &Account, text: &str, envelope: &smtp::Envelope) -> Result<()> {
+pub fn send_via_smtp(account: &Account, text: &[u8], envelope: &smtp::Envelope) -> Result<()> {
     let from = compose::from_address(text).context("cannot parse the From address")?;
     let (rcpts, text) = compose::smtp_envelope(text)?;
     anyhow::ensure!(!rcpts.is_empty(), "no recipient addresses");
     let password = account_password(account)?;
-    smtp::send(account, &password, &from, &rcpts, text.as_bytes(), envelope)
+    smtp::send(account, &password, &from, &rcpts, &text, envelope)
 }
 
 impl Session {
