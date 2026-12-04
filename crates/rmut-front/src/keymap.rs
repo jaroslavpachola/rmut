@@ -180,24 +180,53 @@ rmut_core::named_enum! {
     }
 }
 
+/// A pager action that acts on the message behind the pager: moves
+/// to another one or changes its flags.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageAction {
+    NextMsg,
+    NextUndeleted,
+    PrevMsg,
+    PrevUndeleted,
+    Delete,
+    Undelete,
+    Flag,
+    ToggleNew,
+    Tag,
+}
+
 impl PagerAction {
     /// Acts on the message behind the pager: moves to another one or
     /// changes its flags. A pager over one attachment part refuses
     /// these, as mutt's does ("Not available in this menu.").
     pub fn acts_on_message(self) -> bool {
+        self.message_action().is_some()
+    }
+
+    /// The action as one on the message behind the pager, the ones
+    /// [`crate::pager::apply`] makes; None for the rest. Every action
+    /// is named, so a new one has to say which it is.
+    pub fn message_action(self) -> Option<MessageAction> {
         use PagerAction::*;
-        matches!(
-            self,
-            NextMsg
-                | NextUndeleted
-                | PrevMsg
-                | PrevUndeleted
-                | Delete
-                | Undelete
-                | Flag
-                | ToggleNew
-                | Tag
-        )
+        Some(match self {
+            NextMsg => MessageAction::NextMsg,
+            NextUndeleted => MessageAction::NextUndeleted,
+            PrevMsg => MessageAction::PrevMsg,
+            PrevUndeleted => MessageAction::PrevUndeleted,
+            Delete => MessageAction::Delete,
+            Undelete => MessageAction::Undelete,
+            Flag => MessageAction::Flag,
+            ToggleNew => MessageAction::ToggleNew,
+            Tag => MessageAction::Tag,
+            Back | Down | Up | PageDown | PageUp | HalfDown | HalfUp | Top | Bottom
+            | ToggleQuoted | SkipQuoted | Headers | Search | SearchNext | SearchPrev
+            | SearchToggle | CopyBody | Compose | Reply | GroupReply | ListReply | Forward
+            | Print | Save | Copy | DecryptSave | DecryptCopy | ExtractKeys | MailKey | Pipe
+            | Bounce | Resend | Edit | CreateAlias | EnterCommand | Help | ListAction
+            | ErrorHistory | WhatKey | Urls | Attachments | Redraw | Suspend | Undo => {
+                return None;
+            }
+        })
     }
 
     /// The index function a pager action is, run on the message the

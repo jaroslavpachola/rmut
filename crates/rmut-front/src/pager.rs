@@ -135,10 +135,8 @@ pub fn apply(
     action: PagerAction,
     in_part_view: bool,
 ) -> Option<PagerEffect> {
-    use PagerAction::*;
-    if !action.acts_on_message() {
-        return None;
-    }
+    use crate::keymap::MessageAction::*;
+    let action = action.message_action()?;
     if in_part_view {
         return Some(PagerEffect::Error("Not available in this menu."));
     }
@@ -192,9 +190,6 @@ pub fn apply(
             }
             PagerEffect::Stay
         }
-        // acts_on_message() said yes, so the action is one of the
-        // above; a new one there without an arm here lands on this.
-        _ => PagerEffect::Stay,
     })
 }
 

@@ -433,12 +433,16 @@ enum Pending {
 }
 
 impl Pending {
+    /// Whether the keys typed meanwhile wait for it. Every kind is
+    /// named, so a new one has to say.
     fn holds(&self) -> bool {
         match self {
             Pending::Then { hold, .. } => *hold,
             Pending::Trash { .. } => true,
             Pending::Again(again, _) => again.holds(),
-            _ => false,
+            // A sync runs behind the user's back, as the poll and the
+            // sidebar's counts do.
+            Pending::Sync { .. } | Pending::CheckNew | Pending::Counts(_) => false,
         }
     }
 }

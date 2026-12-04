@@ -893,28 +893,21 @@ impl App {
         };
         if self.prompt.is_some() {
             self.handle_prompt_key(key);
-        } else if matches!(self.mode, Mode::Index) {
-            self.handle_index_key(key, page);
-        } else if matches!(self.mode, Mode::Pager(_)) {
-            self.handle_pager_key(key, width, page);
-        } else if matches!(self.mode, Mode::Compose { .. }) {
-            self.handle_compose_key(key);
-        } else if matches!(self.mode, Mode::Attach { .. }) {
-            self.handle_attach_key(key);
-        } else if matches!(self.mode, Mode::Help { .. }) {
-            self.handle_help_key(key, page);
-        } else if matches!(self.mode, Mode::Postponed { .. }) {
-            self.handle_postponed_key(key);
-        } else if matches!(self.mode, Mode::Query { .. }) {
-            self.handle_query_key(key);
-        } else if matches!(self.mode, Mode::Urls { .. }) {
-            self.handle_urls_key(key);
-        } else if matches!(self.mode, Mode::Files { .. }) {
-            self.handle_files_key(key, page);
-        } else if matches!(self.mode, Mode::Triage { .. }) {
-            self.handle_triage_key(key, page);
-        } else {
-            self.handle_folders_key(key);
+            return;
+        }
+        // Every screen named, so a new one has to say where its keys go.
+        match self.mode {
+            Mode::Index => self.handle_index_key(key, page),
+            Mode::Pager(_) => self.handle_pager_key(key, width, page),
+            Mode::Compose { .. } => self.handle_compose_key(key),
+            Mode::Attach { .. } => self.handle_attach_key(key),
+            Mode::Help { .. } => self.handle_help_key(key, page),
+            Mode::Postponed { .. } => self.handle_postponed_key(key),
+            Mode::Query { .. } => self.handle_query_key(key),
+            Mode::Urls { .. } => self.handle_urls_key(key),
+            Mode::Files { .. } => self.handle_files_key(key, page),
+            Mode::Triage { .. } => self.handle_triage_key(key, page),
+            Mode::Folders { .. } => self.handle_folders_key(key),
         }
     }
 

@@ -3791,10 +3791,16 @@ put, no new dependencies, mechanical before semantic.
       bottom-row branch never ran); the two pager helpers and the
       no-op `dedup_by` are gone; `pub use worker` already named its
       five items
-- [ ] Exhaustiveness: the terminal's `handle_key` is an if-chain that
+- [x] Exhaustiveness: the terminal's `handle_key` is an if-chain that
       ends in the folder browser's keys; `pager::apply` ends in a
       wildcard behind a hand-kept `acts_on_message` list;
       `Pending::holds` ends in `_ => false`
+      Done: `handle_key` matches every `Mode`; the pager's message
+      actions are a `MessageAction` of their own, which
+      `PagerAction::message_action` names every action into (or out
+      of), and `apply` matches it without a wildcard;
+      `Pending::holds` names the sync, the poll and the counts. No
+      behaviour moved (the tests stand as they were)
 - [ ] The window repaints with work it could cache: body regexes per
       visible row, image-marker walks, `id_counts`, the nvim grid
 - [x] Tooling: CI without `--locked` (the release build has it), no
