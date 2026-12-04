@@ -4394,6 +4394,20 @@ setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
 
+## 2.29.1 (released 2026-12-04)
+
+Fixes to what 2.29.0 gave the window, and Ctrl+Z there (R119).
+
+- In the window's folder browser a click on a directory, or on `..`,
+  lists it as Enter does, instead of trying to open it as a mailbox.
+- `=name` and `+name` at the window's browse and create prompts mean
+  a mailbox under `$folder`, as in the terminal.
+- Tab on an empty Esc c (open read-only) prompt opens the folder
+  browser read-only too, in both front ends: what you pick there
+  opens read-only, as asked.
+- Ctrl+Z in the window minimizes it, rather than saying it is not in
+  the window yet.
+
 ## 2.29.0 (released 2026-12-04)
 
 The second code-health round (R118) is done; what the two front
