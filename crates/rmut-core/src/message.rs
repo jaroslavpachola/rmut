@@ -757,10 +757,7 @@ fn run_filter(command: &str, input: &[u8]) -> Result<String> {
     match command.contains("%s") {
         true => {
             let file = TempPart::new(input)?;
-            let quoted = format!(
-                "'{}'",
-                file.path.display().to_string().replace('\'', r"'\''")
-            );
+            let quoted = crate::shell_quote(&file.path.display().to_string());
             run_piped(&command.replace("%s", &quoted), b"")
         }
         false => run_piped(command, input),
@@ -812,19 +809,27 @@ fn run_piped(command: &str, input: &[u8]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// A raw message split at its first blank line, in LF or CRLF: the
+/// header block with its last line ending, and the body from the
+/// blank line on. No blank line, and it is all header.
+pub fn split_raw(raw: &[u8]) -> (&[u8], &[u8]) {
+    let mut at = 0;
+    for line in raw.split_inclusive(|&b| b == b'\n') {
+        if line == b"\n" || line == b"\r\n" {
+            return raw.split_at(at);
+        }
+        at += line.len();
+    }
+    (raw, &raw[raw.len()..])
+}
+
 /// The message with one header replaced: every existing line for
 /// `name` (folded continuations included) is dropped, and, when
 /// `value` is Some and non-empty, one `name: value` line is written
 /// at the end of the header block. Used by edit-label; the line
 /// ending of the original is kept.
 pub fn with_header(raw: &[u8], name: &str, value: Option<&str>) -> Vec<u8> {
-    let (head, body) = match raw.windows(4).position(|w| w == b"\r\n\r\n") {
-        Some(at) => (&raw[..at + 2], &raw[at + 2..]),
-        None => match raw.windows(2).position(|w| w == b"\n\n") {
-            Some(at) => (&raw[..at + 1], &raw[at + 1..]),
-            None => (raw, &raw[raw.len()..]),
-        },
-    };
+    let (head, body) = split_raw(raw);
     let crlf = head.windows(2).any(|w| w == b"\r\n");
     let eol: &[u8] = if crlf { b"\r\n" } else { b"\n" };
     let prefix = format!("{}:", name.to_ascii_lowercase());
@@ -868,13 +873,7 @@ pub fn with_thread_headers(
     references: &[String],
     broken: bool,
 ) -> Vec<u8> {
-    let (head, body) = match raw.windows(4).position(|w| w == b"\r\n\r\n") {
-        Some(at) => (&raw[..at + 2], &raw[at + 2..]),
-        None => match raw.windows(2).position(|w| w == b"\n\n") {
-            Some(at) => (&raw[..at + 1], &raw[at + 1..]),
-            None => (raw, &raw[raw.len()..]),
-        },
-    };
+    let (head, body) = split_raw(raw);
     let crlf = head.windows(2).any(|w| w == b"\r\n");
     let eol: &[u8] = if crlf { b"\r\n" } else { b"\n" };
     let mut out = Vec::with_capacity(raw.len() + 128);
@@ -1142,6 +1141,26 @@ pub fn part_bytes_in(raw: &[u8], index: usize) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+
+    /// The header block ends at the first blank line, whatever its
+    /// line ending: a message in LF whose body holds a CRLF blank line
+    /// (an attachment's own) gets its new header in the header block,
+    /// not in the middle of the body.
+    #[test]
+    fn a_new_header_goes_before_the_first_blank_line() {
+        let raw = b"From: jane@example.com\nSubject: hi\n\nbody\r\n\r\nmore\n";
+        let labelled = with_header(raw, "X-Label", Some("work"));
+        assert_eq!(
+            String::from_utf8_lossy(&labelled),
+            "From: jane@example.com\nSubject: hi\nX-Label: work\n\nbody\r\n\r\nmore\n"
+        );
+        let linked = with_thread_headers(raw, Some("<p@example.com>"), &[], false);
+        let linked = String::from_utf8_lossy(&linked);
+        let head = linked.split("\n\n").next().unwrap();
+        assert!(head.contains("In-Reply-To: <p@example.com>"), "{linked}");
+        assert!(linked.ends_with("\n\nbody\r\n\r\nmore\n"), "{linked}");
+    }
+
     use super::*;
     use mailparse::parse_mail;
 

@@ -193,7 +193,7 @@ pub(crate) fn sanitize(name: &str) -> String {
 /// UID encoded in a cache filename (`<uid>.rmut[,S=n][:2,flags]`).
 pub fn uid_of(path: &Path) -> Option<u32> {
     let name = path.file_name()?.to_str()?;
-    let base = name.split(":2,").next()?;
+    let base = crate::maildir::base_name(name);
     let base = base.split(",S=").next()?;
     base.strip_suffix(".rmut")?.parse().ok()
 }

@@ -28,3 +28,25 @@ pub mod thread;
 
 #[cfg(test)]
 mod testserver;
+
+/// `s` as one word for `sh`: in single quotes, a quote inside it
+/// closed, escaped and reopened. What every command line built here
+/// with a path or a word in it goes through.
+pub fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_quoted_word_comes_back_from_sh_as_it_was() {
+        for word in ["plain", "two words", "it's", "$HOME `x` \\ \"", "''", ""] {
+            let out = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(format!("printf %s {}", super::shell_quote(word)))
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8(out.stdout).unwrap(), word);
+        }
+    }
+}

@@ -542,7 +542,7 @@ impl Session {
     pub fn ispell_command(&self) -> Option<String> {
         let path = self.draft()?.path.display().to_string();
         let ispell = self.config.mail.ispell.as_deref().unwrap_or("ispell");
-        Some(format!("{ispell} -x '{}'", path.replace('\'', "'\\''")))
+        Some(format!("{ispell} -x {}", rmut_core::shell_quote(&path)))
     }
 
     /// The message as it would go out: headers finalized, attachments

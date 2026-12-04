@@ -247,7 +247,7 @@ impl App {
                 return;
             }
         };
-        let quoted = format!("'{}'", temp.display().to_string().replace('\'', "'\\''"));
+        let quoted = rmut_core::shell_quote(&temp.display().to_string());
         let command = viewer.command.replace("%s", &quoted);
         if viewer.copious {
             let shown = run_file_filter(&command, &temp);
@@ -259,7 +259,7 @@ impl App {
         } else {
             // The viewer takes the terminal; the file goes with it.
             let dir = temp.parent().unwrap_or(&temp).display().to_string();
-            let dir = format!("'{}'", dir.replace('\'', "'\\''"));
+            let dir = rmut_core::shell_quote(&dir);
             self.pending_shell = Some(format!("{command}; rm -f {quoted}; rmdir {dir}"));
         }
     }

@@ -1104,7 +1104,7 @@ pub fn protect_headers(head: &str, entity: &[u8], placeholder: &str) -> (String,
 /// Wrap a finalized draft in multipart/signed. `flowed` is mutt's
 /// $text_flowed, passed through to the text part inside.
 pub fn sign_message(cfg: &Pgp, text: &str, flowed: bool) -> Result<Vec<u8>> {
-    let (head, body) = split_head_body(text);
+    let (head, body) = crate::compose::head_body(text);
     sign_entity(cfg, head, &inner_entity(body, flowed))
 }
 
@@ -1143,7 +1143,7 @@ pub fn encrypt_message(
     text: &str,
     flowed: bool,
 ) -> Result<String> {
-    let (head, body) = split_head_body(text);
+    let (head, body) = crate::compose::head_body(text);
     encrypt_entity(cfg, recipients, sign, head, &inner_entity(body, flowed))
 }
 
@@ -1172,10 +1172,6 @@ pub fn encrypt_entity(
         armor.trim_end()
     );
     Ok(out)
-}
-
-fn split_head_body(text: &str) -> (&str, &str) {
-    text.split_once("\n\n").unwrap_or((text.trim_end(), ""))
 }
 
 /// The draft body as a text/plain MIME entity with CRLF endings: the

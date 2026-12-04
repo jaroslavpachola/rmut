@@ -215,7 +215,7 @@ impl Session {
             Some(head) => *head = f(head),
             None => {
                 if let Ok(text) = std::fs::read_to_string(&c.path) {
-                    let (head, body) = text.split_once("\n\n").unwrap_or((text.trim_end(), ""));
+                    let (head, body) = compose::head_body(&text);
                     let _ = std::fs::write(&c.path, format!("{}\n\n{body}", f(head)));
                 }
             }

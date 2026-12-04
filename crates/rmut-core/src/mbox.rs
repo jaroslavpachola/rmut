@@ -58,7 +58,7 @@ pub fn cache_dir(path: &Path) -> PathBuf {
 /// Message id encoded in a cache filename (`<hash>.mbox[,S=n][:2,f]`).
 pub fn id_of(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
-    let base = name.split(":2,").next()?;
+    let base = crate::maildir::base_name(name);
     let base = base.split(",S=").next()?;
     base.strip_suffix(".mbox").map(str::to_string)
 }
@@ -149,11 +149,8 @@ fn trim_quoting(line: &[u8]) -> &[u8] {
 /// Seen/old/flagged/answered from the Status: and X-Status: headers;
 /// `old` is mbox's "not new" (Status: O).
 fn status_flags(bytes: &[u8]) -> (Flags, bool) {
-    let head_end = bytes
-        .windows(2)
-        .position(|w| w == b"\n\n")
-        .unwrap_or(bytes.len());
-    let head = String::from_utf8_lossy(&bytes[..head_end]);
+    let (head, _) = crate::message::split_raw(bytes);
+    let head = String::from_utf8_lossy(head);
     let mut chars = String::new();
     for line in head.lines() {
         if let Some((key, value)) = line.split_once(':')
@@ -178,12 +175,12 @@ fn status_flags(bytes: &[u8]) -> (Flags, bool) {
 /// The message with its Status:/X-Status: headers replaced to encode
 /// `flags` and old-ness.
 fn set_status(bytes: &[u8], flags: Flags, old: bool) -> Vec<u8> {
-    let head_end = bytes
-        .windows(2)
-        .position(|w| w == b"\n\n")
-        .map(|i| i + 1)
-        .unwrap_or(bytes.len());
-    let (head, body) = bytes.split_at(head_end);
+    let (head, body) = crate::message::split_raw(bytes);
+    // The new lines end as the message's own do.
+    let eol = match head.ends_with(b"\r\n") {
+        true => "\r\n",
+        false => "\n",
+    };
     let mut out = Vec::with_capacity(bytes.len() + 32);
     for line in head.split_inclusive(|&b| b == b'\n') {
         let lower = line.to_ascii_lowercase();
@@ -200,7 +197,7 @@ fn set_status(bytes: &[u8], flags: Flags, old: bool) -> Vec<u8> {
         status.push('O');
     }
     if !status.is_empty() {
-        out.extend_from_slice(format!("Status: {status}\n").as_bytes());
+        out.extend_from_slice(format!("Status: {status}{eol}").as_bytes());
     }
     let mut xstatus = String::new();
     if flags.answered {
@@ -210,7 +207,7 @@ fn set_status(bytes: &[u8], flags: Flags, old: bool) -> Vec<u8> {
         xstatus.push('F');
     }
     if !xstatus.is_empty() {
-        out.extend_from_slice(format!("X-Status: {xstatus}\n").as_bytes());
+        out.extend_from_slice(format!("X-Status: {xstatus}{eol}").as_bytes());
     }
     out.extend_from_slice(body);
     out
@@ -363,6 +360,22 @@ impl Mbox {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The header block ends at the first blank line in CRLF too: a
+    /// Status line in the body of a CRLF message is the body's, read
+    /// as no flag and left as it is when the flags are written.
+    #[test]
+    fn a_crlf_body_keeps_its_status_lines() {
+        let raw = b"From: jane@example.com\r\nStatus: R\r\n\r\nStatus: F\r\n";
+        let (flags, _) = status_flags(raw);
+        assert!(flags.seen && !flags.flagged, "{flags:?}");
+        let written = set_status(raw, Flags::default(), true);
+        assert!(
+            written.ends_with(b"\r\n\r\nStatus: F\r\n"),
+            "{}",
+            String::from_utf8_lossy(&written)
+        );
+    }
 
     const TWO: &str = "From jane@example.com Thu Jul  9 10:00:00 2026\n\
                        From: jane@example.com\nSubject: first\n\

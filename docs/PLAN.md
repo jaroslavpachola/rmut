@@ -3796,6 +3796,20 @@ put, no new dependencies, mechanical before semantic.
       CRLF-aware and some not), shell quoting (7 copies), the mailparse
       address walk (5), MIME boundaries (3), UID set building (6), the
       `:2,` split (4, two splitting at the first and two at the last)
+      Partly done: `rmut_core::shell_quote` for the eight shell
+      quotings; `maildir::base_name` (the last `:2,`) for the four
+      splits; `message::split_raw` (the first blank line, LF or
+      CRLF) for raw messages and `compose::head_body` for drafts, in
+      place of eight copies. Found on the way, each with a test that
+      fails on the old code: `with_header` and `with_thread_headers`
+      looked for a CRLF blank line anywhere before an LF one, so an LF
+      message whose body held one (an attachment's) got its label or
+      threading headers written into the body; and the mbox reader
+      looked only for an LF blank line, so a `Status:` line in the
+      body of a CRLF message set and was rewritten as a flag (the
+      lines it writes now end as the message's do). Left: the other
+      draft splits (each with its own fallback), the address walk,
+      the boundaries and the UID sets
 - [ ] Stringly typed: `mail.forward`, `[gui] editor` and `html`, the
       sort specs (`reverse-` parsed in four places), SMTP capabilities
 - [ ] About 30 doc comments sit on the wrong item since the file

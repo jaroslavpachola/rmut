@@ -119,8 +119,9 @@ pub fn scan(dir: &Path) -> Result<Vec<MailFile>> {
     Ok(out)
 }
 
-/// Filename without the `:2,` info suffix.
-fn base_name(name: &str) -> &str {
+/// Filename without the `:2,` info suffix: the last one, since the
+/// info is what follows it (and what `Flags::from_filename` reads).
+pub fn base_name(name: &str) -> &str {
     name.rsplit_once(":2,").map_or(name, |(base, _)| base)
 }
 

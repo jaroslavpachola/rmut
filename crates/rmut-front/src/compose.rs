@@ -171,7 +171,7 @@ pub fn view_entry(session: &mut Session, sel: usize, how: View) -> Shown {
         let Some(viewer) = rmut_core::mailcap::viewer_for(&entries, &mimetype) else {
             return Shown::Error(format!("no mailcap entry for {mimetype}"));
         };
-        let quoted = format!("'{}'", name.replace('\'', "'\\''"));
+        let quoted = rmut_core::shell_quote(&name);
         let command = viewer.command.replace("%s", &quoted);
         if !viewer.copious {
             return Shown::Viewer {

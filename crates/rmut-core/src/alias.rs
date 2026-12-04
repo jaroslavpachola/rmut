@@ -161,7 +161,7 @@ pub fn complete(
 /// command has no `%s`) and parse its output: the first line is a
 /// human message, then one `address<TAB>name[<TAB>extra]` per line.
 pub fn query(command: &str, word: &str) -> Vec<String> {
-    let quoted = format!("'{}'", word.replace('\'', r"'\''"));
+    let quoted = crate::shell_quote(word);
     let command = if command.contains("%s") {
         command.replace("%s", &quoted)
     } else {

@@ -322,7 +322,7 @@ pub fn finalize_with(
     date: &str,
     user_agent: bool,
 ) -> Result<String> {
-    let (head, body) = draft.split_once("\n\n").unwrap_or((draft.trim_end(), ""));
+    let (head, body) = head_body(draft);
     let has_recipients = head.lines().any(|l| {
         l.split_once(':')
             .is_some_and(|(k, v)| is_recipient_header(k.trim()) && !v.trim().is_empty())
@@ -692,6 +692,13 @@ pub fn take_markdown(draft: &str) -> (String, Option<bool>) {
 /// A finalized draft with its header block made fit to send: every
 /// header that is not plain ASCII RFC 2047-encoded, as mutt encodes
 /// the envelope before it writes a message out.
+/// A draft (or a message built from one) split at its first blank
+/// line: the header block and the body. No blank line, and it is all
+/// header, trailing blank space dropped.
+pub fn head_body(text: &str) -> (&str, &str) {
+    text.split_once("\n\n").unwrap_or((text.trim_end(), ""))
+}
+
 pub fn encode_headers(text: &str) -> String {
     match text.split_once("\n\n") {
         Some((head, body)) => format!("{}\n\n{body}", crate::rfc2047::encode_head(head)),
@@ -959,7 +966,7 @@ pub fn group_recipients(orig_to: &str, orig_cc: &str, to: &str, me: Me, metoo: b
 /// no Date header yet. Bcc joins the Cc
 /// addresses, so a hook on `~c` sees a blind recipient too.
 pub fn draft_envelope(text: &str, path: &Path) -> crate::message::Envelope {
-    let (head, body) = text.split_once("\n\n").unwrap_or((text.trim_end(), ""));
+    let (head, body) = head_body(text);
     let header = |name: &str| -> String {
         head.lines()
             .filter_map(|l| {
@@ -1159,13 +1166,10 @@ pub fn smtp_envelope(text: impl AsRef<[u8]>) -> Result<(Vec<String>, Vec<u8>)> {
     // case, it would be delivered twice by some servers.
     let mut seen = std::collections::HashSet::new();
     rcpts.retain(|r: &String| seen.insert(r.to_ascii_lowercase()));
-    let (head, body) = match text.windows(2).position(|w| w == b"\n\n") {
-        Some(at) => (&text[..at], &text[at + 2..]),
-        None => (text.trim_ascii_end(), &b""[..]),
-    };
+    let (head, body) = crate::message::split_raw(text);
     let mut out = Vec::with_capacity(text.len());
     let mut skipping = false;
-    for line in head.split(|&b| b == b'\n') {
+    for line in head.split_inclusive(|&b| b == b'\n') {
         if line.starts_with(b" ") || line.starts_with(b"\t") {
             // Folded continuation belongs to the previous header.
             if skipping {
@@ -1179,10 +1183,8 @@ pub fn smtp_envelope(text: impl AsRef<[u8]>) -> Result<(Vec<String>, Vec<u8>)> {
         }
         if !skipping {
             out.extend_from_slice(line);
-            out.push(b'\n');
         }
     }
-    out.push(b'\n');
     out.extend_from_slice(body);
     Ok((rcpts, out))
 }

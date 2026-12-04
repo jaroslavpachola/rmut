@@ -110,7 +110,7 @@ impl Entry {
 /// size in it, and must still read as changed.
 fn key_of(file: &MailFile) -> Option<String> {
     let name = file.path.file_name()?.to_str()?;
-    let base = name.split(":2,").next()?;
+    let base = crate::maildir::base_name(name);
     let len = std::fs::metadata(&file.path).ok()?.len();
     Some(format!("{base}\u{1}{len}"))
 }

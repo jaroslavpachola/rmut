@@ -75,7 +75,7 @@ impl Session {
             return;
         };
         let cmd = cmd
-            .replace("%f", &format!("'{}'", mailbox.replace('\'', r"'\''")))
+            .replace("%f", &rmut_core::shell_quote(mailbox))
             .replace("%n", &count.to_string());
         let _ = Command::new("sh")
             .arg("-c")

@@ -244,7 +244,7 @@ impl Session {
         if self.edit_headers() {
             return Ok((write_draft(&text)?, None));
         }
-        let (head, body) = text.split_once("\n\n").unwrap_or((text.trim_end(), ""));
+        let (head, body) = compose::head_body(&text);
         Ok((write_draft(body)?, Some(head.to_string())))
     }
 

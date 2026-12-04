@@ -534,7 +534,7 @@ impl Session {
                 Security::Encrypt | Security::Both => {}
             }
         }
-        let (head, body) = text.split_once("\n\n").unwrap_or((text.trim_end(), ""));
+        let (head, body) = compose::head_body(&text);
         let entity = match files.is_empty() && original.is_none() {
             true => compose::body_entity(body, flowed, markdown).into_bytes(),
             false => compose::mixed_entity(body, files, original, flowed, markdown)?,

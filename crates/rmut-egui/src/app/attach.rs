@@ -268,7 +268,7 @@ impl Gui {
                 return;
             }
         };
-        let quoted = format!("'{}'", temp.display().to_string().replace('\'', "'\\''"));
+        let quoted = rmut_core::shell_quote(&temp.display().to_string());
         let command = viewer.command.replace("%s", &quoted);
         if viewer.copious {
             let shown = run_file_filter(&command, &temp);
