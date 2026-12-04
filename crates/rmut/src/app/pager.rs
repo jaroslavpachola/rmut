@@ -280,32 +280,24 @@ impl App {
         let Mode::Pager(pager) = &mut self.mode else {
             return;
         };
-        // The rows the pager shows, from its cache: n and N no longer
-        // lay the whole message out again.
-        let rows = pager.rows.rows(
+        match rmut_front::pager::search_step(
+            &self.session,
             &pager.view,
+            &pager.rows,
             width,
             pager.full_headers,
-            &rmut_front::pager::PagerStyle::of(&self.session.config, &self.session.quote_re),
             pager.hide_quoted,
-        );
-        let lines: Vec<&str> = rows.iter().map(|row| row.text.as_str()).collect();
-        let context = self.session.config.pager.search_context;
-        match rmut_front::pager::search_lines(&lines, &matcher, pager.scroll, forward) {
-            Some((hit, wrapped)) => {
-                // The hit becomes the top line even near the end (past
-                // max_scroll), like mutt; otherwise close-to-the-end
-                // hits would be indistinguishable and n would stall.
-                // mutt's $search_context keeps a few lines above it.
-                pager.scroll = hit.saturating_sub(context);
-                if wrapped {
-                    self.note(match forward {
-                        true => "Search wrapped to top.",
-                        false => "Search wrapped to bottom.",
-                    });
+            pager.scroll,
+            &matcher,
+            forward,
+        ) {
+            rmut_front::pager::Found::At { scroll, wrapped } => {
+                pager.scroll = scroll;
+                if let Some(note) = wrapped {
+                    self.note(note);
                 }
             }
-            None => self.error("Not found."),
+            rmut_front::pager::Found::NotFound => self.error("Not found."),
         }
     }
 

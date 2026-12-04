@@ -606,6 +606,54 @@ pub fn recenter(top: usize, sel: usize, rows: usize, max: usize, menu: Menu) -> 
 
 pub use rmut_core::links::link_spans;
 
+/// Where `n`/`N` lands in a pager: the first line it scrolls to, and
+/// the note when the search went round the end.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Found {
+    At {
+        scroll: usize,
+        wrapped: Option<&'static str>,
+    },
+    NotFound,
+}
+
+/// One step of the pager's text search over the rows it shows (from
+/// its cache, so `n` lays nothing out again), `width` the wrap. The
+/// hit becomes the top line even near the end, like mutt (otherwise
+/// hits close to the end would be indistinguishable and n would
+/// stall); $search_context keeps a few lines above it.
+#[allow(clippy::too_many_arguments)]
+pub fn search_step(
+    session: &rmut_session::Session,
+    view: &MessageView,
+    rows: &RowCache,
+    width: usize,
+    full_headers: bool,
+    hide_quoted: bool,
+    scroll: usize,
+    matcher: &rmut_core::pattern::Matcher,
+    forward: bool,
+) -> Found {
+    let rows = rows.rows(
+        view,
+        width,
+        full_headers,
+        &PagerStyle::of(&session.config, &session.quote_re),
+        hide_quoted,
+    );
+    let lines: Vec<&str> = rows.iter().map(|row| row.text.as_str()).collect();
+    match search_lines(&lines, matcher, scroll, forward) {
+        Some((hit, wrapped)) => Found::At {
+            scroll: hit.saturating_sub(session.config.pager.search_context),
+            wrapped: wrapped.then_some(match forward {
+                true => "Search wrapped to top.",
+                false => "Search wrapped to bottom.",
+            }),
+        },
+        None => Found::NotFound,
+    }
+}
+
 /// The pager's text search: the next line matching `m` from `from`,
 /// wrapping around, and whether it wrapped. Both front ends step
 /// their pagers with this.
