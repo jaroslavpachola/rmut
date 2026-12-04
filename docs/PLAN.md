@@ -3649,9 +3649,18 @@ Mail lost or wrong:
       pid; a text part (in a MIME entity or declared on a plain
       message) with a line over 998 bytes goes quoted-printable. Three
       tests fail on the old code
-- [ ] Unit tests write header caches into the real `~/.cache` (9,176
+- [x] Unit tests write header caches into the real `~/.cache` (9,176
       files, 37 MB here): `Session::open` takes no cache base; the
       cache itself is written in place with mode 0644
+      Done: `Config::cache_dir` (never read from a file, only set by
+      code) moves the cache base, and travels with every session the
+      first opens; the header cache reads it through
+      `Config::cache_base`, and the session, window and front tests
+      open their maildirs with it inside their own temporary
+      directories. A whole `just check` now leaves `~/.cache` as it
+      found it (it had put back 5,520 files since the morning). The
+      cache file is written through `scratch::save_private`, whole and
+      private. A session test holds where it goes
 
 The screen and the config:
 - [ ] SMTP sends and bounces still run on the UI thread with no

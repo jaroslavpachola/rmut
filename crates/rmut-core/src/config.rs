@@ -156,6 +156,13 @@ pub struct Config {
     pub crypt_hooks: Vec<CryptHook>,
     #[serde(skip_serializing_if = "is_default")]
     pub pgp: Pgp,
+    /// Where the caches go instead of `~/.cache/rmut`. Not a setting:
+    /// it is never read from a config file, and only code sets it, so
+    /// the tests keep their header caches in their own temporary
+    /// directories. A config travels with every session the first one
+    /// opens, and so does this.
+    #[serde(skip)]
+    pub cache_dir: Option<std::path::PathBuf>,
 }
 
 /// One `[[folder_hooks]]` entry: mutt's folder-hook. Like mutt, a
@@ -1427,6 +1434,13 @@ impl Account {
 }
 
 impl Config {
+    /// The cache base: [`Config::cache_dir`], else `~/.cache/rmut`.
+    pub fn cache_base(&self) -> std::path::PathBuf {
+        self.cache_dir
+            .clone()
+            .unwrap_or_else(crate::remote::cache_base)
+    }
+
     pub fn account(&self, name: &str) -> Option<&Account> {
         self.accounts.iter().find(|a| a.name == name)
     }

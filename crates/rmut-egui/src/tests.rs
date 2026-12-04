@@ -12,6 +12,16 @@ use rmut_session::Session;
 
 use crate::app::{Gui, Mode};
 
+/// `Session::open`, with the caches kept inside the maildir's own
+/// temporary directory rather than the user's `~/.cache`.
+fn open_here(
+    dir: &std::path::Path,
+    mut config: rmut_core::config::Config,
+) -> anyhow::Result<(Session, Vec<String>)> {
+    config.cache_dir = Some(dir.join(".rmut-cache"));
+    Session::open(dir, config)
+}
+
 fn write_message(dir: &Path, i: usize, subject: &str) {
     let day = 10 + i;
     let text = format!(
@@ -34,7 +44,7 @@ fn fixture(subjects: &[&str]) -> (tempfile::TempDir, Gui) {
     for (i, subject) in subjects.iter().enumerate() {
         write_message(dir.path(), i, subject);
     }
-    let (session, warnings) = Session::open(dir.path(), Config::default()).unwrap();
+    let (session, warnings) = open_here(dir.path(), Config::default()).unwrap();
     assert_eq!(warnings, Vec::<String>::new(), "clean open");
     (dir, Gui::new(session, Vec::new(), false))
 }
@@ -79,7 +89,7 @@ fn minus_r_never_writes() {
         fs::create_dir_all(dir.path().join(sub)).unwrap();
     }
     write_message(dir.path(), 0, "one");
-    let (session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let (session, _) = open_here(dir.path(), Config::default()).unwrap();
     let mut gui = Gui::new(session, Vec::new(), true);
     assert!(gui.session.read_only && gui.session.read_only_session);
     press(&mut gui, "d");
@@ -199,7 +209,7 @@ fn attachments_list_view_and_save() {
          Content-Disposition: attachment; filename=\"blob.bin\"\n\
          Content-Transfer-Encoding: base64\n\nAAEC\n--b--\n";
     fs::write(dir.path().join("cur").join("0001.x:2,S"), text).unwrap();
-    let (session, warnings) = Session::open(dir.path(), Config::default()).unwrap();
+    let (session, warnings) = open_here(dir.path(), Config::default()).unwrap();
     assert_eq!(warnings, Vec::<String>::new());
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "v");
@@ -249,7 +259,7 @@ fn pager_scrollbar_jumps_the_view() {
         let _ = writeln!(text, "line {i}");
     }
     fs::write(dir.path().join("cur").join("0001.x:2,S"), text).unwrap();
-    let (session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let (session, _) = open_here(dir.path(), Config::default()).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     key(&mut gui, KeyCode::Enter);
     assert!(matches!(gui.mode, Mode::Pager(_)));
@@ -296,7 +306,7 @@ fn pager_decodes_image_parts_for_inlining() {
          Content-Disposition: attachment; filename=\"pic.png\"\n\
          Content-Transfer-Encoding: base64\n\nAAEC\n--b--\n";
     fs::write(dir.path().join("cur").join("0001.x:2,S"), text).unwrap();
-    let (session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let (session, _) = open_here(dir.path(), Config::default()).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     key(&mut gui, KeyCode::Enter);
     let Mode::Pager(pager) = &gui.mode else {
@@ -346,7 +356,7 @@ fn attach_menu_views_through_mailcap_and_as_text() {
         "application/octet-stream; cat %s; copiousoutput\n",
     )
     .unwrap();
-    let (mut session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let (mut session, _) = open_here(dir.path(), Config::default()).unwrap();
     session.set_mailcaps(vec![mailcap.clone()]);
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "vj");
@@ -490,7 +500,7 @@ fn the_window_wears_its_own_palette() {
         fs::create_dir_all(dir.path().join(sub)).unwrap();
     }
     write_message(dir.path(), 0, "one");
-    let (session, _) = Session::open(dir.path(), config).unwrap();
+    let (session, _) = open_here(dir.path(), config).unwrap();
     let gui = Gui::new(session, Vec::new(), false);
     use rmut_front::style::Color;
     assert_eq!(
@@ -596,7 +606,7 @@ fn an_external_editor_hands_the_draft_back_when_it_closes() {
         term.display()
     ))
     .unwrap();
-    let (session, _) = Session::open(dir.path(), config).unwrap();
+    let (session, _) = open_here(dir.path(), config).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "m");
     press(&mut gui, "jane@example.com");
@@ -632,7 +642,7 @@ fn the_builtin_editor_carries_the_compose_flow() {
     }
     write_message(dir.path(), 0, "one");
     let config: Config = toml::from_str("[gui]\neditor = \"builtin\"\n").unwrap();
-    let (session, _) = Session::open(dir.path(), config).unwrap();
+    let (session, _) = open_here(dir.path(), config).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "m");
     press(&mut gui, "jane@example.com");
@@ -692,7 +702,7 @@ fn saving_a_part_never_writes_through_a_link() {
     let victim = dir.path().join("victim");
     let link = dir.path().join("saved.bin");
     std::os::unix::fs::symlink(&victim, &link).unwrap();
-    let (session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let (session, _) = open_here(dir.path(), Config::default()).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "vjs");
     gui.handle_keys(vec![KeyEvent::new(
@@ -745,7 +755,7 @@ fn closing_the_window_runs_the_way_out() {
         ),
     )
     .unwrap();
-    let (mut session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let (mut session, _) = open_here(dir.path(), Config::default()).unwrap();
     session.set_mailcaps(vec![mailcap.clone()]);
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "vj");
@@ -796,7 +806,7 @@ fn attach_menu_runs_a_windowed_viewer_outside_the_terminal() {
         ),
     )
     .unwrap();
-    let (mut session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let (mut session, _) = open_here(dir.path(), Config::default()).unwrap();
     session.set_mailcaps(vec![mailcap.clone()]);
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "vj");
@@ -867,7 +877,7 @@ fn compose_menu_views_an_attachment_as_text_and_through_mailcap() {
     let mailcap = dir.path().join("mailcap");
     fs::write(&mailcap, "text/plain; cat %s; copiousoutput\n").unwrap();
     let config: Config = toml::from_str("[gui]\neditor = \"builtin\"\n").unwrap();
-    let (mut session, _) = Session::open(dir.path(), config).unwrap();
+    let (mut session, _) = open_here(dir.path(), config).unwrap();
     session.set_mailcaps(vec![mailcap.clone()]);
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "m");
@@ -997,7 +1007,7 @@ fn scrollbar_stays_on_screen_beside_wide_rows() {
     }
     fs::write(dir.path().join("cur").join("0001.x:2,S"), text).unwrap();
     let config: Config = toml::from_str("[pager]\nindex_lines = 3\n").unwrap();
-    let (session, _) = Session::open(dir.path(), config).unwrap();
+    let (session, _) = open_here(dir.path(), config).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     key(&mut gui, KeyCode::Enter);
     let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
@@ -1045,7 +1055,7 @@ fn wheel_scrolls_only_the_hovered_region() {
     }
     fs::write(dir.path().join("cur").join("0100.x:2,S"), text).unwrap();
     let config: Config = toml::from_str("[pager]\nindex_lines = 3\n").unwrap();
-    let (session, _) = Session::open(dir.path(), config).unwrap();
+    let (session, _) = open_here(dir.path(), config).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     // Open the long message, wherever the date sort put it.
     gui.session.sel = (0..gui.session.visible.len())
@@ -1108,7 +1118,7 @@ fn click_on_the_mini_index_opens_that_message() {
         write_message(dir.path(), i, subject);
     }
     let config: Config = toml::from_str("[pager]\nindex_lines = 3\n").unwrap();
-    let (session, _) = Session::open(dir.path(), config).unwrap();
+    let (session, _) = open_here(dir.path(), config).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     gui.session.sel = 0;
     key(&mut gui, KeyCode::Enter);
@@ -1232,7 +1242,7 @@ fn the_window_opens_before_the_session() {
         fs::create_dir_all(dir.path().join(sub)).unwrap();
     }
     write_message(dir.path(), 0, "one");
-    let (session, warnings) = Session::open(dir.path(), Config::default()).unwrap();
+    let (session, warnings) = open_here(dir.path(), Config::default()).unwrap();
     tx.send(crate::OpenEvent::Done(Box::new(Ok((session, warnings)))))
         .unwrap();
     harness.run_steps(2);
@@ -1284,7 +1294,7 @@ fn enter_on_an_html_part_renders_it() {
          Content-Disposition: attachment; filename=\"page.html\"\n\n\
          <html><body><p>Hello &amp; goodbye</p></body></html>\n--b--\n";
     fs::write(dir.path().join("cur").join("0001.x:2,S"), text).unwrap();
-    let (session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let (session, _) = open_here(dir.path(), Config::default()).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "vj");
     key(&mut gui, KeyCode::Enter);
@@ -1329,7 +1339,7 @@ fn r_renders_internally_past_any_filter() {
     fs::write(dir.path().join("cur").join("0001.x:2,S"), text).unwrap();
     let config: Config =
         toml::from_str("[filters]\n\"text/html\" = \"printf FILTERED\"\n").unwrap();
-    let (session, _) = Session::open(dir.path(), config).unwrap();
+    let (session, _) = open_here(dir.path(), config).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "vj");
     // Enter: the auto_view filter wins, as in the message pager.
@@ -1480,7 +1490,7 @@ fn leaving_marks_new_mail_old() {
         "From: s@example.com\nSubject: fresh\nMessage-ID: <f@example.com>\n\nx\n",
     )
     .unwrap();
-    let (session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let (session, _) = open_here(dir.path(), Config::default()).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     let other = tempfile::tempdir().unwrap();
     for sub in ["cur", "new", "tmp"] {
@@ -1587,7 +1597,7 @@ fn pager_stop_keeps_the_last_page() {
     for (i, subject) in ["one", "two"].iter().enumerate() {
         write_message(dir.path(), i, subject);
     }
-    let (session, _) = Session::open(dir.path(), config).unwrap();
+    let (session, _) = open_here(dir.path(), config).unwrap();
     let mut gui = crate::app::Gui::new(session, Vec::new(), false);
     gui.session.sel = 0;
     key(&mut gui, KeyCode::Enter);
@@ -1643,7 +1653,7 @@ fn ctrl_b_in_the_pager_lists_the_message_links() {
          again https://example.com/one\n",
     )
     .unwrap();
-    let (session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let (session, _) = open_here(dir.path(), Config::default()).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "*");
     key(&mut gui, KeyCode::Enter);
@@ -1742,7 +1752,7 @@ fn hosted_rmut_leaves_the_hosts_visuals_alone() {
 /// The compose menu over a fresh draft, through the built-in editor.
 fn compose_menu(dir: &Path) -> Gui {
     let config: Config = toml::from_str("[gui]\neditor = \"builtin\"\n").unwrap();
-    let (session, _) = Session::open(dir, config).unwrap();
+    let (session, _) = open_here(dir, config).unwrap();
     let mut gui = Gui::new(session, Vec::new(), false);
     press(&mut gui, "m");
     press(&mut gui, "jane@example.com");
@@ -2040,7 +2050,7 @@ fn copy_fixture() -> (tempfile::TempDir, Gui) {
          Content-Transfer-Encoding: base64\n\nAAEC\n--b--\n";
     fs::write(dir.path().join("cur").join("0001.x:2,S"), text).unwrap();
     let config: Config = toml::from_str("[keys.index]\ncopy-body = \"Y\"\n").unwrap();
-    let (session, _) = Session::open(dir.path(), config).unwrap();
+    let (session, _) = open_here(dir.path(), config).unwrap();
     (dir, Gui::new(session, Vec::new(), false))
 }
 

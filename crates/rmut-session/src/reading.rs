@@ -245,7 +245,12 @@ impl Session {
         {
             m.env.subject = subject;
             if self.config.pgp.save_protected_subject {
-                hdrcache::remember_subject(&self.dir, &m.env.file, &m.env.subject);
+                hdrcache::remember_subject(
+                    &self.dir,
+                    &self.config.cache_base(),
+                    &m.env.file,
+                    &m.env.subject,
+                );
             }
         }
     }

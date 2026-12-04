@@ -871,7 +871,7 @@ impl Session {
     /// show together with whatever its own setup had to say.
     pub fn open(dir: &Path, config: Config) -> Result<(Session, Vec<String>)> {
         // The header cache spares re-parsing every message on open.
-        let (envelopes, skipped) = hdrcache::load_envelopes(dir)?;
+        let (envelopes, skipped) = hdrcache::load_envelopes(dir, &config.cache_base())?;
         let mut msgs: Vec<Msg> = envelopes
             .into_iter()
             .map(|env| Msg {

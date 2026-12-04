@@ -674,7 +674,11 @@ mod tests {
             );
             std::fs::write(dir.path().join("cur").join(format!("{i:04}.x:2,S")), text).unwrap();
         }
-        let (session, _) = Session::open(dir.path(), rmut_core::config::Config::default()).unwrap();
+        let config = rmut_core::config::Config {
+            cache_dir: Some(dir.path().join(".rmut-cache")),
+            ..Default::default()
+        };
+        let (session, _) = Session::open(dir.path(), config).unwrap();
         (dir, session)
     }
 

@@ -39,7 +39,7 @@ impl Fixture {
         for (i, subject) in subjects.iter().enumerate() {
             write_message(dir.path(), i, subject, None);
         }
-        let (mut session, warnings) = Session::open(dir.path(), config).unwrap();
+        let (mut session, warnings) = open_here(dir.path(), config).unwrap();
         assert_eq!(warnings, Vec::<String>::new(), "clean open");
         let log = Log::default();
         session.install_notices(Box::new(log.clone()));
@@ -127,6 +127,16 @@ impl Fixture {
         let what = key_ask(ask.expect("a question was asked"));
         self.session.answer(Answer::Key(what, Key::Enter))
     }
+}
+
+/// `Session::open`, with the caches kept inside the maildir's own
+/// temporary directory rather than the user's `~/.cache`.
+fn open_here(
+    dir: &std::path::Path,
+    mut config: rmut_core::config::Config,
+) -> anyhow::Result<(Session, Vec<String>)> {
+    config.cache_dir = Some(dir.join(".rmut-cache"));
+    Session::open(dir, config)
 }
 
 fn line_ask(ask: Ask) -> LineAsk {
@@ -368,7 +378,7 @@ fn a_sync_keeps_a_folded_thread_folded_when_its_root_is_renamed() {
         Some("In-Reply-To: <m0@example.com>\n"),
     );
     write_message(dir.path(), 2, "other", None);
-    let (mut session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let (mut session, _) = open_here(dir.path(), Config::default()).unwrap();
     session.sort = SortKey::Threads;
     session.apply_sort();
     let root = session
@@ -494,7 +504,7 @@ fn thread_fixture_with(config: Config) -> Fixture {
         Some("In-Reply-To: <m1@example.com>\nReferences: <m0@example.com> <m1@example.com>"),
     );
     write_message(dir.path(), 3, "unrelated", None);
-    let (mut session, _) = Session::open(dir.path(), config).unwrap();
+    let (mut session, _) = open_here(dir.path(), config).unwrap();
     let log = Log::default();
     session.install_notices(Box::new(log.clone()));
     session.sort = SortKey::Threads;
@@ -1132,7 +1142,7 @@ fn pattern_fixture() -> Fixture {
          Date: Mon, 13 Mar 2024 10:00:00 +0000\nMessage-ID: <m0@example.com>\n\nsecond copy\n",
     )
     .unwrap();
-    let (mut session, _) = Session::open(dir.path(), Config::default()).unwrap();
+    let (mut session, _) = open_here(dir.path(), Config::default()).unwrap();
     let log = Log::default();
     session.install_notices(Box::new(log.clone()));
     Fixture {
@@ -1511,7 +1521,7 @@ fn aux_fixture(sort_aux: Option<&str>) -> Fixture {
     );
     let mut config = Config::default();
     config.index.sort_aux = sort_aux.map(str::to_string);
-    let (mut session, _) = Session::open(dir.path(), config).unwrap();
+    let (mut session, _) = open_here(dir.path(), config).unwrap();
     let log = Log::default();
     session.install_notices(Box::new(log.clone()));
     session.sort = SortKey::Threads;
@@ -2909,6 +2919,17 @@ fn a_raw_edit_that_cannot_be_read_back_changes_nothing() {
     fs::write(&temp, b"Subject: one\n\nedited\n").unwrap();
     f.session.finish_raw_edit(&path, &temp, &original, true);
     assert!(!temp.exists(), "the copy is removed");
+}
+
+/// The header cache goes under the config's cache base, which a test
+/// points at its own directory: the suite used to leave thousands of
+/// cache files in the user's ~/.cache.
+#[test]
+fn the_header_cache_goes_where_the_config_says() {
+    let f = Fixture::new(&["one"]);
+    let headers = f.session.dir.join(".rmut-cache/headers");
+    let files: Vec<_> = fs::read_dir(&headers).unwrap().collect();
+    assert_eq!(files.len(), 1, "{}", headers.display());
 }
 
 #[test]

@@ -115,22 +115,23 @@ fn key_of(file: &MailFile) -> Option<String> {
     Some(format!("{base}\u{1}{len}"))
 }
 
-fn cache_path(dir: &Path) -> PathBuf {
+/// The cache file of the maildir `dir`, under the cache base `base`.
+fn cache_path(dir: &Path, base: &Path) -> PathBuf {
     let abs = dir
         .canonicalize()
         .unwrap_or_else(|_| dir.to_path_buf())
         .display()
         .to_string();
-    crate::remote::cache_base()
-        .join("headers")
+    base.join("headers")
         .join(format!("{}.toml", crate::remote::sanitize(&abs)))
 }
 
 /// Envelopes for every message in the maildir, parsing only the files
 /// the cache does not know; the refreshed cache is written back when
 /// anything changed. Returns (envelopes, unreadable count).
-pub fn load_envelopes(dir: &Path) -> Result<(Vec<Envelope>, usize)> {
-    load_envelopes_at(dir, &cache_path(dir))
+/// The cache lives under `base` (`Config::cache_base`).
+pub fn load_envelopes(dir: &Path, base: &Path) -> Result<(Vec<Envelope>, usize)> {
+    load_envelopes_at(dir, &cache_path(dir, base))
 }
 
 fn load_envelopes_at(dir: &Path, cache_file: &Path) -> Result<(Vec<Envelope>, usize)> {
@@ -176,7 +177,7 @@ fn load_envelopes_at(dir: &Path, cache_file: &Path) -> Result<(Vec<Envelope>, us
             entries: fresh,
         };
         if let Ok(text) = toml::to_string(&out) {
-            let _ = std::fs::write(cache_file, text);
+            let _ = crate::scratch::save_private(cache_file, text.as_bytes());
         }
     }
     Ok((envelopes, skipped))
@@ -187,8 +188,8 @@ fn load_envelopes_at(dir: &Path, cache_file: &Path) -> Result<(Vec<Envelope>, us
 /// put on `file`'s entry, so the index shows it after a restart. A
 /// file that changes is parsed afresh and loses it, as any cached
 /// field would.
-pub fn remember_subject(dir: &Path, file: &MailFile, subject: &str) {
-    remember_subject_at(&cache_path(dir), file, subject);
+pub fn remember_subject(dir: &Path, base: &Path, file: &MailFile, subject: &str) {
+    remember_subject_at(&cache_path(dir, base), file, subject);
 }
 
 fn remember_subject_at(cache_file: &Path, file: &MailFile, subject: &str) {
@@ -209,7 +210,7 @@ fn remember_subject_at(cache_file: &Path, file: &MailFile, subject: &str) {
     }
     entry.subject = subject.to_string();
     if let Ok(text) = toml::to_string(&cache) {
-        let _ = std::fs::write(cache_file, text);
+        let _ = crate::scratch::save_private(cache_file, text.as_bytes());
     }
 }
 
