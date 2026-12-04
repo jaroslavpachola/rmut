@@ -3789,9 +3789,17 @@ put, no new dependencies, mechanical before semantic.
       What stays a `String`: `command::apply`'s parse errors (user
       text, no cause to keep), the worker's per-message append
       results, and rmut-front's (its own round)
-- [ ] muttrc `State::set` is 736 lines; the importer re-implements
+- [x] muttrc `State::set` is 736 lines; the importer re-implements
       `color`, the list directives and ignore/unignore instead of
       calling `command::apply`, and has drifted from it
+      Done: color, ignore/unignore, alternates, alternative_order and
+      my_hdr go through `command::apply` (two drifts found, an ignore
+      after an unignore leaving the header shown and an uncompiled
+      body regex imported, with a test failing on the old code); the
+      43 flags whose yes and no each come to one thing are a table,
+      `FLAGS`, read before the match, which leaves `set` at 437 lines
+      of real translations. lists/subscribe stay the importer's: `:`
+      has no such command
 - [x] One helper per fact: the head/body split (about 15 copies, some
       CRLF-aware and some not), shell quoting (7 copies), the mailparse
       address walk (5), MIME boundaries (3), UID set building (6), the

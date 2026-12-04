@@ -478,6 +478,241 @@ fn expand_path(value: &str, dir: &Path) -> PathBuf {
 const ACCOUNT: &str = "mutt";
 
 /// True when a stored `my_hdr` line carries this header name.
+/// What one answer of a flag comes to on import.
+enum Said {
+    /// rmut does this already: noted, nothing written.
+    Satisfied(&'static str),
+    /// rmut does it its own way: noted, nothing written.
+    Differs(&'static str),
+    /// Written into the config.
+    Set(fn(&mut Config)),
+}
+
+/// mutt flags whose yes and whose no each come to one thing, read
+/// in [`State::set`]: the flag, then what yes says, then what no says.
+const FLAGS: &[(&str, Said, Said)] = &[
+    (
+        "reverse_name",
+        Said::Set(|c| c.identity.reverse_name = true),
+        Said::Satisfied("off is rmut's default"),
+    ),
+    (
+        "edit_headers",
+        Said::Set(|c| c.mail.edit_headers = Some(true)),
+        Said::Satisfied("off is rmut's default too"),
+    ),
+    (
+        "status_on_top",
+        Said::Set(|c| c.ui.status_on_top = Some(true)),
+        Said::Satisfied("the status bar sits at the bottom, as rmut has it"),
+    ),
+    (
+        "arrow_cursor",
+        Said::Set(|c| c.ui.arrow_cursor = Some(true)),
+        Said::Satisfied("rmut marks the selection with reverse video by default"),
+    ),
+    (
+        "ts_enabled",
+        Said::Set(|c| c.ui.set_title = Some(true)),
+        Said::Satisfied("rmut leaves the terminal title alone by default"),
+    ),
+    (
+        "ssl_usesystemcerts",
+        Said::Satisfied("rmut trusts the OS store by default"),
+        Said::Set(|c| c.net.system_cas = false),
+    ),
+    (
+        "tilde",
+        Said::Set(|c| c.pager.tilde = true),
+        Said::Satisfied("no tilde padding is rmut's default"),
+    ),
+    (
+        "beep",
+        Said::Satisfied("beeping on errors is rmut's default"),
+        Said::Set(|c| c.ui.beep = false),
+    ),
+    (
+        "beep_new",
+        Said::Set(|c| c.ui.beep_new = true),
+        Said::Satisfied("an arrival rings no bell of its own"),
+    ),
+    (
+        "wait_key",
+        Said::Satisfied("a shell escape waits for Enter already"),
+        Said::Set(|c| c.ui.wait_key = Some(false)),
+    ),
+    (
+        "mark_old",
+        Said::Satisfied("unread mail ages to old on the way out, as in mutt"),
+        Said::Set(|c| c.mail.mark_old = Some(false)),
+    ),
+    (
+        "delete_untag",
+        Said::Satisfied("deleting a tagged message untags it, as in mutt"),
+        Said::Set(|c| c.mail.delete_untag = Some(false)),
+    ),
+    (
+        "flag_safe",
+        Said::Set(|c| c.mail.flag_safe = true),
+        Said::Satisfied("flagged messages can be deleted, as in mutt"),
+    ),
+    (
+        "maildir_trash",
+        Said::Set(|c| c.mail.maildir_trash = true),
+        Said::Satisfied("a purge unlinks, as in mutt"),
+    ),
+    (
+        "uncollapse_new",
+        Said::Satisfied("a folded thread unfolds when it grows, as in mutt"),
+        Said::Set(|c| c.index.uncollapse_new = Some(false)),
+    ),
+    (
+        "hide_limited",
+        Said::Satisfied("rmut never marks limited-out messages in the tree"),
+        Said::Differs("rmut's tree shows only what the limit shows"),
+    ),
+    (
+        "hide_top_limited",
+        Said::Satisfied("rmut never marks limited-out messages in the tree"),
+        Said::Differs("rmut's tree shows only what the limit shows"),
+    ),
+    (
+        "mail_check_recent",
+        Said::Satisfied("only a mailbox that grew is announced, as in mutt"),
+        Said::Set(|c| c.mail.mail_check_recent = Some(false)),
+    ),
+    (
+        "check_new",
+        Said::Satisfied("the open maildir is rescanned as it changes, as in mutt"),
+        Said::Set(|c| c.mail.check_new = Some(false)),
+    ),
+    (
+        "menu_move_off",
+        Said::Satisfied("the last message may scroll off the bottom, as in mutt"),
+        Said::Set(|c| c.ui.menu_move_off = Some(false)),
+    ),
+    (
+        "help",
+        Said::Satisfied("the help bar is on by default"),
+        Said::Set(|c| c.ui.help = Some(false)),
+    ),
+    (
+        "reverse_realname",
+        Said::Satisfied("the name comes over with the address"),
+        Said::Set(|c| c.identity.reverse_realname = Some(false)),
+    ),
+    (
+        "narrow_tree",
+        Said::Satisfied("rmut's tree is two columns a level already"),
+        Said::Differs("rmut's tree is two columns a level, wide or not"),
+    ),
+    (
+        "confirmappend",
+        Said::Set(|c| c.mail.confirmappend = true),
+        Said::Satisfied("rmut adds to an existing mailbox without asking"),
+    ),
+    (
+        "save_name",
+        Said::Set(|c| c.mail.save_name = true),
+        Said::Satisfied("the save prompt offers [mail] save, as rmut always has"),
+    ),
+    (
+        "force_name",
+        Said::Set(|c| c.mail.force_name = true),
+        Said::Satisfied("rmut offers a named mailbox only when it exists"),
+    ),
+    (
+        "pager_stop",
+        Said::Set(|c| c.pager.pager_stop = true),
+        Said::Satisfied("paging past the end opens the next message, as in mutt"),
+    ),
+    (
+        "markers",
+        Said::Satisfied("rmut marks wrapped lines with + already"),
+        Said::Set(|c| c.pager.markers = Some(false)),
+    ),
+    (
+        "smart_wrap",
+        Said::Satisfied("rmut wraps at word boundaries already"),
+        Said::Set(|c| c.pager.smart_wrap = Some(false)),
+    ),
+    (
+        "collapse_unread",
+        Said::Satisfied("rmut folds every thread, as mutt does by default"),
+        Said::Set(|c| c.index.collapse_unread = Some(false)),
+    ),
+    (
+        "uncollapse_jump",
+        Said::Set(|c| c.index.uncollapse_jump = true),
+        Said::Satisfied("unfolding keeps the cursor where it was, as in mutt"),
+    ),
+    (
+        "hide_thread_subject",
+        Said::Set(|c| c.index.hide_thread_subject = Some(true)),
+        Said::Satisfied("rmut shows every subject in a thread by default"),
+    ),
+    (
+        "sidebar_visible",
+        Said::Set(|c| c.sidebar.visible = true),
+        Said::Satisfied("the sidebar is hidden until B shows it"),
+    ),
+    (
+        "wrap_search",
+        Said::Satisfied("search wraps around by default, as in mutt"),
+        Said::Set(|c| c.mail.wrap_search = Some(false)),
+    ),
+    (
+        "sort_re",
+        Said::Satisfied("only a Re: subject is grouped, as mutt has it"),
+        Said::Set(|c| c.index.sort_re = Some(false)),
+    ),
+    (
+        "forward_quote",
+        Said::Set(|c| c.mail.forward_quote = true),
+        Said::Satisfied("a forward comes in unquoted, as in mutt"),
+    ),
+    (
+        "sig_on_top",
+        Said::Set(|c| c.mail.sig_on_top = Some(true)),
+        Said::Satisfied("the signature goes below the quote, as in mutt"),
+    ),
+    (
+        "user_agent",
+        Said::Set(|c| c.mail.user_agent = Some(true)),
+        Said::Satisfied("rmut adds no User-Agent by default"),
+    ),
+    (
+        "abort_unmodified",
+        Said::Satisfied("an untouched first edit drops the draft already"),
+        Said::Set(|c| c.mail.abort_unmodified = Some(false)),
+    ),
+    (
+        "imap_list_subscribed",
+        Said::Set(|c| c.mail.imap_list_subscribed = true),
+        Said::Satisfied("listing every folder is rmut's default"),
+    ),
+    (
+        "fast_reply",
+        Said::Set(|c| c.mail.fast_reply = true),
+        Said::Satisfied("prompting is rmut's default"),
+    ),
+    (
+        "autoedit",
+        Said::Set(|c| c.mail.autoedit = true),
+        Said::Satisfied("prompting is rmut's default"),
+    ),
+    (
+        "copy",
+        Said::Satisfied("the sent copy is rmut's default"),
+        Said::Set(|c| c.mail.copy = Some(false)),
+    ),
+    (
+        "menu_scroll",
+        Said::Satisfied("the index scrolls a line at a time by default"),
+        Said::Set(|c| c.ui.menu_scroll = Some(false)),
+    ),
+];
+
 impl State {
     fn skip(&mut self, line: &str, why: &str) {
         self.skipped.push(format!("{line}  ({why})"));
@@ -510,6 +745,15 @@ impl State {
     }
 
     fn set(&mut self, name: &str, value: &str, line: &str) {
+        // The flags whose yes and no each come to one thing.
+        if let Some((_, yes, no)) = FLAGS.iter().find(|(flag, _, _)| *flag == name) {
+            match if is_yes(value) { yes } else { no } {
+                Said::Satisfied(why) => self.satisfy(line, why),
+                Said::Differs(why) => self.differently(line, why),
+                Said::Set(set) => set(&mut self.cfg),
+            }
+            return;
+        }
         let v = value.to_string();
         match name {
             "from" => {
@@ -540,13 +784,6 @@ impl State {
             "reflow_text" => {
                 self.cfg.pager.reflow_text = (!is_yes(value)).then_some(false);
             }
-            "reverse_name" => {
-                if is_yes(&v) {
-                    self.cfg.identity.reverse_name = true;
-                } else {
-                    self.satisfy(line, "off is rmut's default");
-                }
-            }
             "folder" => self.folder = Some(v),
             "spoolfile" => self.spoolfile = Some(v),
             "crypt_protected_headers_write" => {
@@ -561,52 +798,17 @@ impl State {
                 line,
                 "rmut lets mailparse decode declared charsets; undeclared 8-bit is read as UTF-8",
             ),
-            "edit_headers" => {
-                if is_yes(&v) {
-                    self.cfg.mail.edit_headers = Some(true);
-                } else {
-                    self.satisfy(line, "off is rmut's default too");
-                }
-            }
             // One title format sets both, the window's and the icon's.
             "ts_icon_format" => self.set("ts_status_format", value, line),
-            "status_on_top" => {
-                if is_yes(value) {
-                    self.cfg.ui.status_on_top = Some(true);
-                } else {
-                    self.satisfy(line, "the status bar sits at the bottom, as rmut has it");
-                }
-            }
-            "arrow_cursor" => {
-                if is_yes(value) {
-                    self.cfg.ui.arrow_cursor = Some(true);
-                } else {
-                    self.satisfy(line, "rmut marks the selection with reverse video by default");
-                }
-            }
             "save_history" | "history" => self.differently(
                 line,
                 "rmut keeps 100 entries per prompt; set [ui] history_file to persist them",
             ),
-            "ts_enabled" => {
-                if is_yes(value) {
-                    self.cfg.ui.set_title = Some(true);
-                } else {
-                    self.satisfy(line, "rmut leaves the terminal title alone by default");
-                }
-            }
             "imap_user" => self.imap_user = Some(v),
             "smtp_url" => self.smtp_url = Some(v),
             "imap_pass" => self.imap_pass = Some(v),
             "smtp_pass" => self.smtp_pass = Some(v),
             "certificate_file" | "ssl_ca_certificates_file" => self.cfg.net.certificate_file = Some(v),
-            "ssl_usesystemcerts" => {
-                if is_yes(&v) {
-                    self.satisfy(line, "rmut trusts the OS store by default");
-                } else {
-                    self.cfg.net.system_cas = false;
-                }
-            }
             "ssl_verify_host" | "ssl_verify_dates" => {
                 // rmut always verifies; it has no interactive
                 // accept-once, so a `no` here cannot be honoured.
@@ -698,13 +900,6 @@ impl State {
                 }
                 Err(_) => self.skip(line, "not a number"),
             },
-            "tilde" => {
-                if is_yes(&v) {
-                    self.cfg.pager.tilde = true;
-                } else {
-                    self.satisfy(line, "no tilde padding is rmut's default");
-                }
-            }
             "mime_forward" => {
                 let m = v.to_lowercase();
                 if m.starts_with("ask") {
@@ -727,71 +922,8 @@ impl State {
                 }
                 Err(_) => self.skip(line, "connect_timeout wants a number"),
             },
-            "beep" => {
-                if is_yes(&v) {
-                    self.satisfy(line, "beeping on errors is rmut's default");
-                } else {
-                    self.cfg.ui.beep = false;
-                }
-            }
-            "beep_new" => {
-                if is_yes(value) {
-                    self.cfg.ui.beep_new = true;
-                } else {
-                    self.satisfy(line, "an arrival rings no bell of its own");
-                }
-            }
-            "wait_key" => {
-                if is_yes(value) {
-                    self.satisfy(line, "a shell escape waits for Enter already");
-                } else {
-                    self.cfg.ui.wait_key = Some(false);
-                }
-            }
-            "mark_old" => {
-                if is_yes(value) {
-                    self.satisfy(line, "unread mail ages to old on the way out, as in mutt");
-                } else {
-                    self.cfg.mail.mark_old = Some(false);
-                }
-            }
-            "delete_untag" => {
-                if is_yes(value) {
-                    self.satisfy(line, "deleting a tagged message untags it, as in mutt");
-                } else {
-                    self.cfg.mail.delete_untag = Some(false);
-                }
-            }
-            "flag_safe" => {
-                if is_yes(value) {
-                    self.cfg.mail.flag_safe = true;
-                } else {
-                    self.satisfy(line, "flagged messages can be deleted, as in mutt");
-                }
-            }
-            "maildir_trash" => {
-                if is_yes(value) {
-                    self.cfg.mail.maildir_trash = true;
-                } else {
-                    self.satisfy(line, "a purge unlinks, as in mutt");
-                }
-            }
             "keep_flagged" => {
                 self.differently(line, "rmut has no $move: nothing leaves the spool on its own");
-            }
-            "uncollapse_new" => {
-                if is_yes(value) {
-                    self.satisfy(line, "a folded thread unfolds when it grows, as in mutt");
-                } else {
-                    self.cfg.index.uncollapse_new = Some(false);
-                }
-            }
-            "hide_limited" | "hide_top_limited" => {
-                if is_yes(value) {
-                    self.satisfy(line, "rmut never marks limited-out messages in the tree");
-                } else {
-                    self.differently(line, "rmut's tree shows only what the limit shows");
-                }
             }
             "thread_received" => {
                 self.differently(
@@ -799,39 +931,11 @@ impl State {
                     "rmut threads by References only; there is no subject threading to date",
                 );
             }
-            "mail_check_recent" => {
-                if is_yes(value) {
-                    self.satisfy(line, "only a mailbox that grew is announced, as in mutt");
-                } else {
-                    self.cfg.mail.mail_check_recent = Some(false);
-                }
-            }
-            "check_new" => {
-                if is_yes(value) {
-                    self.satisfy(line, "the open maildir is rescanned as it changes, as in mutt");
-                } else {
-                    self.cfg.mail.check_new = Some(false);
-                }
-            }
-            "menu_move_off" => {
-                if is_yes(value) {
-                    self.satisfy(line, "the last message may scroll off the bottom, as in mutt");
-                } else {
-                    self.cfg.ui.menu_move_off = Some(false);
-                }
-            }
             "menu_context" => match v.parse::<usize>() {
                 Ok(0) => self.satisfy(line, "no context lines is the default"),
                 Ok(n) => self.cfg.ui.menu_context = n,
                 Err(_) => self.skip(line, "menu_context wants a number"),
             },
-            "help" => {
-                if is_yes(value) {
-                    self.satisfy(line, "the help bar is on by default");
-                } else {
-                    self.cfg.ui.help = Some(false);
-                }
-            }
             "sort_browser" => match v.as_str() {
                 "alpha" => self.satisfy(line, "the browser sorts by name by default"),
                 _ => self.cfg.ui.sort_browser = Some(v.clone()),
@@ -858,13 +962,6 @@ impl State {
                     "ask-no" => self.satisfy(line, "p asks first, with Enter declining"),
                     "yes" | "no" | "ask-yes" => self.cfg.mail.print_confirm = want.parse().ok(),
                     _ => self.skip(line, "print wants yes / no / ask-yes / ask-no"),
-                }
-            }
-            "reverse_realname" => {
-                if is_yes(value) {
-                    self.satisfy(line, "the name comes over with the address");
-                } else {
-                    self.cfg.identity.reverse_realname = Some(false);
                 }
             }
             "timeout" => self.differently(
@@ -898,13 +995,6 @@ impl State {
                     self.skip(line, "rmut cannot draw messages it does not have");
                 }
             }
-            "narrow_tree" => {
-                if is_yes(value) {
-                    self.satisfy(line, "rmut's tree is two columns a level already");
-                } else {
-                    self.differently(line, "rmut's tree is two columns a level, wide or not");
-                }
-            }
             "quit" => {
                 let want = v.trim().to_lowercase();
                 match want.as_str() {
@@ -931,27 +1021,6 @@ impl State {
                     _ => self.skip(line, "recall wants yes / no / ask-yes / ask-no"),
                 }
             }
-            "confirmappend" => {
-                if is_yes(value) {
-                    self.cfg.mail.confirmappend = true;
-                } else {
-                    self.satisfy(line, "rmut adds to an existing mailbox without asking");
-                }
-            }
-            "save_name" => {
-                if is_yes(value) {
-                    self.cfg.mail.save_name = true;
-                } else {
-                    self.satisfy(line, "the save prompt offers [mail] save, as rmut always has");
-                }
-            }
-            "force_name" => {
-                if is_yes(value) {
-                    self.cfg.mail.force_name = true;
-                } else {
-                    self.satisfy(line, "rmut offers a named mailbox only when it exists");
-                }
-            }
             "move" => {
                 if is_yes(value) {
                     self.differently(
@@ -960,55 +1029,6 @@ impl State {
                     );
                 } else {
                     self.satisfy(line, "rmut leaves read mail where it is");
-                }
-            }
-            "pager_stop" => {
-                if is_yes(value) {
-                    self.cfg.pager.pager_stop = true;
-                } else {
-                    self.satisfy(line, "paging past the end opens the next message, as in mutt");
-                }
-            }
-            "markers" => {
-                if is_yes(value) {
-                    self.satisfy(line, "rmut marks wrapped lines with + already");
-                } else {
-                    self.cfg.pager.markers = Some(false);
-                }
-            }
-            "smart_wrap" => {
-                if is_yes(value) {
-                    self.satisfy(line, "rmut wraps at word boundaries already");
-                } else {
-                    self.cfg.pager.smart_wrap = Some(false);
-                }
-            }
-            "collapse_unread" => {
-                if is_yes(value) {
-                    self.satisfy(line, "rmut folds every thread, as mutt does by default");
-                } else {
-                    self.cfg.index.collapse_unread = Some(false);
-                }
-            }
-            "uncollapse_jump" => {
-                if is_yes(value) {
-                    self.cfg.index.uncollapse_jump = true;
-                } else {
-                    self.satisfy(line, "unfolding keeps the cursor where it was, as in mutt");
-                }
-            }
-            "hide_thread_subject" => {
-                if is_yes(value) {
-                    self.cfg.index.hide_thread_subject = Some(true);
-                } else {
-                    self.satisfy(line, "rmut shows every subject in a thread by default");
-                }
-            }
-            "sidebar_visible" => {
-                if is_yes(value) {
-                    self.cfg.sidebar.visible = true;
-                } else {
-                    self.satisfy(line, "the sidebar is hidden until B shows it");
                 }
             }
             "sidebar_width" => match v.trim().parse::<u16>() {
@@ -1052,20 +1072,6 @@ impl State {
                 line,
                 "an empty [filters] command takes the mailcap one, per type",
             ),
-            "wrap_search" => {
-                if is_yes(value) {
-                    self.satisfy(line, "search wraps around by default, as in mutt");
-                } else {
-                    self.cfg.mail.wrap_search = Some(false);
-                }
-            }
-            "sort_re" => {
-                if is_yes(value) {
-                    self.satisfy(line, "only a Re: subject is grouped, as mutt has it");
-                } else {
-                    self.cfg.index.sort_re = Some(false);
-                }
-            }
             "include" => {
                 // mutt's quadoption: yes / no / ask-yes / ask-no.
                 let want = v.trim().to_lowercase();
@@ -1074,31 +1080,10 @@ impl State {
                     _ => self.skip(line, "include wants yes / no / ask-yes / ask-no"),
                 }
             }
-            "forward_quote" => {
-                if is_yes(value) {
-                    self.cfg.mail.forward_quote = true;
-                } else {
-                    self.satisfy(line, "a forward comes in unquoted, as in mutt");
-                }
-            }
-            "sig_on_top" => {
-                if is_yes(value) {
-                    self.cfg.mail.sig_on_top = Some(true);
-                } else {
-                    self.satisfy(line, "the signature goes below the quote, as in mutt");
-                }
-            }
             "use_domain" => self.differently(
                 line,
                 "rmut takes the Message-ID host from the system name or [mail] hostname",
             ),
-            "user_agent" => {
-                if is_yes(value) {
-                    self.cfg.mail.user_agent = Some(true);
-                } else {
-                    self.satisfy(line, "rmut adds no User-Agent by default");
-                }
-            }
             "sig_dashes" => {
                 if !is_yes(value) {
                     self.cfg.mail.sig_dashes = Some(false);
@@ -1112,13 +1097,6 @@ impl State {
                     "ask-yes" => self.satisfy(line, "rmut asks, with Enter aborting"),
                     "yes" | "no" | "ask-no" => self.cfg.mail.abort_nosubject = want.parse().ok(),
                     _ => self.skip(line, "abort_nosubject wants yes / no / ask-yes / ask-no"),
-                }
-            }
-            "abort_unmodified" => {
-                if is_yes(value) {
-                    self.satisfy(line, "an untouched first edit drops the draft already");
-                } else {
-                    self.cfg.mail.abort_unmodified = Some(false);
                 }
             }
             "reply_to" => {
@@ -1135,34 +1113,6 @@ impl State {
                     self.satisfy(line, "a group reply honors Mail-Followup-To already");
                 } else {
                     self.skip(line, "rmut always honors a sender's Mail-Followup-To");
-                }
-            }
-            "imap_list_subscribed" => {
-                if is_yes(&v) {
-                    self.cfg.mail.imap_list_subscribed = true;
-                } else {
-                    self.satisfy(line, "listing every folder is rmut's default");
-                }
-            }
-            "fast_reply" => {
-                if is_yes(&v) {
-                    self.cfg.mail.fast_reply = true;
-                } else {
-                    self.satisfy(line, "prompting is rmut's default");
-                }
-            }
-            "autoedit" => {
-                if is_yes(&v) {
-                    self.cfg.mail.autoedit = true;
-                } else {
-                    self.satisfy(line, "prompting is rmut's default");
-                }
-            }
-            "copy" => {
-                if is_yes(&v) {
-                    self.satisfy(line, "the sent copy is rmut's default");
-                } else {
-                    self.cfg.mail.copy = Some(false);
                 }
             }
             "forward_decode" => {
@@ -1211,13 +1161,6 @@ impl State {
                     self.satisfy(line, "fetches use BODY.PEEK; \\Seen is set only on sync");
                 } else {
                     self.skip(line, "rmut never marks messages read while fetching");
-                }
-            }
-            "menu_scroll" => {
-                if is_yes(value) {
-                    self.satisfy(line, "the index scrolls a line at a time by default");
-                } else {
-                    self.cfg.ui.menu_scroll = Some(false);
                 }
             }
             "imap_authenticators" | "smtp_authenticators" => {
