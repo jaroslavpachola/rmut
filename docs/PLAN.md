@@ -3623,8 +3623,12 @@ Mail lost or wrong:
       past the recall question, and the To: prompt of the new message
       takes it; both query menus call it instead of writing into
       whatever prompt came up. A window test fails on the old code
-- [ ] A raw edit whose temp file cannot be read stores an empty
+- [x] A raw edit whose temp file cannot be read stores an empty
       message (`unwrap_or_default`, both fronts)
+      Done: `Session::finish_raw_edit` is the end of a raw edit for
+      both fronts; a copy that cannot be read back is an error and the
+      message stays. A session test holds it (the fronts' copies sat
+      in their private editor plumbing, which no test reached)
 - [ ] The window replays queued menu clicks while an editor runs, so
       Reply from the menu bar starts a second editor and drops the
       first one's draft

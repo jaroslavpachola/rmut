@@ -125,17 +125,9 @@ impl App {
         };
         let editor = self.session.config.mail.editor_command();
         let status = run_editor(terminal, &editor, &temp);
-        let edited = std::fs::read(&temp).unwrap_or_default();
-        let _ = std::fs::remove_file(&temp);
-        if !matches!(status, Ok(s) if s.success()) {
-            self.error("editor failed, message unchanged");
-            return;
-        }
-        if edited == original {
-            self.note("message unchanged");
-            return;
-        }
-        self.session.store_edited(&path, &edited);
+        let success = matches!(status, Ok(s) if s.success());
+        self.session
+            .finish_raw_edit(&path, &temp, &original, success);
         self.refresh_sidebar();
     }
 

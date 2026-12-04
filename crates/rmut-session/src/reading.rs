@@ -6,6 +6,26 @@ use super::*;
 use std::fmt::Write as _;
 
 impl Session {
+    /// The end of a raw edit (mutt's edit-message): the editor has
+    /// worked on `temp`, a copy of `original`, the message at `path`.
+    /// The copy goes back over the message only when the editor
+    /// succeeded, the copy reads back, and it changed; a copy that
+    /// cannot be read is an error, never an empty message. The copy
+    /// is removed either way.
+    pub fn finish_raw_edit(&mut self, path: &Path, temp: &Path, original: &[u8], success: bool) {
+        let edited = std::fs::read(temp);
+        let _ = std::fs::remove_file(temp);
+        match edited {
+            _ if !success => self.error("editor failed, message unchanged"),
+            Err(err) => self.error(format!(
+                "cannot read the edited copy {}: {err}; message unchanged",
+                temp.display()
+            )),
+            Ok(edited) if edited == original => self.note("message unchanged"),
+            Ok(edited) => self.store_edited(path, &edited),
+        }
+    }
+
     /// Put an edited message back: on IMAP the edited copy is
     /// appended and the original marked deleted (mutt does the same,
     /// since a message on a server cannot be rewritten in place),

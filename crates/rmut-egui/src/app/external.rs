@@ -433,16 +433,9 @@ impl Gui {
                 temp,
                 original,
             } => {
-                let edited = std::fs::read(&temp).unwrap_or_default();
-                let _ = std::fs::remove_file(&temp);
-                if !success {
-                    self.error("editor failed, message unchanged");
-                } else if edited == original {
-                    self.note("message unchanged");
-                } else {
-                    self.session.store_edited(&orig, &edited);
-                    self.refresh_sidebar();
-                }
+                self.session
+                    .finish_raw_edit(&orig, &temp, &original, success);
+                self.refresh_sidebar();
             }
             PendingEdit::Shell(label) => {
                 if success {

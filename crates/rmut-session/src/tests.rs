@@ -2887,6 +2887,30 @@ fn leaving_waits_for_pending_deletions() {
     assert!(f.is_deleted("one"));
 }
 
+/// A raw edit whose copy cannot be read back leaves the message as
+/// it was and says why; the fronts read it with unwrap_or_default and
+/// wrote the message over with nothing.
+#[test]
+fn a_raw_edit_that_cannot_be_read_back_changes_nothing() {
+    let mut f = Fixture::new(&["one"]);
+    f.select("one");
+    let path = f.session.selected_path().unwrap();
+    let original = fs::read(&path).unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let temp = scratch.path().join("gone.eml");
+    f.session.finish_raw_edit(&path, &temp, &original, true);
+    assert!(
+        f.log.said("cannot read the edited copy"),
+        "{}",
+        f.log.last_text()
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    // A copy that reads back changed goes over the message.
+    fs::write(&temp, b"Subject: one\n\nedited\n").unwrap();
+    f.session.finish_raw_edit(&path, &temp, &original, true);
+    assert!(!temp.exists(), "the copy is removed");
+}
+
 #[test]
 fn next_unread_mailbox_finds_the_next_with_new_mail() {
     let quiet = tempfile::tempdir().unwrap();
