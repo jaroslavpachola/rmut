@@ -1498,6 +1498,33 @@ fn leaving_marks_new_mail_old() {
     assert_eq!(fs::read_dir(dir.path().join("cur")).unwrap().count(), 1);
 }
 
+/// An address picked in the query menu is the To: of the new message
+/// even when $recall asks first: n goes on to a To: that holds it.
+#[test]
+fn a_queried_address_survives_the_recall_question() {
+    let postponed = tempfile::tempdir().unwrap();
+    rmut_core::maildir::create(postponed.path()).unwrap();
+    rmut_core::maildir::deliver(
+        postponed.path(),
+        b"To: jane@example.com\nSubject: half done\n\nbody\n",
+        rmut_core::maildir::Flags::default(),
+    )
+    .unwrap();
+    let (_dir, mut gui) = fixture(&["one"]);
+    gui.session.config.mail.postponed = Some(postponed.path().display().to_string());
+    gui.mode = Mode::Query {
+        results: vec!["Sam <sam@example.com>".into()],
+        sel: 0,
+    };
+    key(&mut gui, KeyCode::Enter);
+    press(&mut gui, "n");
+    let Some(crate::app::Prompt::Line { label, edit, .. }) = &gui.prompt else {
+        panic!("a line prompt after n");
+    };
+    assert_eq!(label, "To: ");
+    assert_eq!(edit.buf, "Sam <sam@example.com>");
+}
+
 #[test]
 fn paging_past_the_end_reads_on() {
     let (_dir, mut gui) = fixture(&["one", "two"]);

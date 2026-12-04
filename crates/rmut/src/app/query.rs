@@ -41,10 +41,8 @@ impl App {
                 let Some(addr) = addr else { return };
                 self.mode = Mode::Index;
                 // The normal compose chain, with To prefilled.
-                self.start_compose(ComposeKind::New);
-                if let Some(Prompt::Line { edit, .. }) = &mut self.prompt {
-                    edit.set(&addr);
-                }
+                let ask = self.session.start_compose_to(&addr);
+                self.open_ask(ask);
             }
             _ => {}
         }

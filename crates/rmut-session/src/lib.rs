@@ -740,6 +740,9 @@ pub struct Session {
     /// A forward's draft, built, while $forward_edit asks whether it
     /// goes to the editor.
     parked_forward: Option<Compose>,
+    /// The To: a new message starts with (the query menu's pick), kept
+    /// past the $recall question for the To: prompt that follows it.
+    to_seed: Option<String>,
     /// $fcc_attach asked, and answered, for the send in progress.
     fcc_attach_answer: Option<bool>,
     /// `$triage_command` at work on its own thread.
@@ -981,6 +984,7 @@ impl Session {
             draft: None,
             staged: None,
             parked_forward: None,
+            to_seed: None,
             fcc_attach_answer: None,
             triage_run: None,
             attach_confirmed: false,

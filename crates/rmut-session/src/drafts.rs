@@ -28,6 +28,18 @@ impl Session {
     /// hears [`FrontOp::Recall`](crate::FrontOp::Recall)), and ask, the
     /// default, asks.
     pub fn start_compose(&mut self, kind: ComposeKind) -> Option<Ask> {
+        self.to_seed = None;
+        self.compose_kind(kind)
+    }
+
+    /// A new message to `to` (the query menu's pick): the To: prompt
+    /// holds it, the $recall question first or not.
+    pub fn start_compose_to(&mut self, to: &str) -> Option<Ask> {
+        self.to_seed = Some(to.to_string());
+        self.compose_kind(ComposeKind::New)
+    }
+
+    fn compose_kind(&mut self, kind: ComposeKind) -> Option<Ask> {
         if kind == ComposeKind::New && self.has_postponed() {
             match self.config.mail.recall.unwrap_or(Quad::AskYes) {
                 Quad::No => {}
@@ -276,7 +288,8 @@ impl Session {
                 .as_ref()
                 .and_then(|b| self.list_target(b))
                 .unwrap_or_default(),
-            ComposeKind::New | ComposeKind::Forward => String::new(),
+            ComposeKind::New => self.to_seed.take().unwrap_or_default(),
+            ComposeKind::Forward => String::new(),
         };
         // mutt's $fast_reply: replies take the prefills without the
         // To and Subject prompts (forwards still need a recipient).

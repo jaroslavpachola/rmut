@@ -3616,9 +3616,13 @@ Mail lost or wrong:
       cleared, the flag changes written, the switch. `ready_to_leave`
       no longer queues a second sync when asked twice. A window test
       (new mail left in new/) fails on the old code
-- [ ] An address picked in the query menu is lost when $recall asks
+- [x] An address picked in the query menu is lost when $recall asks
       first (both fronts fill it into the prompt only if that prompt
       is a line prompt)
+      Done: `Session::start_compose_to` keeps the pick as the To: seed
+      past the recall question, and the To: prompt of the new message
+      takes it; both query menus call it instead of writing into
+      whatever prompt came up. A window test fails on the old code
 - [ ] A raw edit whose temp file cannot be read stores an empty
       message (`unwrap_or_default`, both fronts)
 - [ ] The window replays queued menu clicks while an editor runs, so
