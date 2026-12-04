@@ -510,7 +510,7 @@ impl App {
                 break;
             }
             if mem::take(&mut self.redraw) {
-                terminal.clear()?;
+                external::repaint_all(terminal)?;
             }
             self.session.sync_message_hooks();
             // Whatever the connection has finished carries on here,

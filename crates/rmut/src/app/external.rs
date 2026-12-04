@@ -19,8 +19,23 @@ pub(super) fn released<R>(terminal: &mut DefaultTerminal, f: impl FnOnce() -> R)
         std::io::stdout(),
         ratatui::crossterm::terminal::EnterAlternateScreen
     );
-    let _ = terminal.clear();
+    let _ = repaint_all(terminal);
     out
+}
+
+/// Wipe the screen and have the next draw paint every cell. Not
+/// `Terminal::clear`: since ratatui 0.30 it asks the terminal where
+/// its cursor is and waits for the answer, which costs a round trip
+/// per Ctrl+L and fails (ending the program) where nothing answers,
+/// as in a pty that does not speak for a terminal. Swapping the
+/// buffers twice leaves the "previous" one empty, so the next diff
+/// covers the whole screen.
+pub(super) fn repaint_all(terminal: &mut DefaultTerminal) -> std::io::Result<()> {
+    use ratatui::backend::{Backend as _, ClearType};
+    terminal.backend_mut().clear_region(ClearType::All)?;
+    terminal.swap_buffers();
+    terminal.swap_buffers();
+    Ok(())
 }
 
 /// The editor on `path`, the terminal handed over while it runs.
