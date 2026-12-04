@@ -3551,9 +3551,15 @@ Mail lost or wrong:
       deletion it restores; the pager deletes through
       `DeleteRules::mark`. A session test and a front test fail on
       the old code
-- [ ] The IMAP `retry` wrapper says everything it wraps is idempotent,
+- [x] The IMAP `retry` wrapper says everything it wraps is idempotent,
       but APPEND, COPY and CREATE/DELETE/RENAME go through it: a drop
       after the server took the command duplicates the Fcc or copy
+      Done: those go through the new `Remote::once`, which proves the
+      connection alive with a NOOP (retried, so a socket gone stale
+      over a laptop's sleep still reconnects) and then runs the
+      command once; a connection lost under it is the error. Subscribe
+      and delete-and-expunge can run twice and keep the retry. Two
+      tests against the scripted server fail on the old code
 - [ ] Cache body writes truncate then write (remote.rs), so a full
       disk leaves a cut message without the partial marker, never
       fetched again; partials go straight into `new/`

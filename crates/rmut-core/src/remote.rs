@@ -379,8 +379,10 @@ impl Remote {
     }
 
     /// Run an IMAP operation, reconnecting and retrying once when the
-    /// connection died under us (laptop sleep, server timeout). Every
-    /// operation this wraps is idempotent.
+    /// connection died under us (laptop sleep, server timeout). Only
+    /// for operations that can run twice to the same effect: a read, a
+    /// flag store, an expunge. One that cannot goes through
+    /// [`Remote::once`].
     fn retry<T>(
         &mut self,
         mut op: impl FnMut(&mut Client, &Path, &mut Progress) -> Result<T>,
@@ -402,6 +404,20 @@ impl Remote {
                     .with_context(|| format!("reconnect after: {err:#}"))?;
                 op(&mut self.client, &self.cache, &mut self.progress)
             }
+            other => other,
+        }
+    }
+
+    /// Run an operation that must not run twice (APPEND, COPY, CREATE,
+    /// DELETE, RENAME): the connection is proved alive by a NOOP first,
+    /// which the retry may reconnect for (a socket gone stale while the
+    /// laptop slept), and then the operation runs once. If the
+    /// connection dies under it, the server may have done it already,
+    /// so that is the error rather than a second try.
+    fn once<T>(&mut self, op: impl FnOnce(&mut Client) -> Result<T>) -> Result<T> {
+        self.retry(|client, _, _| client.noop_changes().map(|_| ()))?;
+        match op(&mut self.client) {
+            Err(err) if self.cutoff.was_cut() => Err(err.context("aborted")),
             other => other,
         }
     }
@@ -602,7 +618,7 @@ impl Remote {
         ensure!(uids.len() == paths.len(), "unrecognized cache filename");
         let folder = clean_mailbox(mailbox);
         let set = uids.join(",");
-        self.retry(|client, _, _| client.uid_copy(&set, &folder))
+        self.once(|client| client.uid_copy(&set, &folder))
     }
 
     /// Mark the given cached messages \Deleted and expunge them.
@@ -626,18 +642,18 @@ impl Remote {
     /// effects are the server's business.
     pub fn create_folder(&mut self, name: &str) -> Result<()> {
         let name = clean_mailbox(name);
-        self.retry(move |client, _, _| client.create_mailbox(&name))
+        self.once(move |client| client.create_mailbox(&name))
     }
 
     pub fn delete_folder(&mut self, name: &str) -> Result<()> {
         let name = clean_mailbox(name);
-        self.retry(move |client, _, _| client.delete_mailbox(&name))
+        self.once(move |client| client.delete_mailbox(&name))
     }
 
     pub fn rename_folder(&mut self, from: &str, to: &str) -> Result<()> {
         let from = clean_mailbox(from);
         let to = clean_mailbox(to);
-        self.retry(move |client, _, _| client.rename_mailbox(&from, &to))
+        self.once(move |client| client.rename_mailbox(&from, &to))
     }
 
     pub fn subscribe_folder(&mut self, name: &str, on: bool) -> Result<()> {
@@ -694,7 +710,7 @@ impl Remote {
     /// APPEND a message into another folder of this account (`s` save).
     pub fn append_to(&mut self, mailbox: &str, flags: Flags, body: &[u8]) -> Result<String> {
         let folder = clean_mailbox(mailbox);
-        self.retry(|client, _, _| client.append(&folder, flags, body))?;
+        self.once(|client| client.append(&folder, flags, body))?;
         Ok(folder)
     }
 
@@ -704,7 +720,7 @@ impl Remote {
             seen: true,
             ..Default::default()
         };
-        self.retry(|client, _, _| client.append(&folder, flags, body))?;
+        self.once(|client| client.append(&folder, flags, body))?;
         Ok(folder)
     }
 
@@ -1211,6 +1227,8 @@ mod tests {
             String::new(),
         ));
         script.push(Expect::new("EXPUNGE", String::new()));
+        // An APPEND is not retried, so the connection is proved first.
+        script.push(Expect::new("NOOP", String::new()));
         script.push(Expect::new("APPEND \"Sent\" (\\Seen)", String::new()));
         let (port, handle) = testserver::imap(script);
         let ((), _tmp) = in_cache(|base| {
@@ -1254,6 +1272,45 @@ mod tests {
         let ((), _tmp) = in_cache(|base| {
             let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
             assert_eq!(remote.check_new().unwrap(), 0);
+        });
+        handle.join().unwrap();
+    }
+
+    /// An APPEND the server took and never answered is not sent
+    /// again on a fresh connection: that would file the Fcc twice. The
+    /// connection is proved alive first instead, so the usual case, a
+    /// socket gone stale while the laptop slept, still reconnects.
+    #[test]
+    fn a_dropped_append_is_not_sent_twice() {
+        let mut script = open_script();
+        script.push(Expect::new("NOOP", String::new()));
+        script.push(Expect::drop_conn("APPEND \"Sent\" (\\Seen)"));
+        let (port, handle) = testserver::imap(script);
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+            assert!(remote.append_sent(b"From: a@b\r\n\r\nx\r\n").is_err());
+        });
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn a_stale_connection_still_appends_once() {
+        let mut script = open_script();
+        script.push(Expect::drop_conn("NOOP"));
+        script.push(Expect::new("LOGIN", String::new()));
+        script.push(Expect::new(
+            "SELECT \"INBOX\"",
+            "* 2 EXISTS\r\n* OK [UIDVALIDITY 42] ok\r\n".into(),
+        ));
+        script.push(Expect::new("NOOP", String::new()));
+        script.push(Expect::new("APPEND \"Sent\" (\\Seen)", String::new()));
+        let (port, handle) = testserver::imap(script);
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+            assert_eq!(
+                remote.append_sent(b"From: a@b\r\n\r\nx\r\n").unwrap(),
+                "Sent"
+            );
         });
         handle.join().unwrap();
     }
