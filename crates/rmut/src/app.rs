@@ -711,12 +711,26 @@ impl App {
             self.error(format!("SIGTERM and SIGHUP not caught: {err}"));
         }
         // The way out runs however the loop ended: an error there (a
-        // terminal that went away) must not cost the held mail.
-        let result = self.run_loop(&mut terminal);
+        // terminal that went away) must not cost the held mail, and
+        // neither must a panic, which carries on once it has run.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.run_loop(&mut terminal)
+        }));
         // Whatever is still inside its $undo_send window goes out now:
         // quitting is not cancelling.
         self.exit_notes.extend(self.session.flush_on_exit());
         self.save_history();
+        let result = match result {
+            Ok(result) => result,
+            Err(panic) => {
+                // The panic hook has given the terminal back already;
+                // main will not get to these.
+                for note in &self.exit_notes {
+                    eprintln!("rmut: {note}");
+                }
+                std::panic::resume_unwind(panic);
+            }
+        };
         // A terminal that hung up is not dropped: its Drop shows the
         // cursor again and reports failing with eprintln, which panics
         // on the dead terminal, and the panic hook writes to it too.

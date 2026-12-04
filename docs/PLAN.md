@@ -3635,8 +3635,12 @@ Mail lost or wrong:
       Done: `Gui::click` refuses while a program runs for the window,
       with the note a typed key gets. A window test fails on the old
       code
-- [ ] A panic in the terminal's loop skips `flush_on_exit`: mail held
+- [x] A panic in the terminal's loop skips `flush_on_exit`: mail held
       for $undo_send never goes
+      Done: `App::run` catches the panic, runs the way out (the held
+      mail, the history, the exit notes on stderr) and lets the panic
+      carry on. No test: the loop cannot be made to panic without
+      planting a panic for tests in the binary
 - [ ] SMTP recipients are deduplicated only when adjacent and
       same-case; Message-IDs made in one millisecond collide; a plain
       part with a line over 998 bytes goes out 8bit
