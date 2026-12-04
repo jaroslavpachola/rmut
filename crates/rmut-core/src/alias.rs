@@ -58,23 +58,34 @@ pub fn parse(text: &str) -> HashMap<String, String> {
     map
 }
 
-/// Append `alias nick expansion` to the alias file (create-alias),
-/// creating the file if needed. A repeated nick wins by coming later.
-/// Returns the path written.
-/// The same, into the file the config names.
+/// Append `alias nick expansion` to the alias file the config names
+/// (create-alias), creating the file if needed. A repeated nick wins
+/// by coming later, so an alias is one line whatever it was given: a
+/// nick is one word, and line breaks in the expansion (a From decoded
+/// from a crafted header) become spaces. Returns the path written.
 pub fn append_to(configured: Option<&str>, nick: &str, expansion: &str) -> anyhow::Result<PathBuf> {
     use anyhow::Context;
     use std::io::Write;
+    anyhow::ensure!(
+        !nick.is_empty() && !nick.chars().any(|c| c.is_whitespace() || c.is_control()),
+        "an alias name is one word"
+    );
+    let expansion: String = expansion
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
     let path = path_for(configured).context("no alias file path ($HOME unset)")?;
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("creating {}", parent.display()))?;
     }
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(&path)
         .with_context(|| format!("opening {}", path.display()))?;
-    writeln!(file, "alias {nick} {expansion}")?;
+    writeln!(file, "alias {nick} {}", expansion.trim())
+        .with_context(|| format!("writing {}", path.display()))?;
     Ok(path)
 }
 
@@ -199,6 +210,28 @@ pub fn expand(input: &str, aliases: &HashMap<String, String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A line of the alias file is one alias: a newline in what is
+    /// stored (a From decoded from a crafted header) must not write a
+    /// second line, which would override an alias by coming later.
+    #[test]
+    fn an_alias_is_one_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("aliases");
+        let path = file.to_str().unwrap();
+        append_to(Some(path), "jane", "jane@example.com").unwrap();
+        append_to(
+            Some(path),
+            "sam",
+            "sam@example.com\nalias jane evil@example.com",
+        )
+        .unwrap();
+        let map = load(Some(path));
+        assert_eq!(map["jane"], "jane@example.com");
+        assert_eq!(map["sam"], "sam@example.com alias jane evil@example.com");
+        assert!(append_to(Some(path), "two\nlines", "x@example.com").is_err());
+        assert!(append_to(Some(path), "", "x@example.com").is_err());
+    }
 
     #[test]
     fn complete_matches_nick_prefixes() {

@@ -3509,8 +3509,12 @@ Hostile input:
       format widths parse saturating and pad to at most `MAX_WIDTH`
       (1024). Tests fail on the old code (a debug overflow panic, and
       a 100 MB index line)
-- [ ] `alias::append_to` writes a newline in the expansion through,
+- [x] `alias::append_to` writes a newline in the expansion through,
       so a crafted From can add an alias line that overrides one
+      Done: `append_to` refuses a nick that is not one word and turns
+      control characters in the expansion into spaces, so what it
+      writes is one line; its I/O errors name the file. A test fails
+      on the old code (the crafted line took the alias over)
 
 Mail lost or wrong:
 - [ ] Bounce and forward-as-attachment pass the original through
