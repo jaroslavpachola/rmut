@@ -4169,6 +4169,46 @@ setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
 
+## 2.27.4 (released 2026-12-04)
+
+Fixes for mail that could be lost or go wrong, from the same review.
+
+- A save, copy, pipe, print or bounce that waited for a message's
+  body on IMAP acted on whatever was selected when the body arrived,
+  so `j` pressed meanwhile could save (and delete) the next message.
+  Keys typed while it waits now wait for it.
+- A bounce sends the original byte for byte; a message in Latin-1
+  or another non-UTF-8 charset was damaged on the way.
+- Undeleting a message marked with purge-message (by pattern, by
+  thread, by undo or in the pager) now takes the purge mark off too,
+  so a later delete goes through $trash again. The pager's `d`
+  follows $flag_safe and $delete_untag as the index's does.
+- A dropped connection no longer makes rmut file the Fcc copy twice,
+  copy a message twice, or repeat a folder command.
+- The IMAP cache is written whole, so a full disk cannot leave a cut
+  message that is never fetched again.
+- An Fcc naming another folder of the account (by hand or by
+  fcc-hook) is kept there; it used to fail. The fcc-hook sees the
+  draft's file, a draft that cannot be read comes back instead of
+  vanishing, and no question before a send is asked twice.
+- Switching mailbox while the server still has a copy or a sync to
+  finish waits for it instead of losing it, without stopping the
+  screen.
+- Both front ends leave a mailbox the same way: the window now ages
+  unread mail to old ($mark_old) and drops message-hook settings, and
+  next-unread-mailbox waits for pending deletions.
+- An address picked from the query menu is kept when the recall
+  question comes first.
+- A raw edit whose copy cannot be read back leaves the message
+  alone; it used to empty it.
+- The window ignores menu clicks while an editor runs (one could
+  start a second editor and lose the first draft).
+- A crash in the terminal still sends mail held by $undo_send.
+- Each recipient gets the message once, however often and in
+  whatever case the headers name them; Message-IDs no longer repeat
+  within a millisecond; very long lines go out quoted-printable.
+- The test suite no longer fills `~/.cache/rmut/headers`.
+
 ## 2.27.3 (released 2026-12-04)
 
 Security fixes, from a review of the whole code: mail and links from
