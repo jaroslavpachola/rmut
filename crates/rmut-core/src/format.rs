@@ -87,6 +87,9 @@ pub fn render_status(fmt: &str, width: usize, value_of: &dyn Fn(char) -> String)
 /// The `%[-][min][.max]X` + `%?X?then&else?` machinery over any
 /// specifier set; index lines and the status line share it. Unknown
 /// specifiers should come back as `"%x"` to stay visible.
+/// The widest a `%` field pads to, wider than any screen.
+pub const MAX_WIDTH: usize = 1024;
+
 pub fn render_with(fmt: &str, value_of: &dyn Fn(char) -> String) -> String {
     let mut out = String::new();
     let mut chars = fmt.chars().peekable();
@@ -128,7 +131,7 @@ pub fn render_with(fmt: &str, value_of: &dyn Fn(char) -> String) -> String {
         }
         let mut min = 0usize;
         while let Some(d) = chars.peek().and_then(|c| c.to_digit(10)) {
-            min = min * 10 + d as usize;
+            min = min.saturating_mul(10).saturating_add(d as usize);
             chars.next();
         }
         let mut max = usize::MAX;
@@ -136,7 +139,7 @@ pub fn render_with(fmt: &str, value_of: &dyn Fn(char) -> String) -> String {
             chars.next();
             max = 0;
             while let Some(d) = chars.peek().and_then(|c| c.to_digit(10)) {
-                max = max * 10 + d as usize;
+                max = max.saturating_mul(10).saturating_add(d as usize);
                 chars.next();
             }
         }
@@ -146,7 +149,7 @@ pub fn render_with(fmt: &str, value_of: &dyn Fn(char) -> String) -> String {
         if v.len() > max {
             v.truncate(max);
         }
-        let pad = min.saturating_sub(v.len());
+        let pad = min.min(MAX_WIDTH).saturating_sub(v.len());
         if left {
             out.extend(v);
             out.extend(std::iter::repeat_n(' ', pad));
@@ -193,6 +196,21 @@ mod tests {
             hidden: None,
             subject: "Lunch",
         }
+    }
+
+    /// A width from the config is capped: `%100000000C` would pad
+    /// every index line to a hundred megabytes, and a longer run of
+    /// digits overflowed.
+    #[test]
+    fn widths_are_capped() {
+        let v = |_: char| "x".to_string();
+        assert_eq!(render_with("%100000000C", &v).len(), MAX_WIDTH);
+        assert_eq!(
+            render_with("%99999999999999999999999C", &v).len(),
+            MAX_WIDTH
+        );
+        assert_eq!(render_with("%.99999999999999999999999C", &v), "x");
+        assert_eq!(render_with("%-4C|", &v), "x   |");
     }
 
     #[test]

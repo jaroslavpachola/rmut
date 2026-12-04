@@ -514,18 +514,18 @@ fn parse_unary(toks: &mut Toks, now: i64) -> Result<Pattern, String> {
 fn date_term(spec: &str, now: i64) -> Result<Pattern, String> {
     if let Some(rest) = spec.strip_prefix('<') {
         return Ok(Pattern::Date {
-            min: Some(now - offset_secs(rest)?),
+            min: Some(ago(now, rest)?),
             max: None,
         });
     }
     if let Some(rest) = spec.strip_prefix('>') {
         return Ok(Pattern::Date {
             min: None,
-            max: Some(now - offset_secs(rest)?),
+            max: Some(ago(now, rest)?),
         });
     }
     if let Some(rest) = spec.strip_prefix('=') {
-        let then = now - offset_secs(rest)?;
+        let then = ago(now, rest)?;
         let date = Local
             .timestamp_opt(then, 0)
             .earliest()
@@ -576,7 +576,14 @@ fn offset_secs(s: &str) -> Result<i64, String> {
         'M' => 60,
         _ => return Err(err()),
     };
-    Ok(n * secs)
+    n.checked_mul(secs).ok_or_else(err)
+}
+
+/// `now` less the offset `spec`, refused when that is past what a
+/// date can hold.
+fn ago(now: i64, spec: &str) -> Result<i64, String> {
+    now.checked_sub(offset_secs(spec)?)
+        .ok_or_else(|| format!("date offset {spec:?} out of range"))
 }
 
 /// "DD[/MM[/YYYY]]" → that local day as [start, end) epoch seconds;
@@ -1367,6 +1374,11 @@ mod tests {
         // Two-digit years and short forms parse.
         assert!(parse_at("~d 1/1/26-31/12/26", now).is_ok());
         assert!(parse_at("~d 15", now).is_ok());
+        // An offset past what a date can hold is an error, not an
+        // overflow (a panic in a debug build).
+        assert!(parse_at("~d <99999999999999y", now).is_err());
+        assert!(parse_at("~d >-99999999999999y", now).is_err());
+        assert!(parse_at("~d =9999999999999999M", i64::MIN + 1).is_err());
     }
 
     #[test]

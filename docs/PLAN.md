@@ -3502,8 +3502,13 @@ Hostile input:
       included) and an SMTP reply against the 1 MiB line cap, each an
       error when exceeded. Four tests, three against the scripted
       servers, fail on the old code
-- [ ] `~d` offsets and format widths (`%999999999999C`) are unchecked
+- [x] `~d` offsets and format widths (`%999999999999C`) are unchecked
       arithmetic, the class `~z` was fixed for
+      Done: `offset_secs` multiplies with `checked_mul` and `ago`
+      subtracts with `checked_sub`, an out-of-range offset an error;
+      format widths parse saturating and pad to at most `MAX_WIDTH`
+      (1024). Tests fail on the old code (a debug overflow panic, and
+      a 100 MB index line)
 - [ ] `alias::append_to` writes a newline in the expansion through,
       so a crafted From can add an alias line that overrides one
 
