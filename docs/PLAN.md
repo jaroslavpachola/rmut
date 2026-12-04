@@ -3832,7 +3832,7 @@ Decisions, made going in:
       chooser is written against, and moving means an async runtime
       of rmut's own
 
-## R121: the index and the reading view (done, unreleased)
+## R121: the index and the reading view (done, 2.31.0)
 
 - [x] The structured index for the default `$index_format`
       Done: `rows.rs` paints each row from the envelope: an unread
@@ -4533,6 +4533,23 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.31.0 (released 2026-12-04)
+
+The window's mail list and reading view, modernized (R121).
+
+- With the default `$index_format`, the index is a list of columns:
+  an unread dot, the sender in bold while unread, thread lines that
+  join replies to their parents (dashed where only the subject
+  placed them), a folded thread's count, the subject, the label as
+  a chip, flag and replied marks, and the date as you would say it
+  (14:02 today, Tue this week, 3 Mar this year). The cursor is a
+  soft accent, a tag a bar down the left edge. A `$index_format` of
+  your own is drawn as before.
+- A message reads in a centered column at most 84 characters wide;
+  its headers sit on a card, quoted text has a colored bar for each
+  depth, attachments show as chips with a paperclip, and pictures
+  have rounded corners.
 
 ## 2.30.0 (released 2026-12-04)
 
