@@ -174,8 +174,10 @@ impl Client {
             {
                 sel.exists = n;
             }
-            if let Some(n) = number_after(&line.text, "[UIDVALIDITY ") {
-                sel.uidvalidity = n as u32;
+            if line.text.contains("[UIDVALIDITY ") {
+                sel.uidvalidity = number_after(&line.text, "[UIDVALIDITY ")
+                    .and_then(|n| u32::try_from(n).ok())
+                    .with_context(|| format!("bad UIDVALIDITY: {}", line.text))?;
             }
         }
         Ok(sel)
@@ -333,7 +335,7 @@ impl Client {
         Ok(lines
             .iter()
             .find_map(|l| number_after(&l.text, "UNSEEN "))
-            .unwrap_or(0) as u32)
+            .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)))
     }
 
     /// RFC 2177 IDLE: block until the server announces a change, `stop`
@@ -385,11 +387,13 @@ impl Client {
         self.finish(&tag)
     }
 
-    /// Collect untagged lines until our tagged OK/NO/BAD.
+    /// Collect untagged lines until our tagged OK/NO/BAD, all of them
+    /// together within [`MAX_RESPONSE`].
     fn finish(&mut self, tag: &str) -> Result<Vec<Line>> {
         let mut lines = Vec::new();
+        let mut budget = MAX_RESPONSE;
         loop {
-            let line = read_line(&mut self.conn)?;
+            let line = read_line_within(&mut self.conn, &mut budget)?;
             if let Some(rest) = line
                 .text
                 .strip_prefix(tag)
@@ -417,17 +421,43 @@ impl Client {
     }
 }
 
+/// The most one response may hold, its lines and literals together
+/// (each line counted with some overhead, so a flood of tiny ones is
+/// caught too). Far past a real answer: bodies are fetched fifty at a
+/// time, and a literal is capped at 256 MB of its own. Smaller under
+/// test, so a test can run into it.
+#[cfg(not(test))]
+const MAX_RESPONSE: usize = 1 << 30;
+#[cfg(test)]
+const MAX_RESPONSE: usize = 4 << 20;
+
 fn read_line(conn: &mut Conn) -> Result<Line> {
+    read_line_within(conn, &mut MAX_RESPONSE.clone())
+}
+
+/// One response line with its literals, charged to `budget`: what is
+/// left of [`MAX_RESPONSE`] for the response it belongs to.
+fn read_line_within(conn: &mut Conn, budget: &mut usize) -> Result<Line> {
+    let mut charge = |n: usize| -> Result<()> {
+        *budget = budget.checked_sub(n).context("server response too long")?;
+        Ok(())
+    };
+    // What a line costs beyond its bytes, so a flood of empty ones
+    // counts as well.
+    charge(64)?;
     let mut text = Vec::new();
     let mut literals = Vec::new();
     loop {
         // The cap holds for the whole response, however many literals
         // it is cut into.
-        text.extend(conn.read_line_bytes()?);
+        let piece = conn.read_line_bytes()?;
+        charge(piece.len())?;
+        text.extend(piece);
         ensure!(text.len() <= MAX_LINE, "response line too long");
         match literal_len(&text) {
             Some(n) => {
                 ensure!(n <= 256 << 20, "literal too large ({n} bytes)");
+                charge(n)?;
                 let mut lit = Vec::with_capacity(n.min(1 << 20));
                 conn.read_exact_to(&mut lit, n)?;
                 literals.push(lit);
@@ -643,7 +673,9 @@ fn take_quoted(s: &str) -> Option<(String, &str)> {
 fn parse_fetch(line: &Line) -> Option<Fetched> {
     let rest = line.text.strip_prefix("* ")?;
     let (_, attrs) = rest.split_once(" FETCH ")?;
-    let uid = number_after(attrs, "UID ")? as u32;
+    // IMAP's UIDs are 32 bits; a wider one is a broken line, not a
+    // UID to wrap onto another message's.
+    let uid = u32::try_from(number_after(attrs, "UID ")?).ok()?;
     let flags = attrs
         .find("FLAGS (")
         .map(|i| {
@@ -923,6 +955,53 @@ mod tests {
         assert_eq!(client.noop_changes().unwrap(), Changes::NewOnly);
         client.logout();
         handle.join().unwrap();
+    }
+
+    /// Numbers off the wire wider than IMAP's 32 bits are refused, not
+    /// wrapped: UID 2^32 + 10 read as 10 would file another message's
+    /// body under that one's cache entry, and a wrapped UIDVALIDITY
+    /// would keep a cache the server has invalidated.
+    #[test]
+    fn numbers_past_32_bits_are_refused_not_wrapped() {
+        let (port, handle) = testserver::imap(vec![
+            testserver::Expect::new("LOGIN", String::new()),
+            testserver::Expect::new(
+                "SELECT \"INBOX\"",
+                "* 1 EXISTS\r\n* OK [UIDVALIDITY 4294967395] UIDs valid\r\n".into(),
+            ),
+            testserver::Expect::new(
+                "UID FETCH 1:* (UID FLAGS)",
+                "* 1 FETCH (UID 4294967306 FLAGS (\\Seen))\r\n\
+                 * 2 FETCH (UID 11 FLAGS ())\r\n"
+                    .into(),
+            ),
+            testserver::Expect::new("LOGOUT", String::new()),
+        ]);
+        let mut client = Client::connect("127.0.0.1", port, false).unwrap();
+        client.login("jane", "secret").unwrap();
+        let err = client.select("INBOX").unwrap_err();
+        assert!(format!("{err:#}").contains("UIDVALIDITY"), "{err:#}");
+        let uids: Vec<u32> = client
+            .uid_fetch_flags("1:*")
+            .unwrap()
+            .iter()
+            .map(|f| f.uid)
+            .collect();
+        assert_eq!(uids, vec![11]);
+        client.logout();
+        handle.join().unwrap();
+    }
+
+    /// A server that never finishes its answer, line after line, runs
+    /// into a budget instead of the client's memory.
+    #[test]
+    fn a_response_without_end_is_cut_off() {
+        let line = format!("* OK {}\r\n", "x".repeat(1000));
+        let flood = line.repeat(MAX_RESPONSE / 1000 + 10);
+        let (port, _handle) = testserver::imap(vec![testserver::Expect::new("LOGIN", flood)]);
+        let mut client = Client::connect("127.0.0.1", port, false).unwrap();
+        let err = client.login("jane", "secret").unwrap_err();
+        assert!(format!("{err:#}").contains("too long"), "{err:#}");
     }
 
     #[test]

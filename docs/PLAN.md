@@ -3490,10 +3490,18 @@ Hostile input:
       then good). The fake gpg scripts of the core, session and e2e
       tests write status to fd 3, which a short prelude points at the
       file. Two tests fail on the old code
-- [ ] Server numbers: UIDVALIDITY, UNSEEN and UID are cast from u64
+- [x] Server numbers: UIDVALIDITY, UNSEEN and UID are cast from u64
       with `as` (imap.rs), and `last + 1` on UID 4294967295 overflows
       (remote.rs); SMTP `250-` continuations and IMAP untagged lines
       have no total budget
+      Done: a UID wider than 32 bits makes its FETCH line unreadable
+      rather than wrapping onto another message, a bad UIDVALIDITY
+      fails the SELECT, UNSEEN saturates, and `uids_above` has nothing
+      past UID 4294967295. An IMAP response is charged against a
+      1 GiB budget (lines with 64 bytes of overhead each, literals
+      included) and an SMTP reply against the 1 MiB line cap, each an
+      error when exceeded. Four tests, three against the scripted
+      servers, fail on the old code
 - [ ] `~d` offsets and format widths (`%999999999999C`) are unchecked
       arithmetic, the class `~z` was fixed for
 - [ ] `alias::append_to` writes a newline in the expansion through,

@@ -186,6 +186,9 @@ fn expect(conn: &mut Conn, want: u16) -> Result<String> {
             text.push_str("; ");
         }
         text.push_str(&line);
+        // A reply is a few lines; one that never ends is cut off here
+        // rather than collected until memory runs out.
+        ensure!(text.len() <= net::MAX_LINE, "SMTP reply too long");
         if line.as_bytes().get(3) == Some(&b'-') {
             continue;
         }
@@ -324,6 +327,30 @@ mod tests {
         let log = log.lock().unwrap();
         let payload = log.iter().find(|l| l.contains("Subject")).unwrap();
         assert!(payload.contains("..leading dot"));
+    }
+
+    /// A multi-line reply that never ends is cut off at a budget, not
+    /// collected until memory runs out.
+    #[test]
+    fn a_reply_without_end_is_cut_off() {
+        let flood = format!("250-{}\r\n", "x".repeat(1000))
+            .repeat(crate::net::MAX_LINE / 1000 + 10)
+            + "250 ok\r\n";
+        let (port, _handle, _log) = testserver::smtp(vec![Expect::new("EHLO", flood)]);
+        let account = crate::config::Account {
+            smtp_tls: false,
+            ..oauth_test_account(port)
+        };
+        let err = send(
+            &account,
+            "secret",
+            "jane@example.com",
+            &["bob@example.org".into()],
+            b"Subject: hi\n\nbye\n",
+            &Envelope::default(),
+        )
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("too long"), "{err:#}");
     }
 
     #[test]

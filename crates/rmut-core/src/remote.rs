@@ -515,10 +515,13 @@ impl Remote {
     /// Mirror only arrivals: everything above the last mirrored UID.
     fn fetch_new(&mut self) -> Result<usize> {
         let last = self.last_uid;
+        let Some(above) = uids_above(last) else {
+            return Ok(0);
+        };
         let (arrived, max_uid) = self.retry(|client, cache, _| {
             let mut arrived = 0usize;
             let mut max_uid = last;
-            for fetched in client.uid_fetch_headers(&format!("{}:*", last + 1))? {
+            for fetched in client.uid_fetch_headers(&above)? {
                 // "N:*" always returns at least the last message,
                 // even when nothing is newer.
                 if fetched.uid > last {
@@ -715,9 +718,12 @@ impl Remote {
             // Probe the UID horizon with a cheap flags fetch instead.
             Changes::None => {
                 let last = self.last_uid;
+                let Some(above) = uids_above(last) else {
+                    return Ok(0);
+                };
                 let max = self.retry(|client, _, _| {
                     Ok(client
-                        .uid_fetch_flags(&format!("{}:*", last + 1))?
+                        .uid_fetch_flags(&above)?
                         .iter()
                         .map(|m| m.uid)
                         .max()
@@ -729,6 +735,12 @@ impl Remote {
             Changes::Full => self.refresh(),
         }
     }
+}
+
+/// The UID set of everything newer than `last`; none past the last
+/// UID there can be (RFC 3501 allows 4294967295 itself).
+fn uids_above(last: u32) -> Option<String> {
+    last.checked_add(1).map(|next| format!("{next}:*"))
 }
 
 /// Header-only cache file for a message we haven't viewed yet.
@@ -895,6 +907,12 @@ fn idle_session(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_is_newer_than_the_last_uid_there_can_be() {
+        assert_eq!(uids_above(41).as_deref(), Some("42:*"));
+        assert_eq!(uids_above(u32::MAX), None);
+    }
     use crate::testserver::{self, Expect};
 
     #[test]
