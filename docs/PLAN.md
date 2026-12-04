@@ -4075,6 +4075,34 @@ setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
 
+## 2.27.3 (released 2026-12-04)
+
+Security fixes, from a review of the whole code: mail and links from
+outside can no longer do what they should not.
+
+- A `mailto:` link (as list-action offers from a mailing list's
+  headers) could add hidden headers such as a Bcc to your draft
+  through its to, cc or bcc fields; every field is one line now. A
+  `+` in an address (jane+lists@example.com) stays a `+`, and
+  `Mailto:` in any case is understood.
+- A crafted HTML message could take minutes to open; it now renders
+  in time proportional to its size, and deep nesting no longer
+  multiplies its length.
+- A message nesting its parts or its References thousands deep could
+  crash rmut every time the mailbox was opened. Such a message now
+  says it nests too deep; threading copes with any length of chain.
+- gpg's status lines are read from a file of their own, so text a
+  message makes gpg print can no longer pass for a good signature
+  (the SigSpoof attack); with several signatures, a bad one is what
+  is shown.
+- Numbers from an IMAP server past 32 bits are refused instead of
+  wrapping onto another message, and a server that never finishes
+  its answer runs into a limit instead of filling memory (SMTP too).
+- `~d` offsets and `%` widths that are too large are errors or
+  capped, instead of overflowing.
+- create-alias keeps each alias on one line, so a crafted sender
+  cannot override another alias.
+
 ## 2.27.2 (released 2026-12-04)
 
 In the window's pager, error-history with `$error_history` set to 0
