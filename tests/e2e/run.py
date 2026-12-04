@@ -6239,6 +6239,28 @@ def scenario_copy(tmp):
     r.close()
 
 
+def scenario_long_lists_scroll(tmp):
+    """R117: the URL list (and the attachment, query and postponed
+    lists drawn the same way) keeps the selection on screen: with more
+    entries than rows, j used to walk the cursor off the bottom, and
+    Enter then opened a link nobody could see."""
+    md = make_maildir(tmp, "links")
+    body = "".join(f"see https://example.com/page{i:02}\r\n" for i in range(40))
+    with open(os.path.join(md, "cur", "1.host:2,S"), "w") as f:
+        f.write("From: Jane <jane@example.com>\r\nTo: alex@example.com\r\n"
+                "Subject: many links\r\nDate: Mon, 6 Jul 2026 10:00:00 +0200\r\n"
+                "Message-ID: <links@example.com>\r\n\r\n" + body)
+    r = Rmut(md, base_env(tmp), rows=12)
+    r.expect("many links")
+    r.keys(b":exec urls\r")
+    r.expect("page00")
+    r.keys(b"j" * 30)
+    r.repaint()
+    r.expect("page30")
+    r.keys(b"q")
+    r.keys(b"q")
+    r.close()
+
 def scenario_urls(tmp):
     """R91: the pager's URLs are OSC 8 hyperlinks, a wrapped one linked
     whole from each of its rows; Ctrl+B lists the message's links, y
@@ -6844,6 +6866,7 @@ SCENARIOS = [
     scenario_fcc_to_another_imap_folder,
     scenario_leaving_waits_for_the_fcc,
     scenario_attachments_wait_for_the_body,
+    scenario_long_lists_scroll,
     scenario_folder_commands_do_not_stop_the_screen,
     scenario_imap_trash_does_not_stop_the_screen,
     scenario_held_send_does_not_wait_for_a_fetch,

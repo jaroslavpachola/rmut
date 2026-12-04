@@ -3674,8 +3674,12 @@ The screen and the config:
       Done: `released` shows the cursor after giving the screen back.
       The paper-cuts scenario now checks the bytes handed over before
       the wait-key line, and failed on the old code
-- [ ] The attachment, query, URL and postponed lists never scroll: the
+- [x] The attachment, query, URL and postponed lists never scroll: the
       cursor walks off the bottom
+      Done: one `first_row` keeps the selection on screen in those four
+      and the folder list, and the URL list's OSC 8 links follow the
+      rows shown. An e2e scenario (40 links on a 12-row terminal)
+      fails on the old code
 - [ ] `:set sidebar` in the terminal shows it empty until the next
       mailbox change
 - [ ] `set notmuch` parses as `no` + `tmuch`; `set X=no` unsets a text

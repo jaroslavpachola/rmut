@@ -163,11 +163,14 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             Mode::Query { results, sel } => draw_list(frame, content_area, results, *sel),
             Mode::Urls { urls, sel, .. } => {
                 draw_list(frame, content_area, urls, *sel);
-                // Each entry is a link itself, after its number.
-                for (i, url) in urls.iter().enumerate().take(content_area.height as usize) {
+                // Each entry is a link itself, after its number, on the
+                // rows the list shows.
+                let rows = content_area.height as usize;
+                let first = first_row(*sel, rows);
+                for (row, url) in urls.iter().skip(first).take(rows).enumerate() {
                     links.push(ScreenLink {
                         x: content_area.x + 4,
-                        y: content_area.y + i as u16,
+                        y: content_area.y + row as u16,
                         width: (Span::raw(url.as_str()).width() as u16)
                             .min(content_area.width.saturating_sub(4)),
                         url: url.clone(),
@@ -528,8 +531,14 @@ fn draw_attach(
     marked: &dyn Fn(usize) -> bool,
 ) {
     let width = area.width as usize;
+    let rows = area.height as usize;
     let mut lines = Vec::new();
-    for (i, part) in parts.iter().enumerate().take(area.height as usize) {
+    for (i, part) in parts
+        .iter()
+        .enumerate()
+        .skip(first_row(sel, rows))
+        .take(rows)
+    {
         let text = format!(
             "{:>3} {} [{:<24}] {:>6}  {}",
             i + 1,
@@ -560,9 +569,13 @@ fn draw_folders(
     let width = area.width as usize;
     let rows = area.height as usize;
     // Keep the selection on screen in deep directory listings.
-    let offset = (sel + 1).saturating_sub(rows);
     let mut lines = Vec::new();
-    for (i, (dir, new)) in dirs.iter().enumerate().skip(offset).take(rows) {
+    for (i, (dir, new)) in dirs
+        .iter()
+        .enumerate()
+        .skip(first_row(sel, rows))
+        .take(rows)
+    {
         let dir = rmut_core::remote::display_spec(dir, several_accounts);
         let mut text = format!("{:>3} {dir}", i + 1);
         if *new > 0 {
@@ -582,10 +595,22 @@ fn draw_folders(
 }
 
 /// A plain numbered pick-list (query results).
+/// The first row a list of `rows` lines shows so that `sel` is on
+/// screen: the top until the selection runs past the bottom.
+fn first_row(sel: usize, rows: usize) -> usize {
+    (sel + 1).saturating_sub(rows)
+}
+
 fn draw_list(frame: &mut Frame, area: Rect, items: &[String], sel: usize) {
     let width = area.width as usize;
+    let rows = area.height as usize;
     let mut lines = Vec::new();
-    for (i, item) in items.iter().enumerate().take(area.height as usize) {
+    for (i, item) in items
+        .iter()
+        .enumerate()
+        .skip(first_row(sel, rows))
+        .take(rows)
+    {
         let text = format!("{:>3} {}", i + 1, item);
         let text = format!("{text:<width$}");
         let mut style = Style::new();
@@ -604,8 +629,14 @@ fn draw_postponed(
     sel: usize,
 ) {
     let width = area.width as usize;
+    let rows = area.height as usize;
     let mut lines = Vec::new();
-    for (i, (_, label)) in drafts.iter().enumerate().take(area.height as usize) {
+    for (i, (_, label)) in drafts
+        .iter()
+        .enumerate()
+        .skip(first_row(sel, rows))
+        .take(rows)
+    {
         let text = format!("{:>3} {}", i + 1, label);
         let text = format!("{text:<width$}");
         let mut style = Style::new();
