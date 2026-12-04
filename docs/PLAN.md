@@ -3430,7 +3430,7 @@ triage already do through `have_bodies` and `Again`.
       operation a front starts reaches now, and `wind_down` and
       `flush_on_exit` on the way out
 
-## R117: what the second review found broken (done, unreleased)
+## R117: what the second review found broken (done, 2.28.1)
 
 Goal: the bugs a second read of the whole code (six reviewers, one
 per area, after 2.27.2) turned up, each checked against the code
@@ -4228,6 +4228,20 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.28.1 (released 2026-12-04)
+
+The last two fixes of the second review (R117).
+
+- A message forwarded as an attachment, or attached with
+  attach-message, goes out exactly as it came: an 8bit message in
+  Latin-1 or another charset that is not UTF-8 no longer has its
+  accented letters replaced by U+FFFD, on the wire or in the sent
+  copy, and signing such a message no longer crashes rmut. The same
+  holds for `rmut -a` on the command line.
+- The window: asking for the file chooser again after the desktop's
+  portal never showed it takes the first request back, rather than
+  leaving a thread waiting on it for the rest of the session.
 
 ## 2.28.0 (released 2026-12-04)
 
