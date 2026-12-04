@@ -3450,10 +3450,18 @@ Hostile input:
       space; addresses decode `+` as itself and only subject and body
       keep it as a space; the scheme matches in any case. Two tests
       fail on the old code
-- [ ] html.rs: a stray `<` with no `>` makes `tag_end` scan to the
+- [x] html.rs: a stray `<` with no `>` makes `tag_end` scan to the
       end each time, so `<<<<...` renders in quadratic time when the
       message is opened; quote and list depth are not capped, and the
       prefix repeats per line
+      Done: a `Tags` scanner over the document gives up for good on a
+      scan that ran to the end (an unclosed comment, a quote hiding
+      the rest) and remembers the next `>`, so 400 KB of `<`, `<!--`
+      or unclosed quotes renders in well under a second where it took
+      minutes; a quote that never closes now stops protecting `>` as
+      in a browser. The drawn quote prefix and list indent stop at 32
+      levels (still counted, so closing tags match). Two tests fail on
+      the old code
 - [ ] Deep MIME nesting (mailparse recurses without a limit, and so
       do `render` and friends) and a References header with thousands
       of ids (the thread walkers recurse per id) overflow the stack,

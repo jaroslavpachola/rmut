@@ -16,39 +16,96 @@
 /// blank line in a row.
 pub fn to_text(html: &str) -> String {
     let mut out = Render::default();
-    let mut rest = html;
-    while !rest.is_empty() {
-        match rest.find('<') {
-            None => {
-                out.text(rest);
-                break;
+    let mut tags = Tags::new(html);
+    let mut at = 0;
+    while at < html.len() {
+        let Some(i) = html[at..].find('<') else {
+            out.text(&html[at..]);
+            break;
+        };
+        out.text(&html[at..at + i]);
+        at += i;
+        match tags.end(at) {
+            Some(end) => {
+                out.tag(&html[at..end]);
+                at = end;
             }
-            Some(i) => {
-                out.text(&rest[..i]);
-                rest = &rest[i..];
-                match tag_end(rest) {
-                    Some(end) => {
-                        out.tag(&rest[..end]);
-                        rest = &rest[end..];
-                    }
-                    None => {
-                        // A stray '<' with no closing '>': literal.
-                        out.text("<");
-                        rest = &rest[1..];
-                    }
-                }
+            None => {
+                // A stray '<' with no closing '>': literal.
+                out.text("<");
+                at += 1;
             }
         }
     }
     out.finish()
 }
 
-/// Where the tag starting at `s` (which begins with '<') ends, past
-/// its '>': quotes protect '>', comments end at `-->`.
-fn tag_end(s: &str) -> Option<usize> {
-    if let Some(rest) = s.strip_prefix("<!--") {
-        return rest.find("-->").map(|i| 4 + i + 3);
+/// Where the tags of one document end, in time linear in its length
+/// however hostile it is. A scan that runs to the end of the input
+/// without an answer is not tried again: an unclosed comment means no
+/// `-->` follows any later `<!--` either, and once a quote has hidden
+/// the rest, quotes stop counting and the next `>` ends a tag, found
+/// once and remembered until the scan passes it.
+struct Tags<'a> {
+    html: &'a str,
+    /// No `-->` was found after an earlier `<!--`.
+    no_comment_end: bool,
+    /// A quoted scan ran to the end: quotes no longer protect `>`.
+    ignore_quotes: bool,
+    /// The next `>` at or after `from`, as last found: `None` when
+    /// there is none from there on.
+    gt: Option<(usize, Option<usize>)>,
+}
+
+impl<'a> Tags<'a> {
+    fn new(html: &'a str) -> Self {
+        Tags {
+            html,
+            no_comment_end: false,
+            ignore_quotes: false,
+            gt: None,
+        }
     }
+
+    /// Where the tag starting at `at` (a '<') ends, past its '>':
+    /// quotes protect '>', comments end at `-->`.
+    fn end(&mut self, at: usize) -> Option<usize> {
+        let s = &self.html[at..];
+        if !self.no_comment_end
+            && let Some(rest) = s.strip_prefix("<!--")
+        {
+            match rest.find("-->") {
+                Some(i) => return Some(at + 4 + i + 3),
+                None => self.no_comment_end = true,
+            }
+        }
+        if !self.ignore_quotes {
+            match quoted_end(s) {
+                Some(end) => return Some(at + end),
+                None => self.ignore_quotes = true,
+            }
+        }
+        self.next_gt(at + 1).map(|gt| gt + 1)
+    }
+
+    /// The first `>` at or after `from`. `from` only grows, so each
+    /// stretch of input is searched once.
+    fn next_gt(&mut self, from: usize) -> Option<usize> {
+        if let Some((searched, found)) = self.gt
+            && searched <= from
+            && found.is_none_or(|gt| gt >= from)
+        {
+            return found;
+        }
+        let found = self.html[from..].find('>').map(|i| from + i);
+        self.gt = Some((from, found));
+        found
+    }
+}
+
+/// Where a tag starting at `s` ends, quotes protecting `>`: None when
+/// the input ends first.
+fn quoted_end(s: &str) -> Option<usize> {
     let bytes = s.as_bytes();
     let mut quote: Option<u8> = None;
     for (i, &b) in bytes.iter().enumerate().skip(1) {
@@ -67,6 +124,11 @@ fn tag_end(s: &str) -> Option<usize> {
     }
     None
 }
+
+/// The deepest quote prefix and list indent drawn. Deeper nesting is
+/// still counted, so the closing tags match, but a crafted message
+/// nesting thousands deep cannot multiply its size on every line.
+const MAX_DEPTH: usize = 32;
 
 #[derive(Default)]
 struct Render {
@@ -218,7 +280,7 @@ impl Render {
                     }
                     _ => "- ".to_string(),
                 };
-                self.raw(&"  ".repeat(depth));
+                self.raw(&"  ".repeat(depth.min(MAX_DEPTH)));
                 self.raw(&marker);
                 self.space = false;
             }
@@ -272,7 +334,7 @@ impl Render {
         }
         self.flush_break();
         if self.at_line_start() && self.quote > 0 {
-            let prefix = "> ".repeat(self.quote);
+            let prefix = "> ".repeat(self.quote.min(MAX_DEPTH));
             self.out.push_str(&prefix);
         }
         self.out.push_str(s);
@@ -539,5 +601,53 @@ mod tests {
             let _ = to_text(bad);
         }
         assert_eq!(to_text("a < b"), "a < b\n");
+    }
+
+    /// Opening a message renders it, so hostile markup must not cost
+    /// more than its length: a `<` without a `>`, an unclosed comment
+    /// or a quote that never closes used to send each start scanning
+    /// to the end of the input again. Run on a thread with a
+    /// deadline, so the slow version fails rather than hangs.
+    #[test]
+    fn hostile_markup_renders_in_linear_time() {
+        let n = 400_000;
+        let inputs = [
+            "<".repeat(n),
+            "<!--".repeat(n / 4),
+            "<\"".repeat(n / 2) + ">",
+            "<a '".repeat(n / 4),
+        ];
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for input in &inputs {
+                let _ = to_text(input);
+            }
+            let _ = tx.send(());
+        });
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_secs(20)).is_ok(),
+            "rendering hostile markup took too long"
+        );
+        // What the renderer still makes of broken markup.
+        assert_eq!(to_text("<<b>x"), "x\n");
+        // A quote that never closes stops protecting `>`, as a browser's
+        // tokenizer has it.
+        assert_eq!(to_text("<a \"q>x</a> <b>y"), "x y\n");
+    }
+
+    /// Nesting does not multiply the output: the quote prefix and the
+    /// list indent stop growing at a depth no real message reaches.
+    #[test]
+    fn deep_nesting_does_not_multiply_the_output() {
+        let n = 3000;
+        let quoted = "<blockquote>".repeat(n) + &"x<br>".repeat(n);
+        let listed = "<ul>".repeat(n) + &"<li>x".repeat(n);
+        for input in [quoted, listed] {
+            let out = to_text(&input);
+            // 32 levels on each of 3000 lines; unbounded, 18 MB.
+            assert!(out.len() < 400_000, "{} from {}", out.len(), input.len());
+        }
+        let out = to_text("<blockquote><blockquote>x</blockquote></blockquote>");
+        assert_eq!(out, "> > x\n");
     }
 }
