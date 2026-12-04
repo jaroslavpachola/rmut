@@ -361,6 +361,31 @@ pub fn format_index_date_with(epoch: i64, format: Option<&str>) -> String {
     }
 }
 
+/// A date as a mail list shows it, relative to `now`: the time today,
+/// the weekday within the week before, day and month this year, and
+/// the year too before that. Both are epoch seconds, read in local
+/// time; a date that cannot be read is empty.
+pub fn relative_date(epoch: i64, now: i64) -> String {
+    let (Some(then), Some(now)) = (local(epoch), local(now)) else {
+        return String::new();
+    };
+    let days = (now.date_naive() - then.date_naive()).num_days();
+    let format = match days {
+        0 => "%H:%M",
+        1..=6 => "%a",
+        _ if then.format("%Y").to_string() == now.format("%Y").to_string() => "%-d %b",
+        _ => "%-d %b %Y",
+    };
+    then.format(format).to_string()
+}
+
+fn local(epoch: i64) -> Option<chrono::DateTime<Local>> {
+    match Local.timestamp_opt(epoch, 0) {
+        chrono::LocalResult::Single(dt) | chrono::LocalResult::Ambiguous(dt, _) => Some(dt),
+        chrono::LocalResult::None => None,
+    }
+}
+
 /// Full message ready for the pager: mutt-style brief header block, the
 /// complete header list for the `h` toggle, and the decoded text body.
 #[derive(Debug, Clone)]
@@ -1169,6 +1194,25 @@ mod tests {
     }
 
     use super::*;
+
+    /// Today a time, this week a weekday, this year day and month,
+    /// before that the year too; noon keeps the test clear of
+    /// midnight in any time zone.
+    #[test]
+    fn dates_read_relative_to_now() {
+        let noon = Local.with_ymd_and_hms(2026, 3, 18, 12, 0, 0).unwrap();
+        let now = noon.timestamp();
+        let at = |y, m, d, h, min| {
+            Local
+                .with_ymd_and_hms(y, m, d, h, min, 0)
+                .unwrap()
+                .timestamp()
+        };
+        assert_eq!(relative_date(at(2026, 3, 18, 9, 5), now), "09:05");
+        assert_eq!(relative_date(at(2026, 3, 16, 9, 5), now), "Mon");
+        assert_eq!(relative_date(at(2026, 1, 3, 9, 5), now), "3 Jan");
+        assert_eq!(relative_date(at(2024, 7, 9, 9, 5), now), "9 Jul 2024");
+    }
     use mailparse::parse_mail;
 
     /// A crafted message nesting its parts thousands deep, a few bytes

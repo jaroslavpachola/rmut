@@ -415,8 +415,20 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
             if look.modern && gui.session.busy().is_some() {
                 crate::chrome::busy_bar(ui, &look, ui.max_rect());
             }
-            let rows = (ui.available_height() / row_h).max(1.0) as usize;
-            let width = ((ui.available_width() / char_w) as usize).max(20);
+            // The index's rows are taller in the modern look: the page
+            // is counted in them.
+            let page_row =
+                match matches!(gui.mode, Mode::Index) && crate::rows::structured(gui, &look) {
+                    true => crate::rows::row_height(size),
+                    false => row_h,
+                };
+            let rows = (ui.available_height() / page_row).max(1.0) as usize;
+            let mut width = ((ui.available_width() / char_w) as usize).max(20);
+            // The modern look reads a message in a column: lines no
+            // longer than a book's, centered in the window.
+            if look.modern && matches!(gui.mode, Mode::Pager(_)) {
+                width = width.min(READING_COLUMNS);
+            }
             gui.view_size = rmut_front::ViewSize { rows, cols: width };
             match &gui.mode {
                 Mode::Index => draw_index(gui, ui, rows, width, size),
@@ -1023,12 +1035,18 @@ fn draw_index(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
         );
     }
     gui.follow_tail(rows);
+    let look = LOOK.with(|l| l.get());
+    let structured = crate::rows::structured(gui, &look);
     // The wheel turns this list only with the pointer over its own
     // rows (the mini-index above a message is a slice, not a column).
-    let row_h = ui
-        .ctx()
-        .fonts_mut(|f| f.row_height(&FontId::monospace(size)))
-        + 2.0;
+    let row_h = match structured {
+        true => crate::rows::row_height(size),
+        false => {
+            ui.ctx()
+                .fonts_mut(|f| f.row_height(&FontId::monospace(size)))
+                + 2.0
+        }
+    };
     let mut region = ui.available_rect_before_wrap().intersect(ui.clip_rect());
     region.set_height(region.height().min(rows as f32 * row_h));
     let max_offset = gui.session.visible.len().saturating_sub(rows);
@@ -1056,32 +1074,45 @@ fn draw_index(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
             vi,
             mi,
         );
-        if vi == gui.session.sel {
-            style = style.reversed();
-        }
-        let mut fmt = format(style, size);
-        // A faint zebra under the unselected rows, so the list reads
-        // as rows even where the columns run together: the canvas
-        // itself, nudged a few percent toward the other pole, so it
-        // shades whatever ground the config picked.
-        if vi % 2 == 1 && fmt.background == Color32::TRANSPARENT {
-            let bg = LOOK.with(|l| l.get().canvas);
-            let bright = luma(bg) > LIGHT_CANVAS;
-            let pole = if bright {
-                Color32::BLACK
-            } else {
-                Color32::WHITE
-            };
-            fmt.background = pole.lerp_to_gamma(bg, 0.94);
-        }
-        let mut job = LayoutJob::default();
-        job.append(&format!("{text:<width$}"), 0.0, fmt);
-        let response = ui.add(
-            egui::Label::new(job)
-                .extend()
-                .selectable(false)
-                .sense(egui::Sense::click()),
-        );
+        let response = if structured {
+            // Only a `[[color_index]]` rule colors a structured row:
+            // the theme's own slots (flagged, deleted, tagged) have
+            // marks of their own there.
+            let (_, plain) =
+                rmut_front::index::row(&gui.session, &gui.theme, &[], &id_counts, vi, mi);
+            let tint = (style.fg != plain.fg)
+                .then_some(style.fg)
+                .flatten()
+                .map(|c| color32(c, look.text));
+            crate::rows::draw_row(ui, gui, &look, mi, vi == gui.session.sel, tint, size)
+        } else {
+            if vi == gui.session.sel {
+                style = style.reversed();
+            }
+            let mut fmt = format(style, size);
+            // A faint zebra under the unselected rows, so the list reads
+            // as rows even where the columns run together: the canvas
+            // itself, nudged a few percent toward the other pole, so it
+            // shades whatever ground the config picked.
+            if vi % 2 == 1 && fmt.background == Color32::TRANSPARENT {
+                let bg = LOOK.with(|l| l.get().canvas);
+                let bright = luma(bg) > LIGHT_CANVAS;
+                let pole = if bright {
+                    Color32::BLACK
+                } else {
+                    Color32::WHITE
+                };
+                fmt.background = pole.lerp_to_gamma(bg, 0.94);
+            }
+            let mut job = LayoutJob::default();
+            job.append(&format!("{text:<width$}"), 0.0, fmt);
+            ui.add(
+                egui::Label::new(job)
+                    .extend()
+                    .selectable(false)
+                    .sense(egui::Sense::click()),
+            )
+        };
         hover(ui, &response);
         if response.clicked() || response.secondary_clicked() {
             clicked = Some((vi, response.double_clicked()));
@@ -1490,6 +1521,7 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
         pager.hide_quoted,
     );
     let (scroll, is_part) = (pager.scroll, pager.back.is_some());
+    let full_headers = pager.full_headers;
     let (selected, menu) = (pager.page_selected == Some(scroll), pager.menu);
     // The k-th image Type marker pairs with the k-th image/* leaf;
     // only the message pager carries markers (a part pager's body is
@@ -1518,13 +1550,119 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
         .fonts_mut(|f| f.row_height(&FontId::monospace(size)))
         + 2.0;
     ui.spacing_mut().item_spacing.y = 0.0;
+    let look = LOOK.with(|l| l.get());
+    // The modern look's column: the text centered in the window, as
+    // wide as the wrap.
+    let char_w = ui
+        .ctx()
+        .fonts_mut(|f| f.glyph_width(&FontId::monospace(size), ' '));
+    let column = wrap as f32 * char_w;
+    let margin = match look.modern {
+        true => ((area.width() - column) / 2.0).max(look.space[3]),
+        false => 0.0,
+    };
+    let mut column_ui = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(
+        egui::pos2(area.left() + margin, area.top()),
+        egui::pos2(
+            (area.left() + margin + column + 2.0 * look.space[3]).min(area.right()),
+            area.bottom(),
+        ),
+    )));
+    let ui_outer = ui;
+    let ui = &mut column_ui;
+    ui.spacing_mut().item_spacing.y = 0.0;
     let mut job = LayoutJob::default();
-    let flush = |ui: &mut egui::Ui, job: &mut LayoutJob| {
+    let modern = look.modern;
+    // A group drawn on its own (the modern look draws several) ends
+    // without its last newline, which would read as a blank row.
+    let flush = move |ui: &mut egui::Ui, job: &mut LayoutJob| {
+        if modern {
+            trim_newline(job);
+        }
         if !job.text.is_empty() {
             ui.add(egui::Label::new(std::mem::take(job)).extend());
         }
     };
+    // The modern look sets the header block on a card, and a quoted
+    // run beside a bar of its depth's color: each is a label of its
+    // own, so its rows can be framed.
+    let header_card = look.modern && !full_headers;
+    let mut in_headers = false;
+    let mut header_job = LayoutJob::default();
+    let mut quote_run: Option<usize> = None;
+    let close_quote = |ui: &mut egui::Ui, job: &mut LayoutJob, depth: usize| {
+        trim_newline(job);
+        if job.text.is_empty() {
+            return;
+        }
+        let response = ui.add(egui::Label::new(std::mem::take(job)).extend());
+        let r = response.rect;
+        for d in 0..depth.min(4) {
+            let x = r.left() - look.space[2] + d as f32 * 0.0 - (depth.min(4) - 1 - d) as f32 * 6.0;
+            ui.painter().rect_filled(
+                egui::Rect::from_min_max(
+                    egui::pos2(x, r.top() + 1.0),
+                    egui::pos2(x + 3.0, r.bottom() - 1.0),
+                ),
+                egui::CornerRadius::same(2),
+                look.quotes[d % 4].gamma_multiply(0.8),
+            );
+        }
+    };
     for (i, row) in all.iter().enumerate().skip(scroll).take(rows) {
+        if look.modern {
+            // A quoted run ends where its depth changes.
+            let depth = match row.kind {
+                RowKind::Quoted(d) => Some(d),
+                _ => None,
+            };
+            if quote_run.is_some() && quote_run != depth {
+                close_quote(ui, &mut job, quote_run.unwrap_or(1));
+                quote_run = None;
+            }
+            if depth.is_some() && quote_run.is_none() {
+                flush(ui, &mut job);
+                quote_run = depth;
+            }
+        }
+        if header_card {
+            let header = matches!(row.kind, RowKind::Header);
+            if header && !in_headers {
+                flush(ui, &mut job);
+                in_headers = true;
+            }
+            if !header && in_headers {
+                in_headers = false;
+                draw_header_card(ui, &look, std::mem::take(&mut header_job));
+            }
+            if header {
+                match row.text.split_once(": ") {
+                    Some((name, value)) if !row.text.starts_with(' ') => {
+                        let weak = Style::new().fg(Color::DarkGray);
+                        let value_style = match name {
+                            "Subject" | "From" => Style::new().bold(),
+                            _ => Style::new(),
+                        };
+                        header_job.append(
+                            &format!("{name:>8}  "),
+                            0.0,
+                            format_in(weak, size, true),
+                        );
+                        header_job.append(value, 0.0, format_in(value_style, size, false));
+                        header_job.append("\n", 0.0, format(Style::new(), size));
+                    }
+                    _ => {
+                        header_job.append(
+                            &format!("{:>8}  {}", "", row.text.trim_start()),
+                            0.0,
+                            format_in(Style::new(), size, false),
+                        );
+                        header_job.append("\n", 0.0, format(Style::new(), size));
+                    }
+                }
+                continue;
+            }
+        }
         // The face: prose may go proportional; indented lines read
         // as preformatted and keep the grid.
         let mono = !proportional || row.text.starts_with([' ', '\t']);
@@ -1541,6 +1679,49 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
                 }
                 None => mono_line(&mut job, &row.text, header_style, size),
             },
+            RowKind::Marker if look.modern => {
+                // The part's announcement as a chip: a paperclip and
+                // what mutt's marker says, its brackets off.
+                flush(ui, &mut job);
+                let said = row
+                    .text
+                    .trim()
+                    .trim_start_matches("[--")
+                    .trim_end_matches("--]")
+                    .trim();
+                egui::Frame::new()
+                    .fill(look.sunken)
+                    .stroke(egui::Stroke::new(1.0, look.border))
+                    .corner_radius(egui::CornerRadius::same(look.radius as u8))
+                    .inner_margin(egui::Margin::symmetric(8, 2))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            if look.faces {
+                                ui.label(
+                                    RichText::new(crate::look::icon::PAPERCLIP)
+                                        .font(FontId::new(
+                                            size,
+                                            egui::FontFamily::Name(crate::look::ICONS.into()),
+                                        ))
+                                        .color(look.accent),
+                                );
+                            }
+                            ui.label(RichText::new(said).size(size * 0.9).color(look.weak));
+                        });
+                    });
+                if let Some((uri, bytes)) = images.get(&i) {
+                    let cap = egui::Vec2::new(area.width(), (rows as f32 * row_h) * 0.5);
+                    ui.add(
+                        egui::Image::from_bytes(
+                            uri.clone(),
+                            egui::load::Bytes::Shared(bytes.clone()),
+                        )
+                        .max_size(cap)
+                        .shrink_to_fit()
+                        .corner_radius(egui::CornerRadius::same((look.radius * 1.5) as u8)),
+                    );
+                }
+            }
             RowKind::Marker => {
                 mono_line(&mut job, &row.text, header_style, size);
                 // The image itself, under its announcement, capped
@@ -1559,9 +1740,13 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
                 }
             }
             RowKind::Quoted(depth) => {
-                let style = match gui.theme.quoted.len() {
-                    0 => Style::new(),
-                    n => Style::new().fg(gui.theme.quoted[(depth - 1) % n]),
+                let style = match (look.modern, gui.theme.quoted.len()) {
+                    (true, _) => {
+                        let c = look.quotes[(depth - 1) % 4];
+                        Style::new().fg(Color::Rgb(c.r(), c.g(), c.b()))
+                    }
+                    (false, 0) => Style::new(),
+                    (false, n) => Style::new().fg(gui.theme.quoted[(depth - 1) % n]),
                 };
                 body_row(
                     gui,
@@ -1584,8 +1769,15 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
             ),
         }
     }
-    flush(ui, &mut job);
+    if in_headers {
+        draw_header_card(ui, &look, std::mem::take(&mut header_job));
+    }
+    match quote_run {
+        Some(depth) => close_quote(ui, &mut job, depth),
+        None => flush(ui, &mut job),
+    }
     let text_bottom = ui.min_rect().bottom().min(area.bottom());
+    let ui = ui_outer;
     let page = &all[scroll.min(all.len())..(scroll + rows).min(all.len())];
     let geom = PageGeom {
         area,
@@ -1642,6 +1834,39 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
         painter.rect_filled(thumb, 2.0, canvas_fg.gamma_multiply(strength));
     }
 }
+
+/// A layout's last newline taken off, its sections kept in range.
+fn trim_newline(job: &mut LayoutJob) {
+    if job.text.ends_with('\n') {
+        job.text.pop();
+        let len = egui::text::ByteIndex(job.text.len());
+        for section in &mut job.sections {
+            section.byte_range.end = section.byte_range.end.min(len);
+            section.byte_range.start = section.byte_range.start.min(len);
+        }
+    }
+}
+
+/// The header block on a card of the raised surface.
+fn draw_header_card(ui: &mut egui::Ui, look: &crate::look::Look, mut job: LayoutJob) {
+    trim_newline(&mut job);
+    if job.text.is_empty() {
+        return;
+    }
+    egui::Frame::new()
+        .fill(look.raised)
+        .stroke(egui::Stroke::new(1.0, look.border))
+        .corner_radius(egui::CornerRadius::same((look.radius * 1.5) as u8))
+        .inner_margin(egui::Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(egui::Label::new(job));
+        });
+    ui.add_space(look.space[2]);
+}
+
+/// The modern look's reading column, in characters.
+const READING_COLUMNS: usize = 84;
 
 /// The page on screen, for what is done to it as a whole: where it
 /// is drawn (`area`, the text ending at `text_bottom`), its rows, and

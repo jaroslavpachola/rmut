@@ -16,6 +16,7 @@ mod input;
 pub mod look;
 mod nvim;
 mod paint;
+mod rows;
 #[cfg(test)]
 mod tests;
 

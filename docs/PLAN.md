@@ -3832,13 +3832,30 @@ Decisions, made going in:
       chooser is written against, and moving means an async runtime
       of rmut's own
 
-## R121: the index and the reading view
+## R121: the index and the reading view (done, unreleased)
 
-- [ ] The structured index for the default `$index_format`
-- [ ] The reading view: a centered column (about 72 characters), a
+- [x] The structured index for the default `$index_format`
+      Done: `rows.rs` paints each row from the envelope: an unread
+      dot, the sender (bold when unread), thread lines (dashed where
+      the subject placed it), a folded thread's count, the subject,
+      the label as a chip, flag and replied marks, and a relative
+      date (`message::relative_date`, tested); the cursor in the
+      accent, a tag as a bar. Only a `[[color_index]]` rule colors a
+      row; the page is counted in the taller rows. A window test
+      finds a row by its accessible name, sender, subject and date
+- [x] The reading view: a centered column (about 72 characters), a
       header card (initials, sender, recipients folded, date, subject
       large), quote depth as left bars, attachments as chips, rounded
       inline images
+      Done, close to it: the text wraps at 84 columns at most, centered
+      (page motion and search use the same width); the header rows
+      sit on a raised card, names in the secondary color, From and
+      Subject bold; quoted runs get a bar per depth in the look's
+      quote colors; part markers are chips with a paperclip; images
+      have rounded corners. Not done: initials and a larger subject,
+      which would break the pager's row arithmetic (its scroll,
+      selection and scrollbar count equal rows); left for a reading
+      view that is laid out rather than counted
 
 ## R122: layout and finding things
 

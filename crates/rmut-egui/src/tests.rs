@@ -260,6 +260,46 @@ fn folder_browser_clicks_descend_and_create_expands() {
     );
 }
 
+/// The modern look draws the default index as rows of columns, each
+/// one named "sender: subject, date" for assistive tech; the classic
+/// look keeps the format's text.
+#[test]
+fn the_modern_index_rows_name_sender_subject_and_date() {
+    use egui_kittest::kittest::Queryable as _;
+    let (_dir, gui) = fixture(&["one", "two"]);
+    let date = |gui: &Gui| {
+        let env = &gui.session.msgs[gui.session.visible[0]].env;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        (
+            format!(
+                "{}: {}, {}",
+                env.from,
+                env.subject,
+                rmut_core::message::relative_date(env.date, now)
+            ),
+            env.subject.clone(),
+        )
+    };
+    let (name, _) = date(&gui);
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(800.0, 400.0));
+    harness.run();
+    harness.get_by_label(&name);
+    let (_dir, mut gui) = fixture(&["one", "two"]);
+    gui.session.config.gui.look = Some("classic".into());
+    let (name, _) = date(&gui);
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(800.0, 400.0));
+    harness.run();
+    assert!(
+        harness.query_by_label(&name).is_none(),
+        "classic keeps text rows"
+    );
+}
+
 #[test]
 fn minus_r_never_writes() {
     let dir = tempfile::tempdir().unwrap();
