@@ -24,7 +24,7 @@ use rmut_front::compose::{Shown, View, run_file_filter};
 use rmut_front::{EscPrefix, KeyCode, KeyEvent, KeyModifiers};
 use rmut_session::{
     Answer, Ask, Compose, ComposeKind, FrontOp, Function, Key, LineAsk, Outcome, PageSpot, Request,
-    Session, SidebarOp, expand_tilde, pipe_to, write_draft,
+    Session, SidebarOp, expand_tilde, write_draft,
 };
 
 use rmut_front::editor::{Complete, Edit, History};

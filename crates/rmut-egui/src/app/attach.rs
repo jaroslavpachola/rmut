@@ -5,18 +5,19 @@ use super::*;
 
 impl Gui {
     pub(super) fn handle_attach_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Char('j') | KeyCode::Down => {
-                if let Mode::Attach { parts, sel, .. } = &mut self.mode {
-                    *sel = (*sel + 1).min(parts.len().saturating_sub(1));
-                }
-            }
-            KeyCode::Char('k') | KeyCode::Up => {
-                if let Mode::Attach { sel, .. } = &mut self.mode {
-                    *sel = sel.saturating_sub(1);
-                }
-            }
-            KeyCode::Char('q') | KeyCode::Char('i') | KeyCode::Esc => {
+        let Mode::Attach {
+            msg_path,
+            parts,
+            sel,
+            ..
+        } = &mut self.mode
+        else {
+            return;
+        };
+        let msg_path = msg_path.clone();
+        match rmut_front::attach::on_key(&mut self.session, &msg_path, parts, sel, key.code) {
+            rmut_front::attach::OnKey::Stay => {}
+            rmut_front::attach::OnKey::Close => {
                 let back = match &mut self.mode {
                     Mode::Attach { back, .. } => back.take(),
                     _ => None,
@@ -31,75 +32,13 @@ impl Gui {
                 };
                 self.open_ask(ask);
             }
-            // mutt's delete-entry / undelete-entry.
-            KeyCode::Char('d') | KeyCode::Char('u') => {
-                if let Mode::Attach {
-                    msg_path,
-                    parts,
-                    sel,
-                    ..
-                } = &self.mode
-                {
-                    let (path, at, last) = (msg_path.clone(), *sel, parts.len());
-                    let on = key.code == KeyCode::Char('d');
-                    if self.session.mark_part(&path, at, on)
-                        && let Mode::Attach { sel, .. } = &mut self.mode
-                    {
-                        *sel = (at + 1).min(last.saturating_sub(1));
-                    }
-                }
-            }
-            KeyCode::Enter => self.view_part(),
-            KeyCode::Char('m') => self.view_part_mailcap(),
-            KeyCode::Char('T') => self.view_part_text(),
-            KeyCode::Char('R') => self.view_part_rendered(),
-            // mutt's forward-message on the part under the cursor.
-            KeyCode::Char('f') => {
-                if let Mode::Attach { sel, .. } = &self.mode {
-                    let ask = self.session.start_forward_part(*sel);
-                    self.open_ask(ask);
-                }
-            }
-            KeyCode::Char('y') => {
-                if let Mode::Attach {
-                    msg_path,
-                    parts,
-                    sel,
-                    ..
-                } = &self.mode
-                {
-                    let (path, at, part) = (msg_path.clone(), *sel, parts[*sel].clone());
-                    let copied = rmut_front::copy::part(&mut self.session, &path, at, &part);
-                    self.copy_or_say(copied);
-                }
-            }
-            KeyCode::Char('|') => {
-                self.prompt = Some(Prompt::Line {
-                    label: "Pipe part to command: ".into(),
-                    edit: LineEdit::new(String::new()),
-                    kind: LineKind::PipePart,
-                });
-            }
-            KeyCode::Char('p') => {
-                self.prompt = Some(Prompt::Key {
-                    label: "Print part? (y/n): ".into(),
-                    kind: KeyKind::PrintPart,
-                });
-            }
-            KeyCode::Char('s') => {
-                if let Mode::Attach { parts, sel, .. } = &self.mode {
-                    let default = parts[*sel]
-                        .filename
-                        .clone()
-                        .unwrap_or_else(|| format!("part-{}.bin", *sel + 1));
-                    self.prompt = Some(Prompt::Line {
-                        label: "Save to file: ".into(),
-                        edit: LineEdit::new(default),
-                        kind: LineKind::SavePart,
-                    });
-                }
-            }
-            _ => {}
+            rmut_front::attach::OnKey::View => self.view_part(),
+            rmut_front::attach::OnKey::Mailcap => self.view_part_mailcap(),
+            rmut_front::attach::OnKey::Text => self.view_part_text(),
+            rmut_front::attach::OnKey::Rendered => self.view_part_rendered(),
+            rmut_front::attach::OnKey::Ask(ask) => self.open_ask(ask),
+            rmut_front::attach::OnKey::Copy(copied) => self.copy_or_say(copied),
+            rmut_front::attach::OnKey::Prompt(prompt) => self.prompt = Some(prompt),
         }
     }
 
@@ -324,87 +263,41 @@ impl Gui {
         }
     }
 
-    /// The selected attachment's decoded bytes, from the menu state.
-    pub(super) fn selected_part_bytes(&mut self) -> Option<Vec<u8>> {
-        let (msg_path, index) = match &self.mode {
-            Mode::Attach { msg_path, sel, .. } => (msg_path.clone(), *sel),
-            _ => return None,
+    pub(super) fn save_part(&mut self, input: &str) {
+        let Mode::Attach { msg_path, sel, .. } = &self.mode else {
+            return;
         };
-        match self.session.part_bytes(&msg_path, index) {
-            Ok(bytes) => Some(bytes),
-            Err(err) => {
-                self.error(format!("cannot decode part: {err:#}"));
-                None
-            }
-        }
+        let (path, at) = (msg_path.clone(), *sel);
+        let saved = rmut_front::attach::save(&mut self.session, &path, at, input);
+        self.note_or_error(saved);
     }
 
-    pub(super) fn save_part(&mut self, input: &str) {
-        let (msg_path, index) = match &self.mode {
-            Mode::Attach { msg_path, sel, .. } => (msg_path.clone(), *sel),
-            _ => return,
-        };
-        if input.is_empty() {
-            self.error("no filename given");
-            return;
-        }
-        let target = rmut_session::expand_tilde(input);
-        // Never over something already there: create_new refuses any
-        // name that exists, a link included (exists() is false for a
-        // dangling one, and a plain write would follow it).
-        let result = self.session.part_bytes(&msg_path, index).and_then(|bytes| {
-            use std::io::Write as _;
-            let mut file = match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&target)
-            {
-                Ok(file) => file,
-                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-                    anyhow::bail!("{} exists, not overwriting", target.display())
-                }
-                Err(err) => return Err(err.into()),
-            };
-            file.write_all(&bytes)?;
-            Ok(bytes.len())
-        });
-        match result {
-            Ok(n) => self.note(format!("saved {n} bytes to {}", target.display())),
-            Err(err) => self.error(format!("save failed: {err:#}")),
+    /// A note for what worked, an error for what did not.
+    fn note_or_error(&mut self, said: Result<String, String>) {
+        match said {
+            Ok(note) => self.note(note),
+            Err(err) => self.error(err),
         }
     }
 
     // ---- the terminal, and everything that runs in it ----
 
     pub(super) fn pipe_part(&mut self, command: &str) {
-        if command.is_empty() {
-            self.error("no command given");
-            return;
-        }
-        let Some(bytes) = self.selected_part_bytes() else {
+        let Mode::Attach { msg_path, sel, .. } = &self.mode else {
             return;
         };
-        match rmut_session::pipe_to(command, &bytes) {
-            Ok(()) => self.note(format!("piped to {command}")),
-            Err(err) => self.error(format!("pipe failed: {err:#}")),
-        }
+        let (path, at) = (msg_path.clone(), *sel);
+        let piped = rmut_front::attach::pipe(&mut self.session, &path, at, command);
+        self.note_or_error(piped);
     }
 
     /// p on the attachment menu: the decoded part to print_command.
     pub(super) fn print_part(&mut self) {
-        let Some(bytes) = self.selected_part_bytes() else {
+        let Mode::Attach { msg_path, sel, .. } = &self.mode else {
             return;
         };
-        let command = self
-            .session
-            .config
-            .mail
-            .print
-            .clone()
-            .unwrap_or_else(|| "lpr".into());
-        match rmut_session::pipe_to(&command, &bytes) {
-            Ok(()) => self.note(format!("printed via {command}")),
-            Err(err) => self.error(format!("print failed: {err:#}")),
-        }
+        let (path, at) = (msg_path.clone(), *sel);
+        let printed = rmut_front::attach::print(&mut self.session, &path, at);
+        self.note_or_error(printed);
     }
 }
