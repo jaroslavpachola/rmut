@@ -30,10 +30,11 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   in" hold for every change in it: behaviour stays put (a refactor
   that changes a test's expectation is wrong), no new dependencies,
   mechanical before semantic.
-- **Next: R117 (what the second review found broken), then R118
-  (code health, second pass)**, from a review of the whole code after
-  2.27.2. R117's items are bugs, each to start with a failing test;
-  R118 keeps the code health decisions above.
+- **R117 (what the second review found broken) done (2.28.1), R118
+  (code health, second pass) done (2.29.0)**, from a review of the
+  whole code after 2.27.2. No round is queued: bugs and paper cuts
+  from daily use come first, then whatever the plan's "Still open"
+  list holds.
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or
   setting is documented there.
 - `tests/e2e/run.py` - the end-to-end suite: the real terminal binary in

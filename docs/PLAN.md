@@ -3746,7 +3746,7 @@ The screen and the config:
       names the kind configured rather than "oauth". The test's new
       case fails on the old code
 
-## R118: code health, second pass (done, unreleased)
+## R118: code health, second pass (done, 2.29.0)
 
 Goal: what the same review found that is not a bug yet, but is where
 the R117 bugs grew. R108 to R116's decisions hold: behaviour stays
@@ -4365,6 +4365,21 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.29.0 (released 2026-12-04)
+
+The second code-health round (R118) is done; what the two front
+ends do alike now lives once, in rmut-front.
+
+- The window's folder browser does what the terminal's does: c lists
+  a directory, C creates a mailbox, d deletes one, r renames it, s
+  and u subscribe and unsubscribe, T shows only the subscribed. It
+  opens on the mailbox you are in, and waits for a sync still owed
+  before it shows.
+- Everything else should behave as in 2.28.4: the prompts, Tab
+  completion, the file browser, the attachment and compose menus,
+  the pager's search and the postponed and query lists moved into
+  shared code, with tests of their own.
 
 ## 2.28.4 (released 2026-12-04)
 
