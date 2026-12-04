@@ -3856,6 +3856,16 @@ setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
 
+## 2.27.2 (released 2026-12-04)
+
+In the window's pager, error-history with `$error_history` set to 0
+now says "Error History is disabled." as the index does, instead of
+opening an empty screen, and suspend says to minimize the window as
+it does from the index. Inside: the pager's functions that the index
+has too (reply, save, pipe, print, the questions and the rest) now
+run through the same code from both menus and both front ends,
+instead of a copy in each pager.
+
 ## 2.27.1 (released 2026-12-03)
 
 The recall question ("(n)ew message or (r)ecall postponed?") now
