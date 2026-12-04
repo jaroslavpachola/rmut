@@ -440,11 +440,7 @@ impl Remote {
     pub fn fetch_headers(&mut self, uids: &[u32]) -> Result<()> {
         let total = uids.len();
         for (n, chunk) in uids.chunks(100).enumerate() {
-            let set = chunk
-                .iter()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join(",");
+            let set = uid_set(chunk);
             self.retry(|client, cache, progress| {
                 progress(&format!("fetching message headers... {}/{total}", n * 100));
                 for fetched in client.uid_fetch_headers(&set)? {
@@ -511,11 +507,7 @@ impl Remote {
         let mut done = 0usize;
         for chunk in new_uids.chunks(100) {
             progress(&format!("fetching message headers... {done}/{total}"));
-            let set = chunk
-                .iter()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join(",");
+            let set = uid_set(chunk);
             for fetched in client.uid_fetch_headers(&set)? {
                 write_partial(cache, &fetched)?;
             }
@@ -575,11 +567,7 @@ impl Remote {
             }
             let mut uids: Vec<u32> = by_uid.keys().copied().collect();
             uids.sort_unstable();
-            let set = uids
-                .iter()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join(",");
+            let set = uid_set(&uids);
             let fetched = self.retry(|client, _, progress| {
                 if total > 1 {
                     progress(&format!("fetching messages... {}/{total}", n * 50));
@@ -609,26 +597,16 @@ impl Remote {
     /// UID COPY the cached messages into another folder of this
     /// account (the $trash step before a purge).
     pub fn copy_to_folder(&mut self, paths: &[PathBuf], mailbox: &str) -> Result<()> {
-        let uids: Vec<String> = paths
-            .iter()
-            .filter_map(|p| uid_of(p))
-            .map(|u| u.to_string())
-            .collect();
-        ensure!(uids.len() == paths.len(), "unrecognized cache filename");
+        let uids = uids_of(paths)?;
         let folder = clean_mailbox(mailbox);
-        let set = uids.join(",");
+        let set = uid_set(&uids);
         self.once(|client| client.uid_copy(&set, &folder))
     }
 
     /// Mark the given cached messages \Deleted and expunge them.
     pub fn delete(&mut self, paths: &[PathBuf]) -> Result<()> {
-        let uids: Vec<String> = paths
-            .iter()
-            .filter_map(|p| uid_of(p))
-            .map(|u| u.to_string())
-            .collect();
-        ensure!(uids.len() == paths.len(), "unrecognized cache filename");
-        let set = uids.join(",");
+        let uids = uids_of(paths)?;
+        let set = uid_set(&uids);
         self.retry(|client, _, _| {
             client.uid_delete(&set)?;
             client.expunge()
@@ -752,6 +730,23 @@ impl Remote {
     }
 }
 
+/// A UID set as IMAP writes one, the UIDs comma-separated.
+fn uid_set(uids: &[u32]) -> String {
+    uids.iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The UIDs of cached messages, from their file names; every one of
+/// them, or an error.
+fn uids_of(paths: &[PathBuf]) -> Result<Vec<u32>> {
+    paths
+        .iter()
+        .map(|p| uid_of(p).context("unrecognized cache filename"))
+        .collect()
+}
+
 /// The UID set of everything newer than `last`; none past the last
 /// UID there can be (RFC 3501 allows 4294967295 itself).
 fn uids_above(last: u32) -> Option<String> {
@@ -843,11 +838,7 @@ pub fn backfill(
                 if thread_stop.load(Ordering::Relaxed) {
                     break;
                 }
-                let set = chunk
-                    .iter()
-                    .map(u32::to_string)
-                    .collect::<Vec<_>>()
-                    .join(",");
+                let set = uid_set(chunk);
                 for fetched in client.uid_fetch_headers(&set)? {
                     write_partial(&cache, &fetched)?;
                 }

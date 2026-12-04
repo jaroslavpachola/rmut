@@ -285,16 +285,23 @@ fn list_name(value: &str) -> Option<String> {
 
 /// Bare lowercase addresses in an address header value.
 fn field_addresses(value: &str) -> Vec<String> {
-    let Ok(list) = mailparse::addrparse(value) else {
+    mailboxes(value)
+        .into_iter()
+        .map(|m| m.addr.to_lowercase())
+        .collect()
+}
+
+/// Every mailbox an address field names, the members of a group
+/// among them, in order; none when it does not parse.
+pub fn mailboxes(field: &str) -> Vec<mailparse::SingleInfo> {
+    let Ok(list) = mailparse::addrparse(field) else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for addr in list.iter() {
+    for addr in list.into_inner() {
         match addr {
-            mailparse::MailAddr::Single(single) => out.push(single.addr.to_lowercase()),
-            mailparse::MailAddr::Group(group) => {
-                out.extend(group.addrs.iter().map(|a| a.addr.to_lowercase()));
-            }
+            mailparse::MailAddr::Single(single) => out.push(single),
+            mailparse::MailAddr::Group(group) => out.extend(group.addrs),
         }
     }
     out

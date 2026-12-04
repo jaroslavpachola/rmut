@@ -603,16 +603,7 @@ pub fn body_entity(body: &str, flowed: bool, markdown: bool) -> String {
          Content-Transfer-Encoding: quoted-printable\r\n\r\n{}",
         quoted_printable(&crate::markdown::to_html(body))
     );
-    let boundary = {
-        let mut n = 0usize;
-        loop {
-            let b = format!("=-rmut-alt-{}-{n}", std::process::id());
-            if !plain.contains(&b) && !html.contains(&b) {
-                break b;
-            }
-            n += 1;
-        }
-    };
+    let boundary = boundary("alt-", &[plain.as_bytes(), html.as_bytes()]);
     let mut out = format!("Content-Type: multipart/alternative; boundary=\"{boundary}\"\r\n\r\n");
     for part in [plain, html] {
         let _ = write!(out, "--{boundary}\r\n{part}");
@@ -825,16 +816,10 @@ pub fn mixed_entity(
         p.extend_from_slice(&crate::pgp::crlf(orig));
         parts.push(p);
     }
-    let boundary = {
-        let mut n = 0usize;
-        loop {
-            let b = format!("=-rmut-mixed-{}-{n}", std::process::id());
-            if !parts.iter().any(|p| contains(p, b.as_bytes())) {
-                break b;
-            }
-            n += 1;
-        }
-    };
+    let boundary = boundary(
+        "mixed-",
+        &parts.iter().map(Vec::as_slice).collect::<Vec<_>>(),
+    );
     let mut out =
         format!("Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n").into_bytes();
     for p in &parts {
@@ -848,9 +833,18 @@ pub fn mixed_entity(
     Ok(out)
 }
 
-/// Whether `needle` occurs anywhere in `hay`.
-fn contains(hay: &[u8], needle: &[u8]) -> bool {
-    hay.windows(needle.len()).any(|w| w == needle)
+/// A MIME boundary, `=-rmut-<kind><pid>-<n>`, found in none of the
+/// parts it is to separate.
+pub(crate) fn boundary(kind: &str, parts: &[&[u8]]) -> String {
+    let pid = std::process::id();
+    (0usize..)
+        .map(|n| format!("=-rmut-{kind}{pid}-{n}"))
+        .find(|b| {
+            !parts
+                .iter()
+                .any(|p| p.windows(b.len()).any(|w| w == b.as_bytes()))
+        })
+        .expect("a boundary in none of finitely many parts")
 }
 
 /// Message text for a bounce: the original with a fresh Resent-* block
@@ -905,15 +899,7 @@ pub fn followup_to(to: &str, cc: &str, me: Me, subscribed: bool, my_from: &str) 
         }
     };
     for field in [to, cc] {
-        let Ok(list) = mailparse::addrparse(field) else {
-            continue;
-        };
-        for addr in list.iter() {
-            match addr {
-                mailparse::MailAddr::Single(single) => push(single),
-                mailparse::MailAddr::Group(group) => group.addrs.iter().for_each(&mut push),
-            }
-        }
+        crate::message::mailboxes(field).iter().for_each(&mut push);
     }
     if !subscribed
         && let Some(from) = bare_address(my_from)
@@ -946,15 +932,7 @@ pub fn group_recipients(orig_to: &str, orig_cc: &str, to: &str, me: Me, metoo: b
         });
     };
     for field in [orig_to, orig_cc] {
-        let Ok(list) = mailparse::addrparse(field) else {
-            continue;
-        };
-        for addr in list.iter() {
-            match addr {
-                mailparse::MailAddr::Single(single) => push(single),
-                mailparse::MailAddr::Group(group) => group.addrs.iter().for_each(&mut push),
-            }
-        }
+        crate::message::mailboxes(field).iter().for_each(&mut push);
     }
     out.join(", ")
 }
@@ -1090,17 +1068,7 @@ pub fn in_reply_to(text: impl AsRef<[u8]>) -> Vec<String> {
 }
 
 fn field_addresses(value: &str, out: &mut Vec<String>) {
-    let Ok(list) = mailparse::addrparse(value) else {
-        return;
-    };
-    for addr in list.iter() {
-        match addr {
-            mailparse::MailAddr::Single(single) => out.push(single.addr.clone()),
-            mailparse::MailAddr::Group(group) => {
-                out.extend(group.addrs.iter().map(|a| a.addr.clone()));
-            }
-        }
-    }
+    out.extend(crate::message::mailboxes(value).into_iter().map(|m| m.addr));
 }
 
 /// Every bare address in an RFC 5322 address field.
@@ -1128,22 +1096,8 @@ pub fn reverse_from(orig_to: &str, orig_cc: &str, me: Me, realname: bool) -> Opt
         })
     };
     for field in [orig_to, orig_cc] {
-        let Ok(list) = mailparse::addrparse(field) else {
-            continue;
-        };
-        for addr in list.iter() {
-            match addr {
-                mailparse::MailAddr::Single(single) => {
-                    if let Some(from) = mine(single) {
-                        return Some(from);
-                    }
-                }
-                mailparse::MailAddr::Group(group) => {
-                    if let Some(from) = group.addrs.iter().find_map(&mine) {
-                        return Some(from);
-                    }
-                }
-            }
+        if let Some(from) = crate::message::mailboxes(field).iter().find_map(&mine) {
+            return Some(from);
         }
     }
     None

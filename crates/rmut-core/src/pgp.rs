@@ -1194,17 +1194,7 @@ pub(crate) fn crlf(data: &[u8]) -> Vec<u8> {
 
 /// A MIME boundary checked to not occur in any of the wrapped parts.
 fn boundary(content: &[&[u8]]) -> String {
-    for n in 0.. {
-        let b = format!("=-rmut-{}-{n}", std::process::id());
-        let bb = b.as_bytes();
-        if content
-            .iter()
-            .all(|c| !c.windows(bb.len()).any(|w| w == bb))
-        {
-            return b;
-        }
-    }
-    unreachable!()
+    crate::compose::boundary("", content)
 }
 
 #[cfg(test)]

@@ -3792,7 +3792,7 @@ put, no new dependencies, mechanical before semantic.
 - [ ] muttrc `State::set` is 736 lines; the importer re-implements
       `color`, the list directives and ignore/unignore instead of
       calling `command::apply`, and has drifted from it
-- [ ] One helper per fact: the head/body split (about 15 copies, some
+- [x] One helper per fact: the head/body split (about 15 copies, some
       CRLF-aware and some not), shell quoting (7 copies), the mailparse
       address walk (5), MIME boundaries (3), UID set building (6), the
       `:2,` split (4, two splitting at the first and two at the last)
@@ -3807,9 +3807,13 @@ put, no new dependencies, mechanical before semantic.
       threading headers written into the body; and the mbox reader
       looked only for an LF blank line, so a `Status:` line in the
       body of a CRLF message set and was rewritten as a flag (the
-      lines it writes now end as the message's do). Left: the other
-      draft splits (each with its own fallback), the address walk,
-      the boundaries and the UID sets
+      lines it writes now end as the message's do). Then
+      `message::mailboxes` (groups flattened) for four address walks,
+      `compose::boundary` for the three boundary loops, and
+      remote.rs's `uid_set` and `uids_of` for six UID sets. What
+      stays: the draft splits that do something of their own where
+      there is no blank line (seven, each a `match` with its own
+      `None` arm), and `short_from`, which reads a group's name
 - [ ] Stringly typed: `mail.forward`, `[gui] editor` and `html`, the
       sort specs (`reverse-` parsed in four places), SMTP capabilities
 - [ ] About 30 doc comments sit on the wrong item since the file
