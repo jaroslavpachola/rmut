@@ -17,7 +17,7 @@ use anyhow::Result;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
 use rmut_core::config::Config;
-use rmut_core::notice::{Notice, NoticeSink};
+use rmut_core::notice::{MessageLine, Notice, NoticeSink};
 use rmut_core::pattern::{self, Pattern};
 use rmut_core::{alias, command, compose, maildir, message};
 use rmut_front::compose::{Shown, View, run_file_filter};
@@ -113,44 +113,13 @@ pub enum Mode {
 
 pub use rmut_front::prompt::{KeyKind, LineKind, Prompt};
 
-/// The sink the TUI installs in its session: mutt's message line says
-/// one thing at a time, so the last notice is the only one worth
-/// keeping. It is dropped on the next key, once the user has had
-/// their chance to read it.
-///
-/// The app keeps it behind an `Arc<Mutex>` ([`MessageLine`]) and
-/// hands the session a second handle, so both write to one line.
-#[derive(Default)]
-struct Line {
-    latest: Option<Notice>,
-}
-
-/// A handle on it, so the app and the session it drives write to the
-/// same line.
-#[derive(Clone, Default)]
-struct MessageLine(std::sync::Arc<std::sync::Mutex<Line>>);
-
-impl NoticeSink for MessageLine {
-    fn notice(&mut self, notice: Notice) {
-        self.0.lock().unwrap().latest = Some(notice);
-    }
-
-    /// The terminal's bell, rung when the session says ($beep,
-    /// $beep_new, read as they stand now).
-    fn bell(&mut self) {
-        use std::io::Write as _;
-        let mut out = std::io::stdout();
-        let _ = out.write_all(b"\x07");
-        let _ = out.flush();
-    }
-
-    fn latest(&self) -> Option<Notice> {
-        self.0.lock().unwrap().latest.clone()
-    }
-
-    fn clear(&mut self) {
-        self.0.lock().unwrap().latest = None;
-    }
+/// The terminal's bell: BEL on stdout, rung when the session says
+/// ($beep, $beep_new, read as they stand now).
+fn ring_bell() {
+    use std::io::Write as _;
+    let mut out = std::io::stdout();
+    let _ = out.write_all(b"\x07");
+    let _ = out.flush();
 }
 
 pub struct App {
@@ -322,7 +291,7 @@ impl App {
         let mut all = config_warnings;
         all.append(&mut warnings);
         let sidebar_visible = session.config.sidebar.visible;
-        let notices = MessageLine::default();
+        let notices = MessageLine::with_bell(ring_bell);
         let mut app = App {
             session,
             index_offset: 0,
@@ -565,7 +534,7 @@ impl App {
     /// The last thing said, for the message line and for the callers
     /// that only speak up when nothing else has.
     pub(crate) fn notice(&self) -> Option<Notice> {
-        self.notices.0.lock().unwrap().latest.clone()
+        self.notices.latest()
     }
 
     fn clear_notice(&mut self) {

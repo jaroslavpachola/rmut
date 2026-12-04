@@ -17,7 +17,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
-use rmut_core::notice::{Notice, NoticeSink};
+use rmut_core::notice::{MessageLine, Notice, NoticeSink};
 use rmut_core::pattern::Pattern;
 use rmut_front::compose::{Shown, View, run_file_filter};
 use rmut_front::editor::{Complete, Edit, History, LineEdit};
@@ -167,35 +167,6 @@ pub enum PendingEdit {
 }
 
 pub use rmut_front::prompt::{KeyKind, LineKind, Prompt};
-
-/// The message line, exactly the TUI's: one notice at a time, shared
-/// between the app and its session.
-#[derive(Default)]
-struct LineState {
-    latest: Option<Notice>,
-    /// How many notices have been given, so a repeat of the same words
-    /// still reads as a new one.
-    given: u64,
-}
-
-#[derive(Clone, Default)]
-pub(crate) struct MessageLine(std::sync::Arc<std::sync::Mutex<LineState>>);
-
-impl NoticeSink for MessageLine {
-    fn notice(&mut self, notice: Notice) {
-        let mut line = self.0.lock().unwrap();
-        line.latest = Some(notice);
-        line.given += 1;
-    }
-
-    fn latest(&self) -> Option<Notice> {
-        self.0.lock().unwrap().latest.clone()
-    }
-
-    fn clear(&mut self) {
-        self.0.lock().unwrap().latest = None;
-    }
-}
 
 pub struct Gui {
     pub session: Session,
@@ -407,7 +378,7 @@ impl Gui {
     }
 
     pub fn notice(&self) -> Option<Notice> {
-        self.notices.0.lock().unwrap().latest.clone()
+        self.notices.latest()
     }
 
     /// The new-mail notice to put on the desktop, once each: while
@@ -415,10 +386,8 @@ impl Gui {
     /// runs instead. Each notice counts, not its words: two arrivals
     /// of one message each read "+1" alike.
     pub(crate) fn new_mail_to_notify(&mut self, focused: bool) -> Option<String> {
-        let (notice, given) = {
-            let line = self.notices.0.lock().unwrap();
-            (line.latest.clone()?, line.given)
-        };
+        let (notice, given) = self.notices.latest_given();
+        let notice = notice?;
         if focused
             || !notice.is_new_mail()
             || self.session.config.mail.new_mail_command.is_some()

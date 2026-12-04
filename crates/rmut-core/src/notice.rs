@@ -66,6 +66,64 @@ pub trait NoticeSink: Send {
     fn bell(&mut self) {}
 }
 
+/// The message line both front ends keep: mutt's says one thing at a
+/// time, so the last notice is the only one worth keeping, and it
+/// goes on the next key, once the user has had their chance to read
+/// it. Cloned, it is a second handle on the same line, so the front
+/// end and the session it drives write to one place.
+#[derive(Clone, Default)]
+pub struct MessageLine {
+    line: std::sync::Arc<std::sync::Mutex<LineState>>,
+    /// What rings the bell, where there is one to ring.
+    bell: Option<fn()>,
+}
+
+#[derive(Default)]
+struct LineState {
+    latest: Option<Notice>,
+    /// How many notices have been given, so a repeat of the same words
+    /// still reads as a new one.
+    given: u64,
+}
+
+impl MessageLine {
+    /// A line whose bell is `bell` (a terminal's BEL, say).
+    pub fn with_bell(bell: fn()) -> MessageLine {
+        MessageLine {
+            bell: Some(bell),
+            ..MessageLine::default()
+        }
+    }
+
+    /// The last notice and how many have been given in all.
+    pub fn latest_given(&self) -> (Option<Notice>, u64) {
+        let line = self.line.lock().unwrap_or_else(|e| e.into_inner());
+        (line.latest.clone(), line.given)
+    }
+}
+
+impl NoticeSink for MessageLine {
+    fn notice(&mut self, notice: Notice) {
+        let mut line = self.line.lock().unwrap_or_else(|e| e.into_inner());
+        line.latest = Some(notice);
+        line.given += 1;
+    }
+
+    fn latest(&self) -> Option<Notice> {
+        self.latest_given().0
+    }
+
+    fn clear(&mut self) {
+        self.line.lock().unwrap_or_else(|e| e.into_inner()).latest = None;
+    }
+
+    fn bell(&mut self) {
+        if let Some(bell) = self.bell {
+            bell();
+        }
+    }
+}
+
 /// The sink a test wants: every notice, in order, behind a handle, so
 /// the test can read what was said while whatever it is driving holds
 /// a handle of its own.
