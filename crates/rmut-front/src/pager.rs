@@ -517,31 +517,6 @@ fn header_rows(line: &str, width: usize, rows: &mut Vec<Row>) {
     }
 }
 
-/// The pager's display as plain text: what the body search runs over.
-pub fn pager_text_lines(
-    view: &MessageView,
-    width: usize,
-    full_headers: bool,
-    style: &PagerStyle,
-    hide_quoted: bool,
-) -> Vec<String> {
-    pager_rows(view, width, full_headers, style, hide_quoted)
-        .into_iter()
-        .map(|row| row.text)
-        .collect()
-}
-
-/// Total pager lines at the given width.
-pub fn pager_line_count(
-    view: &MessageView,
-    width: usize,
-    full_headers: bool,
-    style: &PagerStyle,
-    hide_quoted: bool,
-) -> usize {
-    pager_rows(view, width, full_headers, style, hide_quoted).len()
-}
-
 /// Word-wrap one body line to `width` columns (hard break when a single
 /// word is longer than the line). Tabs are expanded first.
 /// The same, with mutt's $smart_wrap: without it a long line breaks

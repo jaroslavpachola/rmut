@@ -748,9 +748,7 @@ impl App {
             if rmut_front::signals::caught() {
                 break;
             }
-            if PROGRESS_DIRTY.swap(false, std::sync::atomic::Ordering::Relaxed)
-                || mem::take(&mut self.redraw)
-            {
+            if mem::take(&mut self.redraw) {
                 terminal.clear()?;
             }
             self.session.sync_message_hooks();
@@ -1197,35 +1195,10 @@ fn describe_key(key: &KeyEvent) -> String {
     }
 }
 
-/// Set once the ratatui alternate screen is up: progress switches
-/// from stderr lines (the initial open runs before ratatui::init) to
-/// direct writes on the terminal's bottom row.
-pub static TUI_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// A progress line clobbered the bottom row behind ratatui's back;
-/// the next draw must repaint everything.
-static PROGRESS_DIRTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Transient "what am I doing" line for blocking IMAP work
-/// (connecting, fetching flags/headers), so the UI never looks stuck.
+/// Transient "what am I doing" line for the first open (connecting,
+/// fetching flags and headers), on stderr before the screen is up,
+/// so a slow server never looks like a hang. Once open, the worker
+/// thread puts a sink of its own in place, shown on the message line.
 pub fn progress(msg: &str) {
-    use std::io::Write;
-    use std::sync::atomic::Ordering;
-    if TUI_ACTIVE.load(Ordering::Relaxed) {
-        use ratatui::crossterm::{cursor, queue, style, terminal};
-        let mut out = std::io::stdout();
-        if let Ok((_, rows)) = terminal::size()
-            && queue!(
-                out,
-                cursor::MoveTo(0, rows.saturating_sub(1)),
-                terminal::Clear(terminal::ClearType::CurrentLine),
-                style::Print(msg)
-            )
-            .is_ok()
-        {
-            let _ = out.flush();
-            PROGRESS_DIRTY.store(true, Ordering::Relaxed);
-        }
-    } else {
-        eprint!("\r\x1b[K{msg}");
-    }
+    eprint!("\r\x1b[K{msg}");
 }

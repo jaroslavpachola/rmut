@@ -231,16 +231,6 @@ impl Session {
         }
         let mut dirs = unique;
         sort_browser(&mut dirs, self.config.ui.sort_browser.as_deref());
-        // Kept for the shape the old sort+dedup had: nothing to merge
-        // now, so this is a no-op that keeps the borrow simple.
-        dirs.dedup_by(|a, b| {
-            if a.0 == b.0 {
-                b.1 = b.1.max(a.1);
-                true
-            } else {
-                false
-            }
-        });
         dirs
     }
 

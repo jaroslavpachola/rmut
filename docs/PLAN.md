@@ -3782,9 +3782,15 @@ put, no new dependencies, mechanical before semantic.
 - [ ] About 30 doc comments sit on the wrong item since the file
       splits, and module docs list less than the code does (imap.rs's
       command list, smtp.rs's AUTH)
-- [ ] Dead code: the TUI_ACTIVE/PROGRESS_DIRTY progress override,
+- [x] Dead code: the TUI_ACTIVE/PROGRESS_DIRTY progress override,
       `pager_text_lines`, `pager_line_count`, a no-op `dedup_by` in
       folders.rs, `pub use worker::*`
+      Done: the terminal's `progress` keeps only its stderr line, the
+      one the first open shows before the screen is up (the worker
+      puts its own sink in place before its first job, so the
+      bottom-row branch never ran); the two pager helpers and the
+      no-op `dedup_by` are gone; `pub use worker` already named its
+      five items
 - [ ] Exhaustiveness: the terminal's `handle_key` is an if-chain that
       ends in the folder browser's keys; `pager::apply` ends in a
       wildcard behind a hand-kept `acts_on_message` list;

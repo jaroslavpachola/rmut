@@ -284,7 +284,6 @@ fn run() -> Result<ExitCode> {
     // fight the UI for the keys.
     rmut_core::config::let_commands_prompt(false);
     let terminal = ratatui::init();
-    app::TUI_ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
     let result = app.run(terminal);
     // After SIGHUP the terminal is gone: restoring it only fails (and
     // eprintln panics on it), and nobody is there to read a note or
