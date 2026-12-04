@@ -879,11 +879,11 @@ fn draw_folders(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
         );
         hover(ui, &response);
         if response.clicked() {
-            open = Some(spec.clone());
+            open = Some(i);
         }
     }
-    if let Some(spec) = open {
-        gui.open_mailbox_spec(&spec);
+    if let Some(row) = open {
+        gui.folder_clicked(row);
     }
 }
 

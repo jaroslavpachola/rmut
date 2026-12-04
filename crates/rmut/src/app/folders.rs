@@ -11,7 +11,7 @@ impl App {
         match browser.key(&mut self.session, key.code) {
             FolderKey::Stay => {}
             FolderKey::Close => self.mode = Mode::Index,
-            FolderKey::Open(spec) => self.open_mailbox_spec(&spec),
+            FolderKey::Open { spec, read_only } => self.switch_mailbox(&spec, read_only),
             FolderKey::Browse(dir) => self.browse_dir(&dir),
             FolderKey::Prompt(prompt) => self.prompt = Some(prompt),
             FolderKey::Requests => self.run_requests_quietly(),
@@ -21,7 +21,11 @@ impl App {
 
     /// List `input`'s subdirectories in the folder browser.
     pub(super) fn browse_dir(&mut self, input: &str) {
-        match rmut_front::folders::Browser::directory(input) {
+        let read_only = matches!(&self.mode, Mode::Folders(b) if b.read_only);
+        match rmut_front::folders::Browser::directory(input).map(|mut b| {
+            b.read_only = read_only;
+            b
+        }) {
             Ok(browser) => self.mode = Mode::Folders(browser),
             Err(err) => self.error(err),
         }

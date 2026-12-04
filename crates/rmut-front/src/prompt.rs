@@ -176,8 +176,9 @@ pub enum Tab {
         multiple: bool,
     },
     /// Tab on an empty change-mailbox prompt: the prompt is gone, and
-    /// the folder browser opens instead, as in mutt.
-    FolderBrowser,
+    /// the folder browser opens instead, as in mutt; read-only when
+    /// the prompt was (Esc c), so what is picked keeps that.
+    FolderBrowser { read_only: bool },
 }
 
 /// Tab at the prompt: the word before the cursor completed against
@@ -203,10 +204,12 @@ pub fn tab(
     let Some(completes) = kind.completes() else {
         return Tab::Nothing;
     };
-    if matches!(kind, LineKind::ChangeDir { .. }) && buf.trim().is_empty() {
+    if let LineKind::ChangeDir { read_only } = *kind
+        && buf.trim().is_empty()
+    {
         *prompt = None;
         *complete = None;
-        return Tab::FolderBrowser;
+        return Tab::FolderBrowser { read_only };
     }
     let set = |edit: &mut LineEdit, (text, at): &(String, usize)| {
         edit.set(text);
@@ -340,7 +343,10 @@ mod tests {
         s.config.mail.mailboxes = vec![work.display().to_string()];
         let mut complete = None;
         let mut prompt = change_dir("");
-        assert_eq!(tab(&mut prompt, &mut complete, &mut s), Tab::FolderBrowser);
+        assert_eq!(
+            tab(&mut prompt, &mut complete, &mut s),
+            Tab::FolderBrowser { read_only: false }
+        );
         assert!(prompt.is_none());
         let typed = format!("{}/wo", dir.path().display());
         let mut prompt = change_dir(&typed);
@@ -350,6 +356,23 @@ mod tests {
         assert_eq!(
             tab(&mut prompt, &mut complete, &mut s),
             Tab::Error("no matches for /nowhere/at-all".into())
+        );
+    }
+
+    /// Tab on an empty read-only open (Esc c) opens the browser read
+    /// only too, so what is picked there keeps the request.
+    #[test]
+    fn the_read_only_open_browses_read_only() {
+        let (_dir, mut s) = session(1);
+        let mut complete = None;
+        let mut prompt = Some(Prompt::line(
+            "Open mailbox read-only: ",
+            String::new(),
+            LineKind::ChangeDir { read_only: true },
+        ));
+        assert_eq!(
+            tab(&mut prompt, &mut complete, &mut s),
+            Tab::FolderBrowser { read_only: true }
         );
     }
 

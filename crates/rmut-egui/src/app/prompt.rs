@@ -89,15 +89,17 @@ impl Gui {
 
     pub(super) fn run_line_prompt(&mut self, kind: LineKind, input: &str) {
         let expanded;
-        let input = match &kind {
-            LineKind::ChangeDir { .. } => {
+        // mutt's +x / =x: a mailbox under $folder, wherever one is
+        // typed.
+        let input = match kind.takes_mailbox() {
+            true => {
                 expanded = rmut_core::config::expand_folder(
                     input,
                     self.session.config.mail.folder.as_deref(),
                 );
                 expanded.as_str()
             }
-            _ => input,
+            false => input,
         };
         match kind {
             LineKind::Ask { what, .. } => self.answer_ask(Answer::Line(what, input)),
@@ -175,7 +177,12 @@ impl Gui {
                 cursor,
                 multiple,
             } => self.file_tab_complete(&buf, cursor, multiple),
-            Tab::FolderBrowser => self.open_folder_browser(),
+            Tab::FolderBrowser { read_only } => {
+                self.open_folder_browser();
+                if let Mode::Folders(browser) = &mut self.mode {
+                    browser.read_only = read_only;
+                }
+            }
         }
     }
 

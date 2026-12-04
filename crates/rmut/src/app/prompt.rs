@@ -212,7 +212,12 @@ impl App {
                 cursor,
                 multiple,
             } => self.file_tab_complete(&buf, cursor, multiple),
-            Tab::FolderBrowser => self.open_folder_browser(),
+            Tab::FolderBrowser { read_only } => {
+                self.open_folder_browser();
+                if let Mode::Folders(browser) = &mut self.mode {
+                    browser.read_only = read_only;
+                }
+            }
         }
     }
 

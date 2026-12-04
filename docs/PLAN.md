@@ -3759,6 +3759,20 @@ the way. No round was queued after R118; this one collects them.
       (`not_yet`, the said-once set) went with its last use. A window
       test (one key event, one frame) fails on the old code;
       rmut-egui(1) says what Ctrl+Z does
+- [x] A review of the R118 refactor (v2.28.0 to here) against the
+      code it replaced found three faults, all in what the window
+      gained: a click on a directory or `..` in the folder browser
+      tried to open it as a mailbox, the window's new Browse and
+      Create prompts took `=x` literally, and Tab on an empty Esc c
+      prompt opened a browser whose pick opened read-write
+      Done: a click runs what Enter does (`folder_clicked`), the
+      window expands every prompt that `takes_mailbox`, and the
+      browser carries `read_only` from Esc c to what is picked
+      (`Tab::FolderBrowser { read_only }`, `FolderKey::Open`). Tests
+      for each fail on the old code. Also found, and kept: a folder
+      command's answer no longer re-opens the terminal's browser
+      once you have left it; everything moved was otherwise checked
+      line by line against what it replaced
 
 ## R118: code health, second pass (done, 2.29.0)
 

@@ -22,6 +22,8 @@ pub struct Browser {
     /// The directory being browsed; None for the mailbox candidates
     /// the browser opens with.
     pub root: Option<PathBuf>,
+    /// Opened from Esc c: what is picked opens read-only.
+    pub read_only: bool,
 }
 
 /// What a key in the browser comes to, for the front end.
@@ -30,8 +32,9 @@ pub enum FolderKey {
     Stay,
     /// q or Esc: leave the browser.
     Close,
-    /// Enter on a mailbox: open it.
-    Open(String),
+    /// Enter on a mailbox: open it, read-only when the browser was
+    /// opened that way.
+    Open { spec: String, read_only: bool },
     /// Enter on a directory, or `..`: list that one instead.
     Browse(String),
     /// A prompt that asks for the rest (c, C, d, r).
@@ -65,6 +68,7 @@ impl Browser {
             dirs,
             sel,
             root: None,
+            read_only: false,
         }))
     }
 
@@ -99,15 +103,20 @@ impl Browser {
             dirs,
             sel: 0,
             root: Some(root),
+            read_only: false,
         })
     }
 
     /// The list again, after a command changed what is there.
     pub fn relist(&self, session: &mut Session) -> Result<Option<Browser>, String> {
-        match &self.root {
-            Some(root) => Browser::directory(&root.display().to_string()).map(Some),
-            None => Browser::candidates(session),
-        }
+        let next = match &self.root {
+            Some(root) => Some(Browser::directory(&root.display().to_string())?),
+            None => Browser::candidates(session)?,
+        };
+        Ok(next.map(|mut next| {
+            next.read_only = self.read_only;
+            next
+        }))
     }
 
     /// The server's folder list came in: a browser showing the
@@ -204,7 +213,10 @@ impl Browser {
                 return match spec.strip_suffix('/') {
                     // A plain directory: descend instead of opening.
                     Some(dir) => FolderKey::Browse(dir.to_string()),
-                    None => FolderKey::Open(spec),
+                    None => FolderKey::Open {
+                        spec,
+                        read_only: self.read_only,
+                    },
                 };
             }
             _ => {}
@@ -278,7 +290,10 @@ mod tests {
             FolderKey::Browse(d) if d == archive.trim_end_matches('/')
         ));
         b.sel = 2;
-        assert!(matches!(b.key(&mut s, KeyCode::Enter), FolderKey::Open(w) if w == work));
+        assert!(matches!(
+            b.key(&mut s, KeyCode::Enter),
+            FolderKey::Open { spec, read_only: false } if spec == work
+        ));
         b.sel = 0;
         assert!(matches!(
             b.key(&mut s, KeyCode::Enter),

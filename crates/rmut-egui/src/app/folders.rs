@@ -53,7 +53,7 @@ impl Gui {
         match browser.key(&mut self.session, key.code) {
             FolderKey::Stay => {}
             FolderKey::Close => self.mode = Mode::Index,
-            FolderKey::Open(spec) => self.open_mailbox_spec(&spec),
+            FolderKey::Open { spec, read_only } => self.switch_mailbox(&spec, read_only),
             FolderKey::Browse(dir) => self.browse_dir(&dir),
             FolderKey::Prompt(prompt) => self.prompt = Some(prompt),
             FolderKey::Requests => self.run_requests(),
@@ -62,8 +62,12 @@ impl Gui {
     }
 
     /// List `input`'s subdirectories in the folder browser.
-    pub(super) fn browse_dir(&mut self, input: &str) {
-        match rmut_front::folders::Browser::directory(input) {
+    pub(crate) fn browse_dir(&mut self, input: &str) {
+        let read_only = matches!(&self.mode, Mode::Folders(b) if b.read_only);
+        match rmut_front::folders::Browser::directory(input).map(|mut b| {
+            b.read_only = read_only;
+            b
+        }) {
             Ok(browser) => self.mode = Mode::Folders(browser),
             Err(err) => self.error(err),
         }
@@ -98,5 +102,16 @@ impl Gui {
             }
             rmut_front::folders::Created::Local(Err(err)) => self.error(err),
         }
+    }
+
+    /// A click on the browser's row `row`: what Enter does there.
+    pub(crate) fn folder_clicked(&mut self, row: usize) {
+        if let Mode::Folders(browser) = &mut self.mode {
+            browser.sel = row;
+        }
+        self.handle_folders_key(KeyEvent::new(
+            KeyCode::Enter,
+            rmut_front::KeyModifiers::NONE,
+        ));
     }
 }

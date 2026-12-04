@@ -225,6 +225,41 @@ fn ctrl_z_minimizes_the_window() {
     assert!(minimized, "{:?}", harness.state().notice());
 }
 
+/// A click on a directory row in the folder browser lists it, as
+/// Enter does, rather than opening it as a mailbox; and `=x` at the
+/// create prompt is a mailbox under $folder.
+#[test]
+fn folder_browser_clicks_descend_and_create_expands() {
+    let (dir, mut gui) = fixture(&["one"]);
+    fs::create_dir_all(dir.path().join("mail/archive")).unwrap();
+    gui.session.config.mail.folder = Some(dir.path().join("mail").display().to_string());
+    gui.browse_dir(&dir.path().join("mail").display().to_string());
+    let Mode::Folders(browser) = &gui.mode else {
+        panic!("the browser");
+    };
+    let row = browser
+        .dirs
+        .iter()
+        .position(|d| d.0.ends_with("archive/"))
+        .unwrap();
+    gui.folder_clicked(row);
+    let Mode::Folders(browser) = &gui.mode else {
+        panic!("still the browser: {:?}", gui.notice());
+    };
+    assert_eq!(
+        browser.root.as_deref(),
+        Some(dir.path().join("mail/archive").as_path())
+    );
+    press(&mut gui, "C");
+    press(&mut gui, "=lists");
+    key(&mut gui, KeyCode::Enter);
+    assert!(
+        dir.path().join("mail/lists/cur").is_dir(),
+        "{:?}",
+        gui.notice()
+    );
+}
+
 #[test]
 fn minus_r_never_writes() {
     let dir = tempfile::tempdir().unwrap();
