@@ -310,9 +310,9 @@ impl Session {
     /// Whether a sync is out or waiting its turn on the connection.
     pub(crate) fn sync_queued(&self) -> bool {
         matches!(
-            self.pending,
+            self.net.pending,
             Some(Pending::Sync { .. } | Pending::Trash { .. })
-        ) || self.deferred.iter().any(|d| {
+        ) || self.net.deferred.iter().any(|d| {
             matches!(
                 d,
                 Deferred::Job(_, Pending::Sync { .. } | Pending::Trash { .. })

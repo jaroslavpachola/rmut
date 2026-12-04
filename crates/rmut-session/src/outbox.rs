@@ -79,7 +79,7 @@ impl Session {
         // A mailbox on its way in: the mail goes out from it, a
         // moment later, rather than from under the switch. And one
         // send at a time: the next due waits for the one out.
-        if self.holding() || self.sending.is_some() {
+        if self.holding() || self.net.sending.is_some() {
             return;
         }
         if self.outbox.front().is_some_and(|h| h.due <= Instant::now())
@@ -105,7 +105,7 @@ impl Session {
     pub fn flush_on_exit(&mut self) -> Vec<String> {
         let mut trouble = Vec::new();
         // A send already out is waited for, then the rest go in turn.
-        if let Some(sending) = self.sending.take() {
+        if let Some(sending) = self.net.sending.take() {
             let sent = sending
                 .answer
                 .recv()
@@ -146,7 +146,7 @@ impl Session {
     pub fn wind_down(&mut self) {
         loop {
             self.settle();
-            let Some(next) = self.deferred.pop_front() else {
+            let Some(next) = self.net.deferred.pop_front() else {
                 break;
             };
             if let Deferred::Job(job, pending) = next
@@ -197,7 +197,7 @@ impl Session {
     pub(crate) fn deliver_in_background(&mut self, held: Held) {
         // One send at a time: with one out, this one waits its turn in
         // the outbox, due now, and goes on the tick after it.
-        if self.sending.is_some() {
+        if self.net.sending.is_some() {
             self.outbox.push_back(Held {
                 due: Instant::now(),
                 ..held
@@ -268,7 +268,7 @@ impl Session {
             let _ = tx.send(list.iter().try_for_each(|t| t.send(&cut)));
         });
         self.note_progress(format!("{what}... (Ctrl+G aborts)"));
-        self.sending = Some(Sending {
+        self.net.sending = Some(Sending {
             answer,
             cutoff,
             then,
@@ -277,7 +277,7 @@ impl Session {
 
     /// The send out, finished: its continuation runs with the answer.
     pub(crate) fn poll_sending(&mut self) {
-        let Some(sending) = &self.sending else {
+        let Some(sending) = &self.net.sending else {
             return;
         };
         let sent = match sending.answer.try_recv() {
@@ -287,14 +287,14 @@ impl Session {
                 Err(anyhow::anyhow!("the send went away"))
             }
         };
-        let Some(sending) = self.sending.take() else {
+        let Some(sending) = self.net.sending.take() else {
             return;
         };
         let sent = match sent {
             Err(err) if sending.cutoff.was_cut() => Err(err.context("aborted")),
             other => other,
         };
-        if mem::take(&mut self.progress_noted) {
+        if mem::take(&mut self.net.progress_noted) {
             self.clear_notice();
         }
         (sending.then)(self, sent);

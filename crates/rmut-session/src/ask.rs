@@ -1141,7 +1141,7 @@ impl Session {
                         return None;
                     }
                 };
-                self.fcc_attach_answer = Some(keep);
+                self.drafting.fcc_attach_answer = Some(keep);
                 self.send_draft()
             }
             KeyAsk::NoAttach => match key {

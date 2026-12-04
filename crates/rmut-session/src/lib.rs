@@ -585,6 +585,67 @@ impl Again {
     }
 }
 
+/// The draft in hand and the compose flow around it: what is
+/// answered about it, and what has been asked already.
+#[derive(Default)]
+struct Drafting {
+    /// The compose flow in progress: what is being answered about
+    /// the draft that has not been written yet.
+    setup: Option<ComposeSetup>,
+    /// The draft in hand: written, and being looked at. A front end
+    /// shows it however it shows drafts; the session owns what it
+    /// says.
+    draft: Option<Compose>,
+    /// The draft file as it was staged, for mutt's $abort_unmodified:
+    /// if the first editor pass hands back exactly this, there is no
+    /// message to send. Cleared as soon as it has been compared.
+    staged: Option<(PathBuf, String)>,
+    /// A forward's draft, built, while $forward_edit asks whether it
+    /// goes to the editor.
+    parked_forward: Option<Compose>,
+    /// The To: a new message starts with (the query menu's pick), kept
+    /// past the $recall question for the To: prompt that follows it.
+    to_seed: Option<String>,
+    /// $fcc_attach asked, and answered, for the send in progress.
+    fcc_attach_answer: Option<bool>,
+    /// The attachment reminder has been answered for this draft: the
+    /// next send goes through without asking again.
+    attach_confirmed: bool,
+    /// The "you could not read your copy" warning has been answered
+    /// for this draft.
+    unreadable_confirmed: bool,
+}
+
+/// What the session has out on its connection, and what waits.
+#[derive(Default)]
+struct Network {
+    /// The operation waiting for the connection to come back, if
+    /// any: at most one, because there is one connection.
+    pending: Option<Pending>,
+    /// Operations that wanted the connection while something else
+    /// held it. They go next, ahead of anything the tick would start,
+    /// without the front end blocking on the tick.
+    deferred: std::collections::VecDeque<Deferred>,
+    /// A mailbox being opened in the background; this session stays
+    /// on screen until it is ready.
+    opening: Option<Opening>,
+    /// A mailbox ready to take over, waiting for what this one still
+    /// has out on the server (a sync, a copy kept) to finish.
+    arriving: Option<Box<Arriving>>,
+    /// Mail out on a thread of its own: one send at a time.
+    sending: Option<outbox::Sending>,
+    /// Whether the message line is showing a progress line, so it can
+    /// be taken back down when the job it belongs to is done.
+    progress_noted: bool,
+    /// Whether the message line holds something the user was told
+    /// and has not moved past: a progress line does not cover it.
+    /// Kept here, since a sink need not say what it shows.
+    spoken: bool,
+    /// Set by Ctrl+G: the answer that comes back is the abort, not
+    /// something to complain about.
+    aborted: bool,
+}
+
 /// One open mailbox and everything rmut knows about it.
 pub struct Session {
     /// The maildir on disk: the mailbox itself, or the cache mirror of
@@ -706,61 +767,16 @@ pub struct Session {
     pub reply_re: regex_lite::Regex,
     /// Compiled $abort_noattach_regex, for the attachment reminder.
     attach_re: regex_lite::Regex,
-    /// The operation waiting for the connection to come back, if
-    /// any: at most one, because there is one connection.
-    pending: Option<Pending>,
-    /// Operations that wanted the connection while something else
-    /// held it. They go next, ahead of anything the tick would start,
-    /// without the front end blocking on the tick.
-    deferred: std::collections::VecDeque<Deferred>,
-    /// A mailbox being opened in the background; this session stays
-    /// on screen until it is ready.
-    opening: Option<Opening>,
-    /// A mailbox ready to take over, waiting for what this one still
-    /// has out on the server (a sync, a copy kept) to finish.
-    arriving: Option<Box<Arriving>>,
-    /// Mail out on a thread of its own: one send at a time.
-    sending: Option<outbox::Sending>,
-    /// Whether the message line is showing a progress line, so it can
-    /// be taken back down when the job it belongs to is done.
-    progress_noted: bool,
-    /// Whether the message line holds something the user was told
-    /// and has not moved past: a progress line does not cover it.
-    /// Kept here, since a sink need not say what it shows.
-    spoken: bool,
-    /// Set by Ctrl+G: the answer that comes back is the abort, not
-    /// something to complain about.
-    aborted: bool,
+    /// The connection's bookkeeping: what is out on it, what waits
+    /// its turn, and what the message line says about it.
+    net: Network,
     /// What Enter means at the quit question, from $quit's ask-yes or
     /// ask-no.
     quit_default: bool,
-    /// The compose flow in progress: what is being answered about
-    /// the draft that has not been written yet.
-    setup: Option<ComposeSetup>,
-    /// The draft in hand: written, and being looked at. A front end
-    /// shows it however it shows drafts; the session owns what it
-    /// says.
-    draft: Option<Compose>,
-    /// The draft file as it was staged, for mutt's $abort_unmodified:
-    /// if the first editor pass hands back exactly this, there is no
-    /// message to send. Cleared as soon as it has been compared.
-    staged: Option<(PathBuf, String)>,
-    /// A forward's draft, built, while $forward_edit asks whether it
-    /// goes to the editor.
-    parked_forward: Option<Compose>,
-    /// The To: a new message starts with (the query menu's pick), kept
-    /// past the $recall question for the To: prompt that follows it.
-    to_seed: Option<String>,
-    /// $fcc_attach asked, and answered, for the send in progress.
-    fcc_attach_answer: Option<bool>,
+    /// The draft and the compose flow around it.
+    drafting: Drafting,
     /// `$triage_command` at work on its own thread.
     triage_run: Option<triage::Running>,
-    /// The attachment reminder has been answered for this draft: the
-    /// next send goes through without asking again.
-    attach_confirmed: bool,
-    /// The "you could not read your copy" warning has been answered
-    /// for this draft.
-    unreadable_confirmed: bool,
     /// The config as it was before the active message-hooks changed
     /// it, so leaving the message puts every setting back.
     hook_base: Option<Box<Config>>,
@@ -980,24 +996,10 @@ impl Session {
             reply_re: compose::default_reply_regexp(),
             attach_re: default_attach_re(),
             config,
-            pending: None,
-            deferred: std::collections::VecDeque::new(),
-            opening: None,
-            arriving: None,
-            sending: None,
-            progress_noted: false,
-            spoken: false,
-            aborted: false,
+            net: Network::default(),
             quit_default: true,
-            setup: None,
-            draft: None,
-            staged: None,
-            parked_forward: None,
-            to_seed: None,
-            fcc_attach_answer: None,
+            drafting: Drafting::default(),
             triage_run: None,
-            attach_confirmed: false,
-            unreadable_confirmed: false,
             hook_base: None,
             active_message_hooks: Vec::new(),
             requests: VecDeque::new(),
@@ -1232,10 +1234,10 @@ impl Session {
     /// are for the mailbox that is coming, so a front end holds them
     /// until this is false. Ctrl+G still goes through, to give up.
     pub fn holding(&self) -> bool {
-        self.opening.is_some()
-            || self.arriving.is_some()
-            || self.pending.as_ref().is_some_and(Pending::holds)
-            || self.deferred.iter().any(Deferred::holds)
+        self.net.opening.is_some()
+            || self.net.arriving.is_some()
+            || self.net.pending.as_ref().is_some_and(Pending::holds)
+            || self.net.deferred.iter().any(Deferred::holds)
     }
 
     /// The connection has SELECTed the new folder and mirrored it:
@@ -1263,7 +1265,7 @@ impl Session {
                 };
                 // The copies kept in the background ride the same
                 // connection; they are not the old mailbox's business.
-                next.deferred = mem::take(&mut self.deferred)
+                next.net.deferred = mem::take(&mut self.net.deferred)
                     .into_iter()
                     .filter(Deferred::outlives_abort)
                     .collect();
@@ -1333,7 +1335,7 @@ impl Session {
             }
         });
         self.note_progress("opening the folder... (Ctrl+G aborts)".into());
-        self.opening = Some(Opening {
+        self.net.opening = Some(Opening {
             spec: spec.to_string(),
             read_only,
             answer,
@@ -1354,8 +1356,9 @@ impl Session {
         // does not wait for it: the next mailbox does, keys held, and
         // takes over in `arrive` once the connection is free. A read
         // or a poll queued for this screen is not worth waiting for.
-        if self.sending.is_some()
-            || (self.imap().is_some() && (self.pending.is_some() || !self.deferred.is_empty()))
+        if self.net.sending.is_some()
+            || (self.imap().is_some()
+                && (self.net.pending.is_some() || !self.net.deferred.is_empty()))
         {
             let kept = |p: &Pending| {
                 matches!(
@@ -1365,17 +1368,18 @@ impl Session {
                         | Pending::Then { hold: false, .. }
                 )
             };
-            self.deferred
+            self.net
+                .deferred
                 .retain(|d| matches!(d, Deferred::Job(_, p) if kept(p)));
             // A read in flight is cut, as Ctrl+G would, and quietly:
             // its error is the leaving, not news.
-            if self.pending.as_ref().is_some_and(|p| !kept(p))
+            if self.net.pending.as_ref().is_some_and(|p| !kept(p))
                 && let Backend::Imap { imap, .. } = &self.backend
             {
                 imap.abort();
-                self.aborted = true;
+                self.net.aborted = true;
             }
-            self.arriving = Some(Box::new(Arriving {
+            self.net.arriving = Some(Box::new(Arriving {
                 next,
                 warnings,
                 read_only,
@@ -1394,10 +1398,11 @@ impl Session {
     /// The mailbox waiting in `arriving` takes over once nothing is
     /// out on the server: from `poll_network`, each time it runs.
     pub(crate) fn arrive(&mut self) {
-        if self.sending.is_some() || self.pending.is_some() || !self.deferred.is_empty() {
+        if self.net.sending.is_some() || self.net.pending.is_some() || !self.net.deferred.is_empty()
+        {
             return;
         }
-        if let Some(arriving) = self.arriving.take() {
+        if let Some(arriving) = self.net.arriving.take() {
             let Arriving {
                 next,
                 warnings,
@@ -1443,8 +1448,8 @@ impl Session {
     pub fn clear_notice(&mut self) {
         self.notices.clear();
         // Whatever was up went with it.
-        self.progress_noted = false;
-        self.spoken = false;
+        self.net.progress_noted = false;
+        self.net.spoken = false;
     }
 
     pub fn new_count(&self) -> usize {
@@ -1737,7 +1742,7 @@ impl Session {
             self.notices.bell();
         }
         self.notices.notice(notice);
-        self.spoken = true;
+        self.net.spoken = true;
     }
 
     /// The last thing said, for the message line and for the callers

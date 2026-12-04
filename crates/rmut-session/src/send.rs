@@ -28,7 +28,7 @@ impl Session {
     /// first, and if it cannot go the draft stays in hand with a
     /// request to put it back on screen.
     pub fn send_draft(&mut self) -> Option<Ask> {
-        let compose_state = self.draft.take()?;
+        let compose_state = self.drafting.draft.take()?;
         let raw = match draft_full(&compose_state) {
             Ok(r) => r,
             Err(err) => {
@@ -39,9 +39,9 @@ impl Session {
         };
         // neomutt's $abort_noattach: the body says "attached" and
         // nothing is. Asked once per draft; an answered draft sends.
-        let attach_confirmed = mem::take(&mut self.attach_confirmed);
+        let attach_confirmed = mem::take(&mut self.drafting.attach_confirmed);
         if !attach_confirmed && self.attachment_forgotten(&raw, &compose_state) {
-            self.draft = Some(compose_state);
+            self.drafting.draft = Some(compose_state);
             match self.config.mail.abort_noattach {
                 // neomutt's "yes" aborts outright: attach the file,
                 // or take the word out of the body.
@@ -64,10 +64,10 @@ impl Session {
         // gpg may pick a key for it whose secret is not here (an old
         // key a keyserver still serves): ask before sending what
         // nobody here can read.
-        let unreadable_confirmed = mem::take(&mut self.unreadable_confirmed);
+        let unreadable_confirmed = mem::take(&mut self.drafting.unreadable_confirmed);
         if !unreadable_confirmed && let Some(key) = self.unreadable_copy(&raw, &compose_state) {
-            self.draft = Some(compose_state);
-            self.attach_confirmed = attach_confirmed;
+            self.drafting.draft = Some(compose_state);
+            self.drafting.attach_confirmed = attach_confirmed;
             return Some(Ask::Key {
                 label: format!(
                     "Your copy goes to {key}, with no secret key here: you could not read it. Send? (y/n): "
@@ -77,7 +77,7 @@ impl Session {
         }
         // mutt's $fcc_attach: asked about only when there is an
         // attachment for the answer to matter to.
-        let keep_attachments = match self.fcc_attach_answer.take() {
+        let keep_attachments = match self.drafting.fcc_attach_answer.take() {
             Some(answer) => answer,
             None => match self.config.mail.fcc_attach.unwrap_or(Quad::Yes) {
                 Quad::No => false,
@@ -86,9 +86,9 @@ impl Session {
                         || !compose::extract_attachments(&raw).1.is_empty() =>
                 {
                     // The questions already answered stay answered.
-                    self.draft = Some(compose_state);
-                    self.attach_confirmed = attach_confirmed;
-                    self.unreadable_confirmed = unreadable_confirmed;
+                    self.drafting.draft = Some(compose_state);
+                    self.drafting.attach_confirmed = attach_confirmed;
+                    self.drafting.unreadable_confirmed = unreadable_confirmed;
                     return Some(Ask::Key {
                         label: "Save attachments in Fcc? (y/n): ".into(),
                         what: KeyAsk::FccAttach {
@@ -239,12 +239,12 @@ impl Session {
     /// The attachment reminder is answered for this draft: the next
     /// send goes through without asking again.
     pub(crate) fn confirm_attachment(&mut self) {
-        self.attach_confirmed = true;
+        self.drafting.attach_confirmed = true;
     }
 
     /// Sending what you could not read is answered for this draft.
     pub(crate) fn confirm_unreadable(&mut self) {
-        self.unreadable_confirmed = true;
+        self.drafting.unreadable_confirmed = true;
     }
 
     /// The key an encrypted draft's kept copy would go to, when its
@@ -267,23 +267,23 @@ impl Session {
 
     /// A draft that could not go: back in hand, and back on screen.
     pub(crate) fn hand_back(&mut self, draft: Compose) {
-        self.draft = Some(draft);
+        self.drafting.draft = Some(draft);
         self.requests.push_back(Request::ShowDraft);
     }
 
     /// The draft in hand, for a front end showing it.
     pub fn draft(&self) -> Option<&Compose> {
-        self.draft.as_ref()
+        self.drafting.draft.as_ref()
     }
 
     pub fn draft_mut(&mut self) -> Option<&mut Compose> {
-        self.draft.as_mut()
+        self.drafting.draft.as_mut()
     }
 
     /// Take it out of the session's hands (the front end is about to
     /// edit it, postpone it, or throw it away).
     pub fn take_draft(&mut self) -> Option<Compose> {
-        self.draft.take()
+        self.drafting.draft.take()
     }
 
     /// The editor has come back: the draft is in hand. mutt's
@@ -292,17 +292,17 @@ impl Session {
     /// here. A re-edit from the compose menu is not a first pass and
     /// is never dropped, so a deliberate second look costs nothing.
     pub fn set_draft(&mut self, draft: Compose) {
-        if let Some((path, staged)) = self.staged.take()
+        if let Some((path, staged)) = self.drafting.staged.take()
             && self.config.mail.abort_unmodified.unwrap_or(true)
             && path == draft.path
             && std::fs::read_to_string(&draft.path).is_ok_and(|now| now == staged)
         {
             let _ = std::fs::remove_file(&draft.path);
-            self.draft = None;
+            self.drafting.draft = None;
             self.error("aborted unmodified message");
             return;
         }
-        self.draft = Some(draft);
+        self.drafting.draft = Some(draft);
         // The editor may have changed the recipients (edit_headers).
         self.opportunistic_encrypt();
     }

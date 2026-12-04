@@ -28,14 +28,14 @@ impl Session {
     /// hears [`FrontOp::Recall`](crate::FrontOp::Recall)), and ask, the
     /// default, asks.
     pub fn start_compose(&mut self, kind: ComposeKind) -> Option<Ask> {
-        self.to_seed = None;
+        self.drafting.to_seed = None;
         self.compose_kind(kind)
     }
 
     /// A new message to `to` (the query menu's pick): the To: prompt
     /// holds it, the $recall question first or not.
     pub fn start_compose_to(&mut self, to: &str) -> Option<Ask> {
-        self.to_seed = Some(to.to_string());
+        self.drafting.to_seed = Some(to.to_string());
         self.compose_kind(ComposeKind::New)
     }
 
@@ -223,7 +223,7 @@ impl Session {
                     .map(|(_, s)| s.clone())
                     .unwrap_or_default(),
             };
-            self.setup = Some(ComposeSetup {
+            self.drafting.setup = Some(ComposeSetup {
                 kind,
                 base,
                 to: Some(to),
@@ -239,7 +239,7 @@ impl Session {
         }
         let ask_reply_to = matches!(kind, ComposeKind::Reply | ComposeKind::GroupReply)
             && base.as_ref().is_some_and(|b| b.has_reply_to);
-        self.setup = Some(ComposeSetup {
+        self.drafting.setup = Some(ComposeSetup {
             kind,
             base,
             to: None,
@@ -254,6 +254,7 @@ impl Session {
         if ask_reply_to {
             // mutt's $reply_to = ask-yes.
             let addr = self
+                .drafting
                 .setup
                 .as_ref()
                 .and_then(|s| s.base.as_ref())
@@ -271,7 +272,7 @@ impl Session {
     /// question's yes) or the plain From (its no), unless $fast_reply
     /// says the prefill will do.
     fn ask_to(&mut self, use_reply_to: bool) -> Option<Ask> {
-        let setup = self.setup.as_ref()?;
+        let setup = self.drafting.setup.as_ref()?;
         let to_prefill = match setup.kind {
             ComposeKind::Reply | ComposeKind::GroupReply => setup
                 .base
@@ -289,7 +290,7 @@ impl Session {
                 .as_ref()
                 .and_then(|b| self.list_target(b))
                 .unwrap_or_default(),
-            ComposeKind::New => self.to_seed.take().unwrap_or_default(),
+            ComposeKind::New => self.drafting.to_seed.take().unwrap_or_default(),
             ComposeKind::Forward => String::new(),
         };
         // mutt's $fast_reply: replies take the prefills without the
@@ -306,7 +307,7 @@ impl Session {
                 .as_ref()
                 .map(|b| self.reply_subject(&b.subject))
                 .unwrap_or_default();
-            if let Some(setup) = &mut self.setup {
+            if let Some(setup) = &mut self.drafting.setup {
                 setup.to = Some(to_prefill);
             }
             return self.subject_submitted(&subject);
@@ -321,8 +322,8 @@ impl Session {
 
     fn setup_to_submitted(&mut self, input: &str) -> Option<Ask> {
         let to = alias::expand(input, &alias::load(self.config.mail.alias_file.as_deref()));
-        self.setup.as_mut()?.to = Some(to);
-        let setup = self.setup.as_ref()?;
+        self.drafting.setup.as_mut()?.to = Some(to);
+        let setup = self.drafting.setup.as_ref()?;
         let subject_prefill = match (&setup.kind, &setup.base) {
             (ComposeKind::Reply | ComposeKind::GroupReply | ComposeKind::ListReply, Some(b)) => {
                 self.reply_subject(&b.subject)
@@ -337,7 +338,7 @@ impl Session {
         // What the Subject prompt will offer, parked while the
         // copies are asked about; $fast_reply skips the prompt when
         // it gets there.
-        self.setup.as_mut()?.subject_prefill = Some(subject_prefill);
+        self.drafting.setup.as_mut()?.subject_prefill = Some(subject_prefill);
         self.ask_cc_or_on()
     }
 
@@ -372,7 +373,7 @@ impl Session {
     /// The Subject prompt, or straight past it when $fast_reply has
     /// already filled it in.
     fn ask_subject(&mut self) -> Option<Ask> {
-        let prefill = self.setup.as_mut()?.subject_prefill.take()?;
+        let prefill = self.drafting.setup.as_mut()?.subject_prefill.take()?;
         if self.config.mail.fast_reply && !prefill.is_empty() {
             return self.subject_submitted(&prefill);
         }
@@ -386,13 +387,13 @@ impl Session {
 
     pub(crate) fn answer_cc(&mut self, input: &str) -> Option<Ask> {
         let cc = alias::expand(input, &alias::load(self.config.mail.alias_file.as_deref()));
-        self.setup.as_mut()?.cc = Some(cc);
+        self.drafting.setup.as_mut()?.cc = Some(cc);
         self.ask_bcc_or_on()
     }
 
     pub(crate) fn answer_bcc(&mut self, input: &str) -> Option<Ask> {
         let bcc = alias::expand(input, &alias::load(self.config.mail.alias_file.as_deref()));
-        self.setup.as_mut()?.bcc = Some(bcc);
+        self.drafting.setup.as_mut()?.bcc = Some(bcc);
         self.ask_subject()
     }
 
@@ -402,7 +403,7 @@ impl Session {
     /// sender named a Mail-Followup-To, which replaces To and leaves
     /// the copies alone.
     fn group_cc(&self) -> Option<String> {
-        let setup = self.setup.as_ref()?;
+        let setup = self.drafting.setup.as_ref()?;
         if setup.kind != ComposeKind::GroupReply {
             return None;
         }
@@ -468,7 +469,7 @@ impl Session {
     }
 
     fn subject_ready(&mut self, subject: String) -> Option<Ask> {
-        let is_reply = self.setup.as_ref().is_some_and(|s| {
+        let is_reply = self.drafting.setup.as_ref().is_some_and(|s| {
             matches!(
                 s.kind,
                 ComposeKind::Reply | ComposeKind::GroupReply | ComposeKind::ListReply
@@ -476,6 +477,7 @@ impl Session {
         });
         let ask_fwd = self.config.mail.forward_mode() == rmut_core::config::Forward::Ask
             && self
+                .drafting
                 .setup
                 .as_ref()
                 .is_some_and(|s| s.kind == ComposeKind::Forward && s.base.is_some());
@@ -486,7 +488,7 @@ impl Session {
                 Quad::Yes => return self.finish_compose_setup(&subject, true),
                 Quad::No => return self.finish_compose_setup(&subject, false),
                 include @ (Quad::AskYes | Quad::AskNo) => {
-                    if let Some(setup) = &mut self.setup {
+                    if let Some(setup) = &mut self.drafting.setup {
                         setup.subject = Some(subject);
                     }
                     return Some(Ask::Key {
@@ -500,7 +502,7 @@ impl Session {
         }
         if ask_fwd {
             // mime_forward = "ask": whole original vs inline quote.
-            if let Some(setup) = &mut self.setup {
+            if let Some(setup) = &mut self.drafting.setup {
                 setup.subject = Some(subject);
             }
             return Some(Ask::Key {
@@ -515,7 +517,7 @@ impl Session {
     /// forward, possibly past it ($forward_edit), which may take one
     /// more question.
     fn finish_compose_setup(&mut self, subject: &str, include: bool) -> Option<Ask> {
-        let setup = self.setup.take()?;
+        let setup = self.drafting.setup.take()?;
         // mutt's reply-hook: in force while this reply's draft is
         // built, so `set from`, edit_headers and my_hdr all see it.
         let reply_hooks = self.apply_reply_hooks(setup.base.as_ref(), setup.kind);
@@ -666,7 +668,7 @@ impl Session {
                 // What the editor is being handed, for mutt's
                 // $abort_unmodified when it hands it straight back.
                 let staged = std::fs::read_to_string(&path).unwrap_or_default();
-                self.staged = Some((path.clone(), staged));
+                self.drafting.staged = Some((path.clone(), staged));
                 let security = self.security_for(&setup.kind, setup.base.as_ref());
                 let draft = Compose {
                     path,
@@ -688,7 +690,7 @@ impl Session {
                 match forward_edit {
                     Quad::No => self.skip_editor(draft),
                     ask @ (Quad::AskYes | Quad::AskNo) => {
-                        self.parked_forward = Some(draft);
+                        self.drafting.parked_forward = Some(draft);
                         return Some(Ask::Key {
                             label: "Edit forwarded message? (y/n): ".into(),
                             what: KeyAsk::ForwardEdit {
@@ -708,7 +710,7 @@ impl Session {
     /// the way the editor hands one back.
     fn skip_editor(&mut self, draft: Compose) {
         // Nobody edited it, and that is not $abort_unmodified's case.
-        self.staged = None;
+        self.drafting.staged = None;
         self.set_draft(draft);
         self.requests.push_back(Request::ShowDraft);
     }
@@ -717,13 +719,13 @@ impl Session {
     /// straight to the compose menu. Anything but y or n (or Enter)
     /// cancels the forward.
     pub(crate) fn answer_forward_edit(&mut self, edit: Option<bool>) -> Option<Ask> {
-        let draft = self.parked_forward.take()?;
+        let draft = self.drafting.parked_forward.take()?;
         match edit {
             Some(true) => self.requests.push_back(Request::Editor(draft)),
             Some(false) => self.skip_editor(draft),
             None => {
                 let _ = std::fs::remove_file(&draft.path);
-                self.staged = None;
+                self.drafting.staged = None;
                 self.note("forward cancelled");
             }
         }
@@ -755,7 +757,7 @@ impl Session {
 
     pub(crate) fn answer_forward_attach(&mut self, attach: bool) -> Option<Ask> {
         let subject = self.parked_subject();
-        if let Some(setup) = &mut self.setup {
+        if let Some(setup) = &mut self.drafting.setup {
             setup.fwd_attach = Some(attach);
         }
         self.finish_compose_setup(&subject, true)
@@ -821,7 +823,8 @@ impl Session {
 
     /// The subject parked while a question was up.
     fn parked_subject(&mut self) -> String {
-        self.setup
+        self.drafting
+            .setup
             .as_mut()
             .and_then(|s| s.subject.take())
             .unwrap_or_default()
@@ -852,6 +855,6 @@ impl Session {
 
     /// Give up on the draft that was being set up.
     pub fn cancel_setup(&mut self) {
-        self.setup = None;
+        self.drafting.setup = None;
     }
 }

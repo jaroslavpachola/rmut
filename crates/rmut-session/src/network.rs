@@ -94,7 +94,7 @@ impl Session {
     pub fn check_new_mail(&mut self) {
         // The tick never waits for the connection: whatever is in
         // flight is a user's, and the next tick is soon enough.
-        if self.pending.is_some() {
+        if self.net.pending.is_some() {
             return;
         }
         let backfilling = matches!(
@@ -132,7 +132,7 @@ impl Session {
         }
         // The server's own counts follow when it gets round to them,
         // unless a user operation is waiting its turn: that goes first.
-        if self.deferred.is_empty() {
+        if self.net.deferred.is_empty() {
             self.refresh_unseen();
         }
     }
@@ -148,7 +148,7 @@ impl Session {
         if let Some(line) = self.imap_mut().and_then(Imap::take_progress) {
             // After an abort the line is stale news, and picking it
             // up would take the abort's own note off the screen.
-            if !self.aborted {
+            if !self.net.aborted {
                 self.note_progress(format!("{line} (Ctrl+G aborts)"));
             }
         }
@@ -157,16 +157,16 @@ impl Session {
         };
         // The progress line has served its purpose; whatever the
         // operation has to say goes in its place.
-        if mem::take(&mut self.progress_noted) {
+        if mem::take(&mut self.net.progress_noted) {
             self.clear_notice();
         }
-        if let Some(pending) = self.pending.take() {
+        if let Some(pending) = self.net.pending.take() {
             self.resume(pending, done);
         }
         // The connection is free: what stood aside for the tick gets
         // it now, in the order it asked.
-        while self.pending.is_none()
-            && let Some(next) = self.deferred.pop_front()
+        while self.net.pending.is_none()
+            && let Some(next) = self.net.deferred.pop_front()
         {
             match next {
                 Deferred::Again(again) => self.run_again(again),
@@ -180,7 +180,7 @@ impl Session {
     /// The background open, carried on: its progress on the message
     /// line, and the new session in place once it is ready.
     pub(crate) fn poll_opening(&mut self) {
-        let Some(opening) = &self.opening else {
+        let Some(opening) = &self.net.opening else {
             return;
         };
         let line = opening
@@ -198,10 +198,10 @@ impl Session {
             }
             Err(TryRecvError::Disconnected) => Err(anyhow::anyhow!("the connection is gone")),
         };
-        let Some(opening) = self.opening.take() else {
+        let Some(opening) = self.net.opening.take() else {
             return;
         };
-        if mem::take(&mut self.progress_noted) {
+        if mem::take(&mut self.net.progress_noted) {
             self.clear_notice();
         }
         match answer {
@@ -212,10 +212,10 @@ impl Session {
 
     /// What the connection is doing, for a front end that says so.
     pub fn busy(&self) -> Option<&'static str> {
-        if self.sending.is_some() {
+        if self.net.sending.is_some() {
             return Some("sending");
         }
-        if self.opening.is_some() {
+        if self.net.opening.is_some() {
             return Some("opening the folder");
         }
         self.imap().and_then(Imap::busy)
@@ -246,20 +246,20 @@ impl Session {
         let Some(what) = self.busy() else {
             return;
         };
-        if let Some(sending) = &self.sending {
+        if let Some(sending) = &self.net.sending {
             // The answer comes back as a failure, and the draft with it.
             sending.cutoff.cut();
             self.note(format!("aborted: {what}"));
-            self.progress_noted = false;
+            self.net.progress_noted = false;
             return;
         }
-        if let Some(opening) = self.opening.take() {
+        if let Some(opening) = self.net.opening.take() {
             // Whatever the open was waiting for fails at once, and
             // the thread ends with nobody to hand anything to; this
             // session never moved.
             opening.cutoff.cut();
             self.note(format!("aborted: {what}"));
-            self.progress_noted = false;
+            self.net.progress_noted = false;
             return;
         }
         if let Backend::Imap { imap, .. } = &self.backend {
@@ -268,12 +268,12 @@ impl Session {
         self.note(format!("aborted: {what}"));
         // Giving up covers what was queued behind it too, but for
         // the copies kept in the background.
-        self.deferred.retain(Deferred::outlives_abort);
+        self.net.deferred.retain(Deferred::outlives_abort);
         self.listing = false;
         // This note replaces the progress line rather than following
         // it, so it must not be swept away when the answer lands.
-        self.progress_noted = false;
-        self.aborted = true;
+        self.net.progress_noted = false;
+        self.net.aborted = true;
     }
 
     /// Send a job off with the operation waiting for it. False when
@@ -286,8 +286,8 @@ impl Session {
         if self.imap().is_none() {
             return false;
         }
-        if self.pending.is_some() {
-            self.deferred.push_back(Deferred::Job(job, pending));
+        if self.net.pending.is_some() {
+            self.net.deferred.push_back(Deferred::Job(job, pending));
             return true;
         }
         let Backend::Imap { imap, .. } = &mut self.backend else {
@@ -300,7 +300,7 @@ impl Session {
                 // anything of its own to report, so a slow server
                 // never looks like a hung one.
                 self.note_progress(format!("{what}... (Ctrl+G aborts)"));
-                self.pending = Some(pending);
+                self.net.pending = Some(pending);
                 true
             }
             // The operation waiting hears it: a continuation gets the
@@ -319,10 +319,10 @@ impl Session {
     /// user has not read yet is there: a progress line only ever
     /// replaces another, or nothing.
     pub(crate) fn note_progress(&mut self, line: String) {
-        if self.progress_noted || !self.spoken {
+        if self.net.progress_noted || !self.net.spoken {
             self.note(line);
-            self.spoken = false;
-            self.progress_noted = true;
+            self.net.spoken = false;
+            self.net.progress_noted = true;
         }
     }
 
@@ -342,12 +342,12 @@ impl Session {
     /// Wait for whatever is in flight and carry it on, so the next
     /// job starts with the connection to itself.
     pub(crate) fn settle(&mut self) {
-        while let Some(pending) = self.pending.take() {
+        while let Some(pending) = self.net.pending.take() {
             let Backend::Imap { imap, .. } = &mut self.backend else {
                 break;
             };
             let done = imap.wait();
-            if mem::take(&mut self.progress_noted) {
+            if mem::take(&mut self.net.progress_noted) {
                 self.clear_notice();
             }
             self.resume(pending, done);
@@ -355,7 +355,7 @@ impl Session {
     }
 
     pub(crate) fn resume(&mut self, pending: Pending, done: Result<Done>) {
-        if mem::take(&mut self.aborted) && done.is_err() {
+        if mem::take(&mut self.net.aborted) && done.is_err() {
             // The error is the abort the user asked for; the note
             // about it is already on the message line.
             return;
@@ -373,7 +373,7 @@ impl Session {
                 // drop the changes the server never took.
                 Err(err) => {
                     self.error(format!("sync failed: {err:#}"));
-                    self.deferred.retain(|d| !d.holds());
+                    self.net.deferred.retain(|d| !d.holds());
                 }
                 Ok(_) => self.finish_sync(purge, Some(&sent)),
             },
@@ -382,7 +382,7 @@ impl Session {
                     self.error(format!("trash failed: {err:#}; nothing purged"));
                     // A switch queued behind it is off too, as after a
                     // failed sync: the deletions are still here.
-                    self.deferred.retain(|d| !d.holds());
+                    self.net.deferred.retain(|d| !d.holds());
                 }
                 Ok(_) => self.sync_trashed(purge),
             },
@@ -455,8 +455,8 @@ impl Session {
         // The poll tick has the connection: wait for it in
         // poll_network rather than here, so the front end keeps
         // drawing and reading keys meanwhile.
-        if self.pending.is_some() {
-            self.deferred.push_back(Deferred::Again(again));
+        if self.net.pending.is_some() {
+            self.net.deferred.push_back(Deferred::Again(again));
             return false;
         }
         // Started, the operation runs again when the bodies land;

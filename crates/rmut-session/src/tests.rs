@@ -146,7 +146,7 @@ impl Fixture {
     /// end's ticks would.
     fn sent(&mut self) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while self.session.sending.is_some() {
+        while self.session.net.sending.is_some() {
             assert!(
                 std::time::Instant::now() < deadline,
                 "the send never came back"
@@ -3533,7 +3533,7 @@ fn ctrl_g_does_not_abort_a_send_already_done() {
     // sendmail has exited; give its thread the moment to answer.
     std::thread::sleep(std::time::Duration::from_millis(200));
     f.session.abort();
-    assert!(f.session.sending.is_none(), "the send was collected");
+    assert!(f.session.net.sending.is_none(), "the send was collected");
     assert!(
         f.log.last_text().starts_with("message sent"),
         "{}",

@@ -319,7 +319,7 @@ impl Session {
         ) {
             return;
         }
-        if self.sending.is_some() {
+        if self.net.sending.is_some() {
             self.error("a message is still going out; bounce when it has gone");
             return;
         }

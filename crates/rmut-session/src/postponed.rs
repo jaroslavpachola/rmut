@@ -191,7 +191,7 @@ impl Session {
 
     /// The draft's header block, wherever it currently lives.
     pub fn draft_head(&self) -> String {
-        let Some(c) = &self.draft else {
+        let Some(c) = &self.drafting.draft else {
             return String::new();
         };
         match &c.hidden_head {
@@ -208,7 +208,7 @@ impl Session {
 
     /// Rewrite the draft's header block in place (hidden or in-file).
     pub fn edit_draft_head(&mut self, f: impl Fn(&str) -> String) {
-        let Some(c) = &mut self.draft else {
+        let Some(c) = &mut self.drafting.draft else {
             return;
         };
         match &mut c.hidden_head {
@@ -255,7 +255,12 @@ impl Session {
     /// encrypted when gpg has a key for every recipient (a crypt-hook
     /// key standing in for its address), and not when one is missing.
     pub fn opportunistic_encrypt(&mut self) {
-        if !self.draft.as_ref().is_some_and(|c| c.opportunistic) {
+        if !self
+            .drafting
+            .draft
+            .as_ref()
+            .is_some_and(|c| c.opportunistic)
+        {
             return;
         }
         let head = self.draft_head();
@@ -280,7 +285,7 @@ impl Session {
                 }
             };
         }
-        if let Some(c) = &mut self.draft {
+        if let Some(c) = &mut self.drafting.draft {
             c.security = c.security.with_encrypt(all);
         }
     }
