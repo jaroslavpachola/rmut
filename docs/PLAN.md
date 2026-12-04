@@ -3847,8 +3847,17 @@ put, no new dependencies, mechanical before semantic.
       of), and `apply` matches it without a wildcard;
       `Pending::holds` names the sync, the poll and the counts. No
       behaviour moved (the tests stand as they were)
-- [ ] The window repaints with work it could cache: body regexes per
+- [x] The window repaints with work it could cache: body regexes per
       visible row, image-marker walks, `id_counts`, the nvim grid
+      Decided against, after a look: the body rules are compiled once
+      (at load and at `:color`) and run over the visible rows only;
+      `id_counts` hashes the Message-IDs only when a rule says `~=`;
+      the marker walk runs over the rows `RowCache` already keeps;
+      the nvim grid is laid out in runs of one look, not per cell.
+      The window repaints on input, at the poll interval, and 30
+      times a second only while the connection owes an answer. A
+      cache would need a change counter the session does not keep,
+      and nothing measured asks for one
 - [x] Tooling: CI without `--locked` (the release build has it), no
       MSRV job, clippy floating with stable, `just publish` without a
       clean-tag guard, the release workflow not checking the tag
