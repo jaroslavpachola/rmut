@@ -4288,6 +4288,21 @@ setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
 
+## 2.28.2 (released 2026-12-04)
+
+Three fixes found while tidying the code (R118, under way).
+
+- On IMAP, if the connection's thread has gone, an operation that
+  needs a message's body (pipe, save, print, view) is refused with
+  "the connection is gone" rather than run on the headers alone, and
+  `$` no longer marks locally what the server never received.
+- A label, or the threading headers that break-thread and
+  link-threads write, always goes into the header block: a message
+  whose body holds a blank line with Windows line endings (an
+  attachment's) used to get it in the middle of its body.
+- An mbox message with Windows line endings no longer has a
+  `Status:` line in its body read, or rewritten, as its flags.
+
 ## 2.28.1 (released 2026-12-04)
 
 The last two fixes of the second review (R117).
