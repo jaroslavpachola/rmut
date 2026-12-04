@@ -2353,7 +2353,11 @@ fn a_stuck_file_chooser_gives_way() {
     }
     let mut gui = compose_menu(dir.path());
     let (_tx, rx) = std::sync::mpsc::channel();
-    gui.chooser = Some((rx, std::time::Instant::now()));
+    gui.chooser = Some(crate::chooser::Asking {
+        answer: rx,
+        asked: std::time::Instant::now(),
+        withdraw: Default::default(),
+    });
     gui.choose_files();
     assert_eq!(
         gui.notice().unwrap().text(),
@@ -2362,14 +2366,18 @@ fn a_stuck_file_chooser_gives_way() {
 
     let (_tx, rx) = std::sync::mpsc::channel();
     let long_ago = std::time::Instant::now() - std::time::Duration::from_secs(60);
-    gui.chooser = Some((rx, long_ago));
+    gui.chooser = Some(crate::chooser::Asking {
+        answer: rx,
+        asked: long_ago,
+        withdraw: Default::default(),
+    });
     gui.choose_files();
     assert_eq!(
         gui.notice().unwrap().text(),
         "the file chooser never answered; asking again"
     );
-    let (_, asked) = gui.chooser.as_ref().expect("a new request is out");
-    assert!(asked.elapsed() < std::time::Duration::from_secs(5));
+    let asking = gui.chooser.as_ref().expect("a new request is out");
+    assert!(asking.asked.elapsed() < std::time::Duration::from_secs(5));
 }
 
 /// The Preferences file is TOML that loads back to what was saved,

@@ -16,22 +16,58 @@ pub enum Chosen {
     Cancelled,
 }
 
-/// Open the chooser, several files allowed, and wait for it.
-pub fn pick_files(title: &str) -> Result<Chosen, String> {
+/// The chooser while it is up: its answer arrives here from the
+/// thread waiting on it, `asked` says when, and `withdraw` takes the
+/// request back.
+pub struct Asking {
+    pub answer: std::sync::mpsc::Receiver<Result<Chosen, String>>,
+    pub asked: std::time::Instant,
+    pub withdraw: Withdraw,
+}
+
+/// A request standing at the portal, for a later one to take back:
+/// a portal that never shows its dialog leaves the asking thread
+/// blocked on the bus, and withdrawing closes the request and the
+/// connection under it, so that thread ends.
+#[derive(Clone, Default)]
+pub struct Withdraw {
+    #[cfg(target_os = "linux")]
+    asked: std::sync::Arc<std::sync::Mutex<Option<portal::Asked>>>,
+}
+
+impl Withdraw {
+    /// Take the request back, if it still stands. Sends and does not
+    /// wait: a portal that never answered will not answer this.
+    pub fn withdraw(&self) {
+        #[cfg(target_os = "linux")]
+        if let Some(asked) = self.slot().take() {
+            asked.close();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<portal::Asked>> {
+        self.asked.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// Open the chooser, several files allowed, and wait for it;
+/// `withdraw` can take the request back meanwhile.
+pub fn pick_files(title: &str, withdraw: &Withdraw) -> Result<Chosen, String> {
     // A test must not put a real dialog up on the desktop running it;
     // the portal itself is tested over a private bus below.
     #[cfg(test)]
     {
-        let _ = title;
+        let _ = (title, withdraw);
         Err("no file chooser in tests".into())
     }
     #[cfg(all(target_os = "linux", not(test)))]
     {
-        portal::open_files(title).map_err(|err| format!("no file chooser: {err}"))
+        portal::open_files(title, withdraw).map_err(|err| format!("no file chooser: {err}"))
     }
     #[cfg(all(not(target_os = "linux"), not(test)))]
     {
-        let _ = title;
+        let _ = (title, withdraw);
         Err("no file chooser here; Tab or ? at the attach prompt browses".into())
     }
 }
@@ -76,7 +112,7 @@ mod portal {
     use zbus::proxy::CacheProperties;
     use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
-    use super::{Chosen, uri_path};
+    use super::{Chosen, Withdraw, uri_path};
 
     const DESKTOP: &str = "org.freedesktop.portal.Desktop";
     const DESKTOP_PATH: &str = "/org/freedesktop/portal/desktop";
@@ -90,18 +126,46 @@ mod portal {
             .build()
     }
 
+    /// A request asked: the connection it waits on and the Request
+    /// object the answer comes from.
+    pub(super) struct Asked {
+        pub(super) conn: Connection,
+        pub(super) path: String,
+    }
+
+    impl Asked {
+        /// The portal's Request.Close, sent without waiting for a
+        /// reply, then the connection closed, which ends the wait for
+        /// a Response on it.
+        pub(super) fn close(self) {
+            let close = zbus::Message::method_call(self.path.as_str(), "Close")
+                .and_then(|m| m.destination(DESKTOP))
+                .and_then(|m| m.interface("org.freedesktop.portal.Request"))
+                .and_then(|m| m.with_flags(zbus::message::Flags::NoReplyExpected))
+                .and_then(|m| m.build(&()));
+            if let Ok(close) = close {
+                let _ = self.conn.send(&close);
+            }
+            let _ = self.conn.close();
+        }
+    }
+
     /// The portal's request/response dance: the answer comes as a
     /// Response signal on a Request object whose path the caller can
     /// predict from its handle_token, so the signal is subscribed to
     /// before the call is made and cannot be missed.
     #[cfg(not(test))]
-    pub fn open_files(title: &str) -> zbus::Result<Chosen> {
-        open_files_on(&Connection::session()?, title)
+    pub fn open_files(title: &str, withdraw: &Withdraw) -> zbus::Result<Chosen> {
+        open_files_on(&Connection::session()?, title, withdraw)
     }
 
     /// [`open_files`] over a given bus connection (a test's private
     /// bus, rather than the one the environment names).
-    pub(super) fn open_files_on(conn: &Connection, title: &str) -> zbus::Result<Chosen> {
+    pub(super) fn open_files_on(
+        conn: &Connection,
+        title: &str,
+        withdraw: &Withdraw,
+    ) -> zbus::Result<Chosen> {
         static SERIAL: AtomicUsize = AtomicUsize::new(0);
         let token = format!(
             "rmut_{}_{}",
@@ -124,6 +188,12 @@ mod portal {
         options.insert("handle_token", Value::from(token.as_str()));
         options.insert("multiple", Value::from(true));
         options.insert("modal", Value::from(true));
+        // Withdrawable from here: a portal that never answers the
+        // call itself is let go as one that never sends its Response.
+        *withdraw.slot() = Some(Asked {
+            conn: conn.clone(),
+            path: expected.clone(),
+        });
         // No parent window handle: the window has no exported
         // xdg-foreign handle to give, so the dialog stands alone.
         let handle: OwnedObjectPath = chooser.call("OpenFile", &("", title, options))?;
@@ -131,8 +201,13 @@ mod portal {
         // own choosing; listen there instead.
         if handle.as_str() != expected {
             responses = request(conn, handle.as_str())?.receive_signal("Response")?;
+            if let Some(asked) = withdraw.slot().as_mut() {
+                asked.path = handle.to_string();
+            }
         }
-        let Some(message) = responses.next() else {
+        let answered = responses.next();
+        withdraw.slot().take();
+        let Some(message) = answered else {
             return Err(zbus::Error::Failure("the portal never answered".into()));
         };
         let (code, results): (u32, HashMap<String, OwnedValue>) = message.body().deserialize()?;
@@ -159,6 +234,112 @@ mod portal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A dbus-daemon of the test's own, and its address; None (the
+    /// test skipped) where dbus-daemon is missing. The daemon is
+    /// killed and reaped however the test ends.
+    #[cfg(target_os = "linux")]
+    fn private_bus() -> Option<(Daemon, String)> {
+        let Ok(mut daemon) = std::process::Command::new("dbus-daemon")
+            .args(["--session", "--nofork", "--print-address"])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+        else {
+            eprintln!("no dbus-daemon; skipped");
+            return None;
+        };
+        let stdout = daemon.stdout.take().unwrap();
+        let daemon = Daemon(daemon);
+        let mut address = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(stdout), &mut address).unwrap();
+        // Both ends get the private bus's address from here, not from
+        // DBUS_SESSION_BUS_ADDRESS: setting the environment races the
+        // tests that read it on other threads.
+        Some((daemon, address.trim().to_string()))
+    }
+
+    #[cfg(target_os = "linux")]
+    struct Daemon(std::process::Child);
+
+    #[cfg(target_os = "linux")]
+    impl Drop for Daemon {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    /// A portal that never answers: retrying withdraws the request,
+    /// Close reaches the portal's Request object (here on the path an
+    /// older portal names itself), and the thread that was waiting
+    /// on the Response ends rather than staying blocked for good.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_withdrawn_request_lets_its_thread_go() {
+        use std::collections::HashMap;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{Duration, Instant};
+        use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+
+        const OLD: &str = "/org/freedesktop/portal/desktop/request/old/1";
+        let Some((_daemon, address)) = private_bus() else {
+            return;
+        };
+        let bus = || zbus::blocking::connection::Builder::address(address.as_str()).unwrap();
+        struct Silent;
+        #[zbus::interface(name = "org.freedesktop.portal.FileChooser")]
+        impl Silent {
+            fn open_file(
+                &self,
+                _parent: &str,
+                _title: &str,
+                _options: HashMap<String, OwnedValue>,
+            ) -> OwnedObjectPath {
+                OwnedObjectPath::try_from(OLD).unwrap()
+            }
+        }
+        struct Request(Arc<AtomicBool>);
+        #[zbus::interface(name = "org.freedesktop.portal.Request")]
+        impl Request {
+            fn close(&self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+        let closed = Arc::new(AtomicBool::new(false));
+        let _portal = bus()
+            .name("org.freedesktop.portal.Desktop")
+            .unwrap()
+            .serve_at("/org/freedesktop/portal/desktop", Silent)
+            .unwrap()
+            .serve_at(OLD, Request(closed.clone()))
+            .unwrap()
+            .build()
+            .unwrap();
+        let client = bus().build().unwrap();
+        let withdraw = Withdraw::default();
+        let held = withdraw.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(
+                portal::open_files_on(&client, "Attach files", &held).map_err(|e| e.to_string()),
+            );
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while withdraw.slot().as_ref().map(|a| a.path.as_str()) != Some(OLD) {
+            assert!(Instant::now() < deadline, "the call never came back");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        withdraw.withdraw();
+        let answer = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the waiting thread ends once withdrawn");
+        assert!(answer.is_err(), "{answer:?}");
+        while !closed.load(Ordering::SeqCst) {
+            assert!(Instant::now() < deadline, "the portal never heard Close");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 
     #[test]
     fn file_uris_decode_to_paths() {
@@ -196,31 +377,9 @@ mod tests {
         use std::collections::HashMap;
         use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
-        let Ok(mut daemon) = std::process::Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--print-address"])
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-        else {
-            eprintln!("no dbus-daemon; skipped");
+        let Some((_daemon, address)) = private_bus() else {
             return;
         };
-        // Killed and reaped however the test ends, a failed assert
-        // included.
-        struct Daemon(std::process::Child);
-        impl Drop for Daemon {
-            fn drop(&mut self) {
-                let _ = self.0.kill();
-                let _ = self.0.wait();
-            }
-        }
-        let stdout = daemon.stdout.take().unwrap();
-        let _daemon = Daemon(daemon);
-        let mut address = String::new();
-        std::io::BufRead::read_line(&mut std::io::BufReader::new(stdout), &mut address).unwrap();
-        // Both ends get the private bus's address from here, not from
-        // DBUS_SESSION_BUS_ADDRESS: setting the environment races the
-        // tests that read it on other threads.
-        let address = address.trim().to_string();
         let bus = || zbus::blocking::connection::Builder::address(address.as_str()).unwrap();
 
         struct Fake {
@@ -290,7 +449,8 @@ mod tests {
                 .unwrap();
             let client = bus().build().unwrap();
             assert_eq!(
-                portal::open_files_on(&client, "Attach files").map_err(|e| e.to_string()),
+                portal::open_files_on(&client, "Attach files", &Withdraw::default())
+                    .map_err(|e| e.to_string()),
                 Ok(want)
             );
         }

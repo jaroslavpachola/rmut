@@ -385,30 +385,41 @@ impl Gui {
         // for good; past a while, asking again starts over (the old
         // request's answer, should it come, goes nowhere).
         match &self.chooser {
-            Some((_, asked)) if asked.elapsed() < CHOOSER_PATIENCE => {
+            Some(c) if c.asked.elapsed() < CHOOSER_PATIENCE => {
                 self.note("the file chooser is open already");
                 return;
             }
-            Some(_) => self.note("the file chooser never answered; asking again"),
+            // The old request is taken back, which ends the thread
+            // still waiting on it.
+            Some(old) => {
+                old.withdraw.withdraw();
+                self.note("the file chooser never answered; asking again");
+            }
             None => {}
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = self.ctx.clone();
+        let withdraw = crate::chooser::Withdraw::default();
+        let held = withdraw.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(crate::chooser::pick_files("Attach files"));
+            let _ = tx.send(crate::chooser::pick_files("Attach files", &held));
             if let Some(ctx) = ctx {
                 ctx.request_repaint();
             }
         });
-        self.chooser = Some((rx, std::time::Instant::now()));
+        self.chooser = Some(crate::chooser::Asking {
+            answer: rx,
+            asked: std::time::Instant::now(),
+            withdraw,
+        });
     }
 
     /// The chooser's answer, once it has one.
     pub(super) fn poll_chooser(&mut self) {
-        let Some((rx, _)) = &self.chooser else {
+        let Some(asking) = &self.chooser else {
             return;
         };
-        let answer = match rx.try_recv() {
+        let answer = match asking.answer.try_recv() {
             Ok(answer) => answer,
             Err(std::sync::mpsc::TryRecvError::Empty) => return,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {

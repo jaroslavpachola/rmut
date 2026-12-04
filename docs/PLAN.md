@@ -3430,7 +3430,7 @@ triage already do through `have_bodies` and `Again`.
       operation a front starts reaches now, and `wind_down` and
       `flush_on_exit` on the way out
 
-## R117: what the second review found broken
+## R117: what the second review found broken (done, unreleased)
 
 Goal: the bugs a second read of the whole code (six reviewers, one
 per area, after 2.27.2) turned up, each checked against the code
@@ -3722,7 +3722,7 @@ The screen and the config:
       mailbox changed (EXISTS, RECENT, EXPUNGE, VANISHED, FETCH, and
       BYE); IDLE ends only for one, and NOOP classifies only those.
       The NOOP test's keepalive case fails on the old code
-- [ ] The window: a second desktop notification with the same text
+- [x] The window: a second desktop notification with the same text
       is never sent; image textures are never released; chooser
       threads blocked on D-Bus leak on retry; nvim `grid_scroll` can
       slice with `left > right`
@@ -3732,11 +3732,13 @@ The screen and the config:
       viewer's are let go with `forget_image` when they leave the
       screen (no test: egui's loaders do not run headless); the scroll
       moved onto `Grid::scroll`, which clips to the grid and does
-      nothing for an empty region (a test). Left: a retry after the
-      chooser's 30 s patience leaves the old thread blocked on D-Bus;
-      the way out is to have the thread hand back its connection and
-      request path, and close the old request (the portal's
-      Request.Close) before asking again
+      nothing for an empty region (a test). The chooser done after:
+      the asking thread leaves its connection and request path in a
+      `chooser::Withdraw`, and a retry past the 30 s patience sends
+      the portal's Request.Close (no reply waited for) and closes
+      that connection, which ends the wait for a Response. A test on
+      a private bus, a portal that never answers, fails with the
+      withdraw a no-op (the thread stays blocked) and passes now
 - [x] OAUTHBEARER's GS2 header does not escape `,` and `=` in the
       user name
       Done: the saslname is escaped (`=3D`, `=2C`) as RFC 5801 has it;
