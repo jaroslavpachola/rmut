@@ -5448,6 +5448,63 @@ imap_tls = false
     imap.copy_delay = 0
     r.close()
 
+def scenario_fcc_to_another_imap_folder(tmp):
+    """R117: an Fcc naming another folder of the open account (here by
+    fcc-hook) is appended to that folder on the server; it used to be
+    taken for a local path and fail, said as a note."""
+    imap = FakeImap()
+    imap.add(1, {"\\Seen"}, IMAP_MSG.format(
+        sender="sam@remote.example", subject="one",
+        date="Mon, 6 Jul 2026 10:00:00 +0200", mid="a1", body="a body"))
+    imap.start()
+    sendmail = os.path.join(tmp, "sendmail-fcc.sh")
+    with open(sendmail, "w") as f:
+        f.write("#!/bin/sh\ncat >/dev/null\nexit 0\n")
+    os.chmod(sendmail, 0o755)
+    editor = os.path.join(tmp, "fcc-editor.sh")
+    with open(editor, "w") as f:
+        f.write('#!/bin/sh\nprintf "kept in the archive\\n" >> "$1"\n')
+    os.chmod(editor, 0o755)
+    cfg = os.path.join(tmp, "fcc-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f"""
+[identity]
+email = "alex@example.com"
+[mail]
+poll_seconds = 600
+sendmail = "{sendmail}"
+editor = "{editor}"
+[[fcc_hooks]]
+pattern = '~t @example\\.org'
+mailbox = "imap:slow/Archive"
+[[accounts]]
+name = "slow"
+user = "jane"
+password = "x"
+imap_host = "127.0.0.1"
+imap_port = {imap.port}
+imap_tls = false
+""")
+    env = base_env(tmp, {
+        "RMUT_CONFIG": cfg,
+        "XDG_CACHE_HOME": os.path.join(tmp, "cache"),
+    })
+    r = Rmut("imap:slow", env)
+    r.expect("imap:slow/INBOX", "Msgs:1", "one")
+    r.keys(b"m")
+    r.expect("To:")
+    r.keys(b"bob@example.org\r")
+    r.settle()
+    r.keys(b"archived\r")
+    r.expect("y:Send")
+    r.keys(b"y")
+    r.expect("message sent, copy in Archive")
+    wait_for(lambda: any('APPEND "Archive"' in c for c in imap.commands),
+             desc="the Fcc appended to Archive")
+    assert any("kept in the archive" in a for a in imap.appended)
+    r.keys(b"qy")
+    r.close()
+
 def scenario_held_send_does_not_wait_for_a_fetch(tmp):
     """R116: a message held by undo_send goes out when its window ends,
     even with a slow fetch out on the IMAP connection; it used to wait
@@ -6673,6 +6730,7 @@ SCENARIOS = [
     scenario_reply_waits_for_its_body,
     scenario_index_functions_wait_for_the_body,
     scenario_a_deferred_copy_keeps_its_message,
+    scenario_fcc_to_another_imap_folder,
     scenario_folder_commands_do_not_stop_the_screen,
     scenario_imap_trash_does_not_stop_the_screen,
     scenario_held_send_does_not_wait_for_a_fetch,

@@ -3360,6 +3360,72 @@ fn the_sent_copy(out: &Path) -> String {
     fs::read_to_string(copy).unwrap()
 }
 
+/// Each question before a send is asked once: answering the last of
+/// them sends, rather than starting the round again from a question
+/// already answered. Here the copy nobody here could read, then
+/// $fcc_attach.
+#[test]
+fn each_send_question_is_asked_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let keys = tempfile::tempdir().unwrap();
+    let gpg = keys.path().join("gpg");
+    fs::write(
+        &gpg,
+        r#"#!/bin/sh
+prev=
+for a; do case "$prev" in --status-file) exec 3>"$a";; esac; prev=$a; done
+case "$*" in
+*--list-only*) cat >/dev/null; echo "[GNUPG:] ENC_TO 0LDKEY0000000001 1 0" >&3 ;;
+*--list-secret-keys*) ;;
+*--encrypt*) cat >/dev/null; printf -- '-----BEGIN PGP MESSAGE-----\nX\n-----END PGP MESSAGE-----\n' ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&gpg, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut config = Config::default();
+    config.mail.fcc_attach = Some(rmut_core::config::Quad::AskYes);
+    config.pgp.command = gpg.display().to_string();
+    let (mut f, _out) = sending_fixture(config);
+    f.session.draft_mut().unwrap().security = crate::Security::Encrypt;
+    let ask = f.session.send_draft();
+    assert!(
+        matches!(
+            &ask,
+            Some(Ask::Key {
+                what: KeyAsk::Unreadable,
+                ..
+            })
+        ),
+        "the unreadable copy first"
+    );
+    let ask = f.answer_key(ask, 'y');
+    assert!(
+        matches!(
+            &ask,
+            Some(Ask::Key {
+                what: KeyAsk::FccAttach { .. },
+                ..
+            })
+        ),
+        "then the attachments in the Fcc"
+    );
+    let ask = f.answer_key(ask, 'y');
+    assert!(ask.is_none(), "and then it goes");
+    assert!(f.log.said("message sent"), "{}", f.log.last_text());
+}
+
+/// A draft whose file cannot be read is handed back, not dropped.
+#[test]
+fn a_draft_that_cannot_be_read_comes_back() {
+    let (mut f, _out) = sending_fixture(Config::default());
+    let path = f.session.draft().unwrap().path.clone();
+    fs::remove_file(&path).unwrap();
+    assert!(f.session.send_draft().is_none());
+    assert!(f.session.draft().is_some(), "the draft is still in hand");
+    assert!(f.log.said("cannot read draft"), "{}", f.log.last_text());
+}
+
 #[test]
 fn a_sent_reply_marks_the_original_replied() {
     let mut config = reply_config();

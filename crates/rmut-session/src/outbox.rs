@@ -110,7 +110,7 @@ impl Session {
     /// again, and comes back as the error, for the caller to say.
     pub fn deliver(&mut self, held: Held) -> anyhow::Result<()> {
         // Nothing here waits on the connection: the server's Fcc copy
-        // queues behind whatever is in flight (fcc_to_sent).
+        // queues behind whatever is in flight (fcc_to_server).
         let Held {
             state: compose_state,
             text: final_text,
@@ -139,7 +139,15 @@ impl Session {
             Ok(()) => {
                 self.mark_replied(&replied);
                 let mut note = String::from("message sent");
-                let mut fcc_to_server = None;
+                // Where the server's copy goes (None: the account's
+                // Sent), kept in the background.
+                let mut fcc_to_server: Option<(Vec<u8>, Option<String>)> = None;
+                // An Fcc that could not be kept, said as the error it is.
+                let mut fcc_failed: Option<String> = None;
+                let seen = maildir::Flags {
+                    seen: true,
+                    ..Default::default()
+                };
                 let skip_copy = chosen.as_deref() == Some("")
                     || (chosen.is_none() && self.config.mail.copy == Some(false));
                 if skip_copy {
@@ -148,26 +156,41 @@ impl Session {
                     .as_deref()
                     .filter(|f| Some(*f) != Some(self.default_fcc(None).as_str()))
                 {
-                    // An explicit Fcc: a local maildir path.
-                    let dir = expand_tilde(fcc);
-                    let flags = maildir::Flags {
-                        seen: true,
-                        ..Default::default()
-                    };
-                    if dir.join("cur").is_dir()
-                        && maildir::deliver(&dir, copy.as_bytes(), flags).is_ok()
-                    {
-                        let _ = write!(note, ", copy in {fcc}");
-                    } else {
-                        let _ = write!(note, ", Fcc to {fcc} failed");
+                    // An explicit Fcc: another folder of this account on
+                    // the server, or a local maildir path.
+                    match remote::parse_spec(fcc) {
+                        Some((account, folder)) => match self.imap() {
+                            Some(imap) if imap.facts.account.name == account => {
+                                fcc_to_server = Some((copy.into_bytes(), Some(folder.to_string())));
+                            }
+                            _ => {
+                                fcc_failed = Some(format!(
+                                    "Fcc to {fcc} failed: only the open account's folders take a copy"
+                                ));
+                            }
+                        },
+                        None => {
+                            let dir = expand_tilde(fcc);
+                            let kept = match dir.join("cur").is_dir() {
+                                true => maildir::deliver(&dir, copy.as_bytes(), seen).map(|_| ()),
+                                false => Err(anyhow::anyhow!("{} is not a maildir", dir.display())),
+                            };
+                            match kept {
+                                Ok(()) => {
+                                    let _ = write!(note, ", copy in {fcc}");
+                                }
+                                Err(err) => {
+                                    fcc_failed = Some(format!("Fcc to {fcc} failed: {err:#}"))
+                                }
+                            }
+                        }
                     }
                 } else {
                     match self.imap_mut() {
                         // Fcc goes to the account's Sent folder on the
-                        // server.
-                        // The server's copy is kept in the background:
-                        // the send is done, and says so now.
-                        Some(_) => fcc_to_server = Some(copy.into_bytes()),
+                        // server, in the background: the send is done,
+                        // and says so now.
+                        Some(_) => fcc_to_server = Some((copy.into_bytes(), None)),
                         None => {
                             let sent_dir = self
                                 .config
@@ -181,13 +204,12 @@ impl Session {
                                 });
                             match sent_dir {
                                 Some(sent) => {
-                                    let flags = maildir::Flags {
-                                        seen: true,
-                                        ..Default::default()
-                                    };
-                                    match maildir::deliver(&sent, copy.as_bytes(), flags) {
+                                    match maildir::deliver(&sent, copy.as_bytes(), seen) {
                                         Ok(_) => note += ", copy in Sent",
-                                        Err(_) => note += ", Fcc to Sent failed",
+                                        Err(err) => {
+                                            fcc_failed =
+                                                Some(format!("Fcc to Sent failed: {err:#}"));
+                                        }
                                     }
                                 }
                                 None => note += " (no Sent maildir, no copy kept)",
@@ -207,9 +229,10 @@ impl Session {
                 if let Some(src) = &compose_state.recall_source {
                     let _ = std::fs::remove_file(src);
                 }
-                match fcc_to_server {
-                    Some(body) => self.fcc_to_sent(note, body),
-                    None => self.note(note),
+                match (fcc_to_server, fcc_failed) {
+                    (Some((body, folder)), _) => self.fcc_to_server(note, body, folder),
+                    (None, Some(failed)) => self.error(format!("{note}, {failed}")),
+                    (None, None) => self.note(note),
                 }
                 Ok(())
             }
@@ -240,13 +263,14 @@ impl Session {
         }
     }
 
-    /// The Fcc of a sent message, into the account's Sent on the
-    /// server. The send has happened; `sent` is what to say about it,
-    /// and the copy's fate follows it onto the message line.
-    pub(crate) fn fcc_to_sent(&mut self, sent: String, body: Vec<u8>) {
+    /// The Fcc of a sent message, into a folder of the account on the
+    /// server: `folder`, or its Sent when None. The send has happened;
+    /// `sent` is what to say about it, and the copy's fate follows it
+    /// onto the message line.
+    pub(crate) fn fcc_to_server(&mut self, sent: String, body: Vec<u8>, folder: Option<String>) {
         self.send_then(
             Job::Append {
-                mailbox: None,
+                mailbox: folder,
                 flags: maildir::Flags {
                     seen: true,
                     ..Default::default()

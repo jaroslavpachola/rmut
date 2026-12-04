@@ -32,7 +32,8 @@ impl Session {
         let raw = match draft_full(&compose_state) {
             Ok(r) => r,
             Err(err) => {
-                self.error(format!("cannot read draft: {err}"));
+                self.error(format!("cannot read draft: {err:#}"));
+                self.hand_back(compose_state);
                 return None;
             }
         };
@@ -63,9 +64,8 @@ impl Session {
         // gpg may pick a key for it whose secret is not here (an old
         // key a keyserver still serves): ask before sending what
         // nobody here can read.
-        if !mem::take(&mut self.unreadable_confirmed)
-            && let Some(key) = self.unreadable_copy(&raw, &compose_state)
-        {
+        let unreadable_confirmed = mem::take(&mut self.unreadable_confirmed);
+        if !unreadable_confirmed && let Some(key) = self.unreadable_copy(&raw, &compose_state) {
             self.draft = Some(compose_state);
             self.attach_confirmed = attach_confirmed;
             return Some(Ask::Key {
@@ -85,7 +85,10 @@ impl Session {
                     if compose_state.attach.is_some()
                         || !compose::extract_attachments(&raw).1.is_empty() =>
                 {
+                    // The questions already answered stay answered.
                     self.draft = Some(compose_state);
+                    self.attach_confirmed = attach_confirmed;
+                    self.unreadable_confirmed = unreadable_confirmed;
                     return Some(Ask::Key {
                         label: "Save attachments in Fcc? (y/n): ".into(),
                         what: KeyAsk::FccAttach {
@@ -97,13 +100,9 @@ impl Session {
             },
         };
         // mutt's fcc-hook, evaluated on the draft as it stands after
-        // the editor; an Fcc picked in the menu still wins.
-        let draft_path = self
-            .draft
-            .as_ref()
-            .map(|c| c.path.clone())
-            .unwrap_or_default();
-        let hook_fcc = self.fcc_hook_target(&raw, &draft_path);
+        // the editor (its file too, for the patterns that read one);
+        // an Fcc picked in the menu still wins.
+        let hook_fcc = self.fcc_hook_target(&raw, &compose_state.path);
         let (raw, files) = compose::extract_attachments(&raw);
         let (raw, markdown) = self.take_markdown(&raw);
         let host = maildir::hostname();

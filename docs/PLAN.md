@@ -3568,11 +3568,21 @@ Mail lost or wrong:
       partial and the `.uidvalidity` file of the cache, which are now
       mode 0600 too. A full disk cannot be made in a test, so the test
       holds the way (through tmp/, whole, private), not the failure
-- [ ] Fcc to an IMAP folder other than the default Sent is treated as
+- [x] Fcc to an IMAP folder other than the default Sent is treated as
       a local path and fails, with the cause dropped and said as a
       note; `send_draft`'s fcc-hook gets an empty path; a draft whose
       file cannot be read is dropped instead of handed back; with
       $fcc_attach asking, the unreadable question is asked twice
+      Done: an Fcc naming a folder of the open mailbox's account goes
+      to that folder through the background APPEND (`fcc_to_server`,
+      once `fcc_to_sent`), another account's folder is refused as an
+      error, and a local Fcc that fails is an error with its cause;
+      the fcc-hook reads the draft's own path; an unreadable draft is
+      handed back; the $fcc_attach question keeps the answers given
+      before it, so neither the unreadable-copy nor the attachment
+      question comes round again. An e2e scenario (Fcc by fcc-hook to
+      imap:slow/Archive) and two session tests fail on the old code;
+      the man page says what an Fcc may name
 - [ ] `switched()` takes the IMAP backend before `Session::open`, so a
       failed open leaves the old session a `Maildir` over the cache;
       `become_` drops an Fcc APPEND in flight or queued when the next

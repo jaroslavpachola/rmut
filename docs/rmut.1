@@ -779,7 +779,9 @@ edits the selected attachment's description and
 its content-type (both stored on the Attach: line as
 "Attach: path [type/subtype] [description]"),
 .B f
-edits the Fcc (empty keeps no sent copy),
+edits the Fcc (empty keeps no sent copy; a local maildir, or an
+.I imap:account/folder
+of the open mailbox's account),
 .B p
 opens the PGP menu (encrypt/sign/both/clear),
 .B M
@@ -1072,7 +1074,10 @@ mutt's fcc-hook:
 .B pattern
 is matched against the draft as it stands after the editor and
 .B mailbox
-is the local maildir its copy goes to. The compose menu's Fcc line
+is where its copy goes: a local maildir, or a folder of the open
+mailbox's IMAP account as
+.IR imap:account/folder .
+The compose menu's Fcc line
 shows the hook's answer, an Fcc chosen by hand with
 .B f
 still wins, and batch sends honour it too. Bcc addresses join the Cc
