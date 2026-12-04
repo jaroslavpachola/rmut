@@ -1257,6 +1257,7 @@ fn wheel_scrolls_only_the_hovered_region() {
             delta: eframe::egui::Vec2::new(0.0, -80.0),
             phase: eframe::egui::TouchPhase::Move,
             modifiers: eframe::egui::Modifiers::NONE,
+            source: eframe::egui::MouseWheelSource::Wheel,
         });
     };
     // Deep in the body: the message scrolls, the list stays.

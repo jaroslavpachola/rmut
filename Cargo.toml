@@ -36,8 +36,8 @@ ratatui = "0.29"
 # same wakeup, returns the resize and leaves the key unread until the
 # next one is typed.
 crossterm = { version = "0.28.1", features = ["use-dev-tty"] }
-egui_extras = { version = "0.36", default-features = false, features = ["image"] }
-eframe = { version = "0.36", default-features = false, features = ["glow", "wayland", "x11", "default_fonts"] }
+egui_extras = { version = "0.38", default-features = false, features = ["image"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "wayland", "x11", "default_fonts"] }
 chrono = "0.4"
 mailparse = "0.16"
 regex-lite = "0.1"

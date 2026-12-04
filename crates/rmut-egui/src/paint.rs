@@ -202,9 +202,9 @@ fn mono_line(job: &mut LayoutJob, text: &str, style: Style, size: f32) {
 /// sidebars; hosted, the id is salted with rmut's own `Ui`.
 fn panel_id(gui: &Gui, root: &egui::Ui, name: &str) -> egui::Id {
     if gui.hosted {
-        root.id().with(name)
+        root.scope_id().with(name)
     } else {
-        egui::Id::new(name)
+        egui::Id::unique(name)
     }
 }
 
@@ -466,7 +466,7 @@ fn draw_prefs(gui: &mut Gui, root: &mut egui::Ui) {
     let mut apply = false;
     let mut save = false;
     let mut close = false;
-    let response = egui::Modal::new(egui::Id::new("prefs")).show(root.ctx(), |ui| {
+    let response = egui::Modal::new(egui::Id::unique("prefs")).show(root.ctx(), |ui| {
         ui.set_width(380.0);
         ui.heading("Preferences");
         ui.add_space(6.0);
@@ -555,7 +555,7 @@ fn draw_prefs(gui: &mut Gui, root: &mut egui::Ui) {
 
 /// The About box.
 fn draw_about(gui: &mut Gui, root: &mut egui::Ui) {
-    let response = egui::Modal::new(egui::Id::new("about")).show(root.ctx(), |ui| {
+    let response = egui::Modal::new(egui::Id::unique("about")).show(root.ctx(), |ui| {
         ui.set_width(360.0);
         ui.vertical_centered(|ui| {
             ui.heading("rmut");
@@ -1603,7 +1603,7 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
         });
         let response = ui.interact(
             bar,
-            ui.id().with("pager-scrollbar"),
+            ui.scope_id().with("pager-scrollbar"),
             egui::Sense::click_and_drag(),
         );
         let max = if gui.pager_drew_images {
@@ -1688,7 +1688,7 @@ fn pager_selection(
     let (mut copy, mut body, mut select, mut close) = (false, false, false, false);
     let mut on_menu = false;
     if let Some(at) = menu {
-        let shown = egui::Area::new(ui.id().with("pager-menu"))
+        let shown = egui::Area::new(ui.scope_id().with("pager-menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(at)
             .show(ui.ctx(), |ui| {

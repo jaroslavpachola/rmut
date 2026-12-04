@@ -146,7 +146,6 @@ impl Look {
         v.window_fill = self.raised;
         v.extreme_bg_color = self.sunken;
         v.faint_bg_color = self.raised;
-        v.code_bg_color = self.sunken;
         v.window_stroke = Stroke::new(1.0, self.border);
         v.window_corner_radius = CornerRadius::same((self.radius * 1.5) as u8);
         v.menu_corner_radius = r;

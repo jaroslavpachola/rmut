@@ -120,9 +120,8 @@ fn hint_chip(ui: &mut egui::Ui, look: &Look, hint: &Hint, size: f32) -> egui::Re
         );
     }
     let name = format!("{}: {}", hint.key, hint.label);
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, hint.send.is_some(), &name)
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, hint.send.is_some(), &name));
     response
 }
 
@@ -354,7 +353,7 @@ pub fn toast(ctx: &egui::Context, gui: &mut Gui, look: &Look, size: f32, above: 
         true => (icon::WARNING, look.error),
         false => (icon::INFO, look.accent),
     };
-    egui::Area::new(egui::Id::new("rmut-toast"))
+    egui::Area::new(egui::Id::unique("rmut-toast"))
         .anchor(
             Align2::RIGHT_BOTTOM,
             egui::vec2(-look.space[3], -(above + look.space[2])),
@@ -402,7 +401,7 @@ pub fn command_bar(ctx: &egui::Context, gui: &Gui, look: &Look, size: f32, above
     };
     let screen = ctx.content_rect();
     let width = (screen.width() - 2.0 * look.space[3]).min(640.0);
-    egui::Area::new(egui::Id::new("rmut-command-bar"))
+    egui::Area::new(egui::Id::unique("rmut-command-bar"))
         .anchor(
             Align2::CENTER_BOTTOM,
             egui::vec2(0.0, -(above + look.space[2])),
