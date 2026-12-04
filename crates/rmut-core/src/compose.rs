@@ -279,10 +279,14 @@ pub fn with_signature_at(body: &str, signature: &str, dashes: bool, on_top: bool
 }
 
 pub fn make_message_id(hostname: &str) -> String {
+    // The clock and the process alone repeat within a millisecond (a
+    // send and its bounce, a batch); a count makes each one new.
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     format!(
-        "<{}.{}.rmut@{hostname}>",
+        "<{}.{}.{}.rmut@{hostname}>",
         Local::now().timestamp_millis(),
         std::process::id(),
+        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
     )
 }
 
@@ -549,13 +553,29 @@ pub fn text_entity(body: &str, flowed: bool) -> String {
     if flowed {
         out += "; format=flowed";
     }
-    out += "\r\nContent-Transfer-Encoding: 8bit\r\n\r\n";
     let body = match flowed {
         true => crate::flowed::space_stuff(body),
         false => body.to_string(),
     };
-    out += &String::from_utf8_lossy(&crate::pgp::crlf(body.as_bytes()));
+    match too_long_for_smtp(&body) {
+        true => {
+            out += "\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n";
+            out += &quoted_printable(&body);
+        }
+        false => {
+            out += "\r\nContent-Transfer-Encoding: 8bit\r\n\r\n";
+            out += &String::from_utf8_lossy(&crate::pgp::crlf(body.as_bytes()));
+        }
+    }
     out
+}
+
+/// Whether a line of `body` is past the 998 bytes a line of mail may
+/// hold (RFC 5322): such a body goes quoted-printable, not 8bit,
+/// which a server may reject or break apart.
+fn too_long_for_smtp(body: &str) -> bool {
+    body.split('\n')
+        .any(|line| line.strip_suffix('\r').unwrap_or(line).len() > 998)
 }
 
 /// The headers a message is delivered to, mutt's To, Cc and Bcc.
@@ -702,9 +722,16 @@ pub fn declare_plain(text: &str, flowed: bool) -> String {
         true => ("; format=flowed", crate::flowed::space_stuff(body)),
         false => ("", body.to_string()),
     };
+    let (encoding, body) = match too_long_for_smtp(&body) {
+        true => (
+            "quoted-printable",
+            quoted_printable(&body).replace("\r\n", "\n"),
+        ),
+        false => ("8bit", body),
+    };
     format!(
         "{head}\nContent-Type: text/plain; charset=utf-8{format}\n\
-         Content-Transfer-Encoding: 8bit\n\n{body}"
+         Content-Transfer-Encoding: {encoding}\n\n{body}"
     )
 }
 
@@ -1117,7 +1144,10 @@ pub fn smtp_envelope(text: &str) -> Result<(Vec<String>, String)> {
             field_addresses(&crate::rfc2047::value(header), &mut rcpts);
         }
     }
-    rcpts.dedup();
+    // One RCPT TO per address: named twice (To and Cc), or in another
+    // case, it would be delivered twice by some servers.
+    let mut seen = std::collections::HashSet::new();
+    rcpts.retain(|r: &String| seen.insert(r.to_ascii_lowercase()));
     let (head, body) = text.split_once("\n\n").unwrap_or((text.trim_end(), ""));
     let mut out = String::new();
     let mut skipping = false;
@@ -1724,6 +1754,45 @@ mod tests {
         let out = bounce_text(orig, "Me <me@x>", "bob@y", "DATE", "<id@x>");
         let out: &[u8] = out.as_ref();
         assert!(out.ends_with(orig), "{}", String::from_utf8_lossy(out));
+    }
+
+    /// Each address gets one RCPT TO, however often and in whatever
+    /// case the headers name it, in the order first named.
+    #[test]
+    fn recipients_are_named_once() {
+        let text = "To: a@example.com\nCc: B@example.com, A@Example.com\n\
+                    Bcc: b@example.com\n\nbody\n";
+        let (rcpts, _) = smtp_envelope(text).unwrap();
+        assert_eq!(rcpts, vec!["a@example.com", "B@example.com"]);
+    }
+
+    /// Two Message-IDs made in the same millisecond still differ.
+    #[test]
+    fn message_ids_differ_however_fast() {
+        let a = make_message_id("example.com");
+        let b = make_message_id("example.com");
+        assert_ne!(a, b);
+    }
+
+    /// A line past the 998 bytes SMTP allows goes out quoted-printable
+    /// rather than 8bit, so no server rejects or rewraps it.
+    #[test]
+    fn a_long_line_goes_out_quoted_printable() {
+        let long = "word ".repeat(400);
+        let entity = text_entity(&format!("{long}\nshort\n"), false);
+        assert!(
+            entity.contains("Content-Transfer-Encoding: quoted-printable"),
+            "{entity}"
+        );
+        assert!(entity.split("\r\n").all(|l| l.len() <= 998));
+        let plain = declare_plain(&format!("Subject: x\n\n{long}\n"), false);
+        assert!(
+            plain.contains("Content-Transfer-Encoding: quoted-printable"),
+            "{plain}"
+        );
+        assert!(plain.lines().all(|l| l.len() <= 998));
+        // Short lines stay 8bit, as they were.
+        assert!(text_entity("short\n", false).contains("Content-Transfer-Encoding: 8bit"));
     }
 
     #[test]

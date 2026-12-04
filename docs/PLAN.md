@@ -3641,9 +3641,14 @@ Mail lost or wrong:
       mail, the history, the exit notes on stderr) and lets the panic
       carry on. No test: the loop cannot be made to panic without
       planting a panic for tests in the binary
-- [ ] SMTP recipients are deduplicated only when adjacent and
+- [x] SMTP recipients are deduplicated only when adjacent and
       same-case; Message-IDs made in one millisecond collide; a plain
       part with a line over 998 bytes goes out 8bit
+      Done: each address gets one RCPT TO whatever its case and
+      position; a Message-ID carries a count after the clock and the
+      pid; a text part (in a MIME entity or declared on a plain
+      message) with a line over 998 bytes goes quoted-printable. Three
+      tests fail on the old code
 - [ ] Unit tests write header caches into the real `~/.cache` (9,176
       files, 37 MB here): `Session::open` takes no cache base; the
       cache itself is written in place with mode 0644
