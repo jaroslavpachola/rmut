@@ -286,6 +286,24 @@ impl PagerAction {
     }
 }
 
+/// A key on a screen of text to read (help, the error history):
+/// scrolls `scroll` over `lines` rows, `page` to a screen. True when
+/// the key leaves the screen.
+pub fn text_screen_key(code: KeyCode, scroll: &mut usize, lines: usize, page: usize) -> bool {
+    let max = lines.saturating_sub(page);
+    match code {
+        KeyCode::Char('q' | 'i' | '?') | KeyCode::Esc => return true,
+        KeyCode::Char('j') | KeyCode::Down => *scroll = (*scroll + 1).min(max),
+        KeyCode::Char('k') | KeyCode::Up => *scroll = scroll.saturating_sub(1),
+        KeyCode::Char(' ') | KeyCode::PageDown => *scroll = (*scroll + page).min(max),
+        KeyCode::Char('-') | KeyCode::PageUp => *scroll = scroll.saturating_sub(page),
+        KeyCode::Home => *scroll = 0,
+        KeyCode::End => *scroll = max,
+        _ => {}
+    }
+    false
+}
+
 /// mutt's what-key prompt.
 pub const WHAT_KEY_PROMPT: &str = "Enter keys (^G to abort): ";
 

@@ -219,7 +219,7 @@ impl Gui {
     }
 
     pub(super) fn handle_files_key(&mut self, key: KeyEvent) {
-        let page = self.view_size.0.max(1);
+        let page = self.view_size.rows.max(1);
         let Mode::Files { browser, .. } = &mut self.mode else {
             return;
         };
@@ -269,26 +269,18 @@ impl Gui {
     }
 
     pub(super) fn handle_help_key(&mut self, key: KeyEvent) {
-        let page = self.view_size.0;
+        let page = self.view_size.rows;
         let Mode::Help { lines, scroll } = &mut self.mode else {
             return;
         };
-        let max = lines.len().saturating_sub(page);
-        match key.code {
-            KeyCode::Char('q') | KeyCode::Esc | KeyCode::Char('?') => {
-                self.mode = Mode::Index;
-                // Leaving the entry preview resumes the send flow,
-                // the TUI's way: a staged draft means the compose
-                // menu is what q returns to, never the bare index.
-                if self.session.draft().is_some() {
-                    self.open_compose_menu();
-                }
+        if rmut_front::keymap::text_screen_key(key.code, scroll, lines.len(), page) {
+            self.mode = Mode::Index;
+            // Leaving the attachment review resumes the send flow: a
+            // staged draft means the compose menu is what q returns
+            // to, never the bare index.
+            if self.session.draft().is_some() {
+                self.open_compose_menu();
             }
-            KeyCode::Char('j') | KeyCode::Down => *scroll = (*scroll + 1).min(max),
-            KeyCode::Char('k') | KeyCode::Up => *scroll = scroll.saturating_sub(1),
-            KeyCode::Char(' ') | KeyCode::PageDown => *scroll = (*scroll + page).min(max),
-            KeyCode::Char('-') | KeyCode::PageUp => *scroll = scroll.saturating_sub(page),
-            _ => {}
         }
     }
 }

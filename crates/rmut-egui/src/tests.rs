@@ -96,7 +96,7 @@ fn the_pager_skips_and_folds_quoted_text() {
         .unwrap()
         .replace("body of one\n", &body);
     fs::write(&path, text).unwrap();
-    gui.view_size = (10, 80);
+    gui.view_size = rmut_front::ViewSize { rows: 10, cols: 80 };
     key(&mut gui, KeyCode::Enter);
     press(&mut gui, "S");
     let Mode::Pager(pager) = &gui.mode else {
@@ -150,6 +150,24 @@ fn what_key_gives_the_codes() {
         KeyModifiers::CONTROL,
     )]);
     assert!(gui.notice().is_none(), "Ctrl+G ends it quietly");
+}
+
+/// The help screen takes the terminal's keys: End to the bottom,
+/// Home back to the top, and i leaves as q does.
+#[test]
+fn help_takes_home_end_and_i() {
+    let (_dir, mut gui) = fixture(&["one"]);
+    gui.view_size = rmut_front::ViewSize { rows: 10, cols: 80 };
+    gui.mode = Mode::Help {
+        lines: (0..40).map(|n| format!("line {n}")).collect(),
+        scroll: 0,
+    };
+    key(&mut gui, KeyCode::End);
+    assert!(matches!(gui.mode, Mode::Help { scroll: 30, .. }));
+    key(&mut gui, KeyCode::Home);
+    assert!(matches!(gui.mode, Mode::Help { scroll: 0, .. }));
+    press(&mut gui, "i");
+    assert!(matches!(gui.mode, Mode::Index));
 }
 
 #[test]

@@ -67,22 +67,14 @@ impl App {
         let Mode::Help { lines, scroll } = &mut self.mode else {
             return;
         };
-        let max_scroll = lines.len().saturating_sub(page);
-        match key.code {
-            KeyCode::Char('q') | KeyCode::Char('i') | KeyCode::Esc | KeyCode::Char('?') => {
-                self.mode = Mode::Index;
-                // Leaving the attachment review resumes the send flow.
-                if self.session.draft().is_some() {
-                    self.open_compose_menu();
-                }
+        if rmut_front::keymap::text_screen_key(key.code, scroll, lines.len(), page) {
+            self.mode = Mode::Index;
+            // Leaving the attachment review resumes the send flow: a
+            // staged draft means the compose menu is what q returns
+            // to, never the bare index.
+            if self.session.draft().is_some() {
+                self.open_compose_menu();
             }
-            KeyCode::Char('j') | KeyCode::Down => *scroll = (*scroll + 1).min(max_scroll),
-            KeyCode::Char('k') | KeyCode::Up => *scroll = scroll.saturating_sub(1),
-            KeyCode::Char(' ') | KeyCode::PageDown => *scroll = (*scroll + page).min(max_scroll),
-            KeyCode::Char('-') | KeyCode::PageUp => *scroll = scroll.saturating_sub(page),
-            KeyCode::Home => *scroll = 0,
-            KeyCode::End => *scroll = max_scroll,
-            _ => {}
         }
     }
 
