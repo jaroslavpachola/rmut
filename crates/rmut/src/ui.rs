@@ -594,13 +594,13 @@ fn draw_folders(
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-/// A plain numbered pick-list (query results).
 /// The first row a list of `rows` lines shows so that `sel` is on
 /// screen: the top until the selection runs past the bottom.
 fn first_row(sel: usize, rows: usize) -> usize {
     (sel + 1).saturating_sub(rows)
 }
 
+/// A plain numbered pick-list (query results).
 fn draw_list(frame: &mut Frame, area: Rect, items: &[String], sel: usize) {
     let width = area.width as usize;
     let rows = area.height as usize;

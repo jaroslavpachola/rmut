@@ -84,12 +84,12 @@ pub fn render_status(fmt: &str, width: usize, value_of: &dyn Fn(char) -> String)
     format!("{left}{gap}{right}")
 }
 
-/// The `%[-][min][.max]X` + `%?X?then&else?` machinery over any
-/// specifier set; index lines and the status line share it. Unknown
-/// specifiers should come back as `"%x"` to stay visible.
 /// The widest a `%` field pads to, wider than any screen.
 pub const MAX_WIDTH: usize = 1024;
 
+/// The `%[-][min][.max]X` + `%?X?then&else?` machinery over any
+/// specifier set; index lines and the status line share it. Unknown
+/// specifiers should come back as `"%x"` to stay visible.
 pub fn render_with(fmt: &str, value_of: &dyn Fn(char) -> String) -> String {
     let mut out = String::new();
     let mut chars = fmt.chars().peekable();

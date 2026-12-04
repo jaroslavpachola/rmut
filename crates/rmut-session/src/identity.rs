@@ -189,8 +189,6 @@ impl Session {
         })
     }
 
-    /// The To prompt, prefilled for replies with Reply-To (the
-    /// question's yes) or the plain From (its no).
     /// Where a list reply goes: the list's own List-Post address when
     /// it published one, else the first To/Cc address that matches a
     /// configured list.
@@ -274,9 +272,6 @@ impl Session {
         self.config.mail.forward_mode() == rmut_core::config::Forward::Attach
     }
 
-    /// The sent copy's default target, as the Fcc line shows it. An
-    /// fcc-hook matching the draft on screen wins, so the menu shows
-    /// where the copy is really going.
     /// Where the sent copy goes by default, as the Fcc line shows it.
     /// An fcc-hook matching `draft` wins, so the menu shows where the
     /// copy is really going; delivery passes None, having resolved

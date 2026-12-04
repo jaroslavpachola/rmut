@@ -420,10 +420,6 @@ fn hook_glob(pattern: &str) -> Option<String> {
     Some(glob)
 }
 
-/// mutt's $default_hook, "~f %s !~P | (~P ~C %s)": a hook pattern that
-/// is a plain address means "from them, unless I sent it, in which
-/// case addressed to them". Patterns that already name an operator
-/// (or are the catch-all) are left alone.
 /// mutt's regexes spell a word edge \\< and \\>; rmut's engine
 /// spells it \\b. A quoted muttrc value keeps its doubled
 /// backslashes, so both forms are translated.
@@ -451,6 +447,10 @@ pub fn alias_block(aliases: &[String], target: &std::path::Path) -> String {
     out
 }
 
+/// mutt's $default_hook, "~f %s !~P | (~P ~C %s)": a hook pattern that
+/// is a plain address means "from them, unless I sent it, in which
+/// case addressed to them". Patterns that already name an operator
+/// (or are the catch-all) are left alone.
 fn default_hook_pattern(pattern: &str) -> String {
     let p = pattern.trim();
     if p == "." || p == ".*" {
@@ -477,7 +477,6 @@ fn expand_path(value: &str, dir: &Path) -> PathBuf {
 /// Account name used when the muttrc points at an IMAP server.
 const ACCOUNT: &str = "mutt";
 
-/// True when a stored `my_hdr` line carries this header name.
 /// What one answer of a flag comes to on import.
 enum Said {
     /// rmut does this already: noted, nothing written.

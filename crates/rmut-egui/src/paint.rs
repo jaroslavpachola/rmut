@@ -1545,10 +1545,6 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
     }
 }
 
-/// The pager's own selection, a page at a time, and the right-click
-/// menu that makes it. A mouse selection is egui's (drag, Ctrl+C);
-/// a right-click resets that one to a caret, which is why the menu
-/// copies a page or the body rather than whatever was dragged over.
 /// The page on screen, for what is done to it as a whole: where it
 /// is drawn (`area`, the text ending at `text_bottom`), its rows, and
 /// the scroll they start at.
@@ -1559,6 +1555,10 @@ struct PageGeom<'a> {
     scroll: usize,
 }
 
+/// The pager's own selection, a page at a time, and the right-click
+/// menu that makes it. A mouse selection is egui's (drag, Ctrl+C);
+/// a right-click resets that one to a caret, which is why the menu
+/// copies a page or the body rather than whatever was dragged over.
 fn pager_selection(
     gui: &mut Gui,
     ui: &egui::Ui,
@@ -1635,10 +1635,6 @@ fn pager_selection(
     }
 }
 
-/// One body row: straight into the running job, unless it carries a
-/// URL - then the job flushes and the row lays out as segments with
-/// real hyperlinks, opened by [ui] url_command. A URL the pager
-/// wrapped opens whole from any of its rows.
 /// How the body's text is set: its point size, and whether in the
 /// monospace face ($gui proportional off, or a preformatted line).
 #[derive(Clone, Copy)]
@@ -1647,6 +1643,10 @@ struct TextLook {
     mono: bool,
 }
 
+/// One body row: straight into the running job, unless it carries a
+/// URL - then the job flushes and the row lays out as segments with
+/// real hyperlinks, opened by [ui] url_command. A URL the pager
+/// wrapped opens whole from any of its rows.
 fn body_row(
     gui: &Gui,
     ui: &mut egui::Ui,

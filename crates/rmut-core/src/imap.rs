@@ -1,7 +1,20 @@
-//! Minimal IMAP4rev1 client: exactly the commands rmut needs (LOGIN,
-//! LIST, SELECT, UID FETCH/STORE, EXPUNGE, APPEND, NOOP, LOGOUT), over
-//! plain TCP or TLS. Responses are read as logical lines with RFC 3501
-//! `{N}` literals collected alongside the text.
+//! Minimal IMAP4rev1 client: exactly the commands rmut needs, over TLS
+//! from the first byte on port 993, STARTTLS on any other port, or
+//! plain TCP for tests.
+//!
+//! - Login: LOGIN (both values sent as literals when quoting cannot
+//!   hold them), or AUTHENTICATE with one SASL initial response
+//!   (XOAUTH2, OAUTHBEARER).
+//! - Folders: LIST, LSUB, SELECT, STATUS (UNSEEN), CREATE, DELETE,
+//!   RENAME, SUBSCRIBE, UNSUBSCRIBE; names go out in modified UTF-7.
+//! - Messages: UID FETCH, UID STORE, UID COPY, UID SEARCH BODY,
+//!   EXPUNGE, APPEND (the message sent as a literal).
+//! - New mail: NOOP, and IDLE/DONE when CAPABILITY offers IDLE; then
+//!   LOGOUT.
+//!
+//! Responses are read as logical lines with RFC 3501 `{N}` literals
+//! collected alongside the text, one response capped at
+//! `MAX_RESPONSE` in all.
 
 use anyhow::{Context, Result, ensure};
 

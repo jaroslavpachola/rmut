@@ -33,8 +33,8 @@ use rmut_front::style::rule_style;
 use rmut_front::theme::Theme;
 use rmut_front::{KeyPattern, Keymap, PagerAction, parse_sequence, resolve_function};
 
-/// neomutt's $abort_noattach_regex default: the words that make a
-/// draft look like it should have carried a file.
+/// The pager's state: the message on screen, where it is scrolled
+/// to, and how it is shown.
 pub struct Pager {
     pub view: message::MessageView,
     pub scroll: usize,
@@ -146,7 +146,6 @@ pub enum LineKind {
 }
 
 impl LineKind {
-    /// History bucket, mutt-style: one shared list per input class.
     /// The kinds whose answer names a mailbox, so `=x` / `+x` expand
     /// before anything reads it. Same list as the "mailbox" history
     /// bucket below.
@@ -174,6 +173,7 @@ impl LineKind {
         }
     }
 
+    /// History bucket, mutt-style: one shared list per input class.
     fn history_bucket(&self) -> &'static str {
         match self {
             // A session question says what its answer is; the buckets
@@ -679,8 +679,7 @@ impl App {
         }
     }
 
-    /// mutt's display-address (@): the full From header of the
-    /// selected message on the message line.
+    /// An error for the message line, said through the session.
     fn error(&mut self, msg: impl Into<String>) {
         self.session.error(msg);
     }
@@ -1111,8 +1110,6 @@ impl App {
     }
 }
 
-/// The terminal's key as the front-end vocabulary has it: the
-/// codes rmut binds, the three modifiers it reads, nothing else.
 /// Whether a key is waiting, within `ms`. A signal (SIGTERM, SIGHUP)
 /// cuts the wait short; that is no key, and the loop looks why. (On
 /// SIGHUP the handler also swaps stdin for an empty pipe: crossterm
@@ -1125,6 +1122,8 @@ fn poll_input(ms: u64) -> std::io::Result<bool> {
     Ok(ready && !rmut_front::signals::caught())
 }
 
+/// The terminal's key as the front-end vocabulary has it: the
+/// codes rmut binds, the three modifiers it reads, nothing else.
 fn front_key(key: ratatui::crossterm::event::KeyEvent) -> KeyEvent {
     use ratatui::crossterm::event::{KeyCode as C, KeyModifiers as M};
     let code = match key.code {

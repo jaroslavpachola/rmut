@@ -286,7 +286,6 @@ impl Session {
         self.draft.take()
     }
 
-    /// Put one back, after an editor has been over it.
     /// The editor has come back: the draft is in hand. mutt's
     /// $abort_unmodified drops it instead when the first pass changed
     /// nothing, which is what an editor quit with :q looks like from
@@ -310,8 +309,6 @@ impl Session {
 
     /// The submitted d / ctrl+t edit: rewrite the k-th Attach: line
     /// with the new description or content-type.
-    /// The submitted description or content-type for the k-th
-    /// `Attach:` line.
     pub fn set_attach_field(&mut self, k: usize, input: &str, is_type: bool) {
         let value = input.trim().to_string();
         self.edit_draft_head(|head| {
@@ -346,9 +343,6 @@ impl Session {
         });
     }
 
-    /// D in the compose menu: drop the selected Attach: line (the
-    /// body and a forwarded original cannot be detached).
-    /// Drop the `Attach:` line the menu's `sel`-th row stands for.
     /// The k of the Attach: file a compose-menu row names, or an
     /// error when the row is the body or the forwarded original.
     pub fn attach_index(&mut self, sel: usize) -> Option<usize> {
@@ -627,6 +621,9 @@ impl Session {
         }
     }
 
+    /// D in the compose menu: drop the `Attach:` line the menu's
+    /// `sel`-th row stands for (the body and a forwarded original
+    /// cannot be detached).
     pub fn detach(&mut self, sel: usize) {
         let fixed = 1 + usize::from(self.draft().is_some_and(|c| c.attach.is_some()));
         if sel < fixed {
@@ -655,7 +652,6 @@ impl Session {
 
     /// Add an `Attach:` line to the draft's header block without a
     /// trip through the editor (send prompt `a`).
-    /// A file added to the draft as an `Attach:` line.
     pub fn attach_file(&mut self, input: &str) {
         let input = input.trim();
         if !input.is_empty() {

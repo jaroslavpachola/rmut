@@ -250,9 +250,6 @@ impl Session {
         }
     }
 
-    /// Tab / Alt+Tab: jump to the next (previous) new-or-unread
-    /// message, wrapping around with a note (mutt's
-    /// next-new-then-unread).
     /// The messages a thread operation applies to: the selected
     /// message's whole thread, or (a subthread) the selected message
     /// and its replies. None when the index is not thread-sorted,
@@ -772,6 +769,9 @@ impl Session {
         self.error("no other thread");
     }
 
+    /// Tab / Alt+Tab: jump to the next (previous) new-or-unread
+    /// message, wrapping around with a note (mutt's
+    /// next-new-then-unread).
     pub fn jump_new(&mut self, forward: bool) {
         let n = self.visible.len();
         if n == 0 {
@@ -811,9 +811,6 @@ impl Session {
         self.error("no tagged messages");
     }
 
-    /// Apply `f` to every message matching `input`, within the active
-    /// limit (members of folded threads included; folding is display
-    /// only), and report the count.
     /// mutt's $simple_search: a bare one-word search (no `~`) expands
     /// through the template before parsing; anything with a `~` or
     /// more than one word is a pattern already and parses as typed.
@@ -836,6 +833,9 @@ impl Session {
         template.replace("%s", word)
     }
 
+    /// Apply `op` to every message matching `input`, within the active
+    /// limit (members of folded threads included; folding is display
+    /// only), and report the count.
     pub fn apply_pattern(&mut self, input: &str, op: PatternOp) {
         let flag_safe = self.config.mail.flag_safe;
         let verb = op.verb();

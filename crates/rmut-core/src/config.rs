@@ -1271,8 +1271,10 @@ fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
 
-/// The defaults that are not the type's own, from the `Default`
-/// impls and the `default = ...` functions, so they cannot drift.
+// The defaults that are not the type's own, from the `Default`
+// impls and the `default = ...` functions, so they cannot drift.
+
+/// Whether a flag that is on by default still holds its default.
 fn is_true(value: &bool) -> bool {
     *value
 }
@@ -1370,7 +1372,6 @@ impl AuthKind {
     }
 }
 
-/// First stdout line of a credential command.
 /// Whether a credential command may use the terminal: set by a front
 /// end while the terminal is its own to lend (before a full-screen UI
 /// takes it), so `pass` and a terminal pinentry can ask there.
@@ -1382,6 +1383,7 @@ pub fn let_commands_prompt(may: bool) {
     COMMANDS_MAY_PROMPT.store(may, Ordering::Relaxed);
 }
 
+/// First stdout line of a credential command.
 fn first_line_of(command: &str, what: &str, name: &str) -> Result<String> {
     use std::process::Stdio;
     let prompts = COMMANDS_MAY_PROMPT.load(Ordering::Relaxed);
@@ -1498,12 +1500,6 @@ impl Config {
         self.accounts.iter().find(|a| a.name == name)
     }
 
-    /// The identity for a draft, layered like mutt hooks: `[identity]`,
-    /// then the account's, then every matching `[[identities]]` rule in
-    /// order (a later rule overrides an earlier one; unset fields keep
-    /// the value below). `rcpts` are the draft's bare recipient
-    /// addresses, empty when they are not known yet, which makes
-    /// recipient rules not match.
     /// Every known mailing-list pattern (`lists` plus `subscribed`),
     /// compiled for matching against addresses.
     pub fn list_matchers(&self) -> Vec<crate::pattern::Matcher> {
@@ -1534,6 +1530,12 @@ impl Config {
             .collect()
     }
 
+    /// The identity for a draft, layered like mutt hooks: `[identity]`,
+    /// then the account's, then every matching `[[identities]]` rule in
+    /// order (a later rule overrides an earlier one; unset fields keep
+    /// the value below). `rcpts` are the draft's bare recipient
+    /// addresses, empty when they are not known yet, which makes
+    /// recipient rules not match.
     pub fn identity_for(
         &self,
         folder: &str,

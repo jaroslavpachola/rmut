@@ -302,12 +302,12 @@ fn header_present(head: &str, name: &str) -> bool {
     })
 }
 
-/// Finalize an edited draft for sending: require a recipient, add
 /// mutt's $user_agent header, when the caller asks for it.
 pub fn user_agent_header() -> String {
     format!("User-Agent: rmut/{}", env!("CARGO_PKG_VERSION"))
 }
 
+/// Finalize an edited draft for sending: require a recipient, add
 /// From/Date/Message-ID when the user didn't write them.
 pub fn finalize(draft: &str, from: &str, msg_id: &str, date: &str) -> Result<String> {
     finalize_with(draft, from, msg_id, date, false)
@@ -680,9 +680,6 @@ pub fn take_markdown(draft: &str) -> (String, Option<bool>) {
     (text, said)
 }
 
-/// A finalized draft with its header block made fit to send: every
-/// header that is not plain ASCII RFC 2047-encoded, as mutt encodes
-/// the envelope before it writes a message out.
 /// A draft (or a message built from one) split at its first blank
 /// line: the header block and the body. No blank line, and it is all
 /// header, trailing blank space dropped.
@@ -690,6 +687,9 @@ pub fn head_body(text: &str) -> (&str, &str) {
     text.split_once("\n\n").unwrap_or((text.trim_end(), ""))
 }
 
+/// A finalized draft with its header block made fit to send: every
+/// header that is not plain ASCII RFC 2047-encoded, as mutt encodes
+/// the envelope before it writes a message out.
 pub fn encode_headers(text: &str) -> String {
     match text.split_once("\n\n") {
         Some((head, body)) => format!("{}\n\n{body}", crate::rfc2047::encode_head(head)),
@@ -860,8 +860,6 @@ pub fn bounce_text(original: &[u8], from: &str, to: &str, date: &str, msg_id: &s
     out
 }
 
-/// First address in an RFC 5322 address field, without display name,
-/// e.g. the SMTP envelope sender from a From line.
 /// The posting address from a List-Post header value:
 /// `<mailto:dev@example.com>`, with the RFC 2369 `NO` meaning the list
 /// takes no posts. Extra mailto parameters are dropped.
@@ -1035,6 +1033,8 @@ pub fn apply_my_hdr(text: &str, my_hdr: &[String]) -> String {
     format!("{}\n\n{body}", lines.join("\n"))
 }
 
+/// First address in an RFC 5322 address field, without display name,
+/// e.g. the SMTP envelope sender from a From line.
 pub fn bare_address(field: &str) -> Option<String> {
     match mailparse::addrparse(field)
         .ok()?

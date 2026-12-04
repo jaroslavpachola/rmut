@@ -1,6 +1,11 @@
-//! Minimal SMTP submission client: EHLO, STARTTLS or implicit TLS,
-//! AUTH PLAIN, then MAIL/RCPT/DATA with dot-stuffing. An alternative
-//! to handing mail to sendmail(1).
+//! Minimal SMTP submission client, an alternative to handing mail to
+//! sendmail(1): EHLO, then STARTTLS and EHLO again (implicit TLS on
+//! port 465 instead); AUTH PLAIN, or AUTH LOGIN when the server offers
+//! only LOGIN, or AUTH XOAUTH2 / OAUTHBEARER with an access token;
+//! MAIL FROM (the envelope sender override in place of From when one
+//! is set), RCPT TO and DATA with dot-stuffing; QUIT. DSN's RET= and
+//! NOTIFY= go along only when EHLO offers DSN. A 251 is taken for 250,
+//! and a reply longer than `net::MAX_LINE` is refused.
 
 use anyhow::{Context, Result, ensure};
 use std::fmt::Write as _;

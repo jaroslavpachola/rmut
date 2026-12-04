@@ -1851,8 +1851,6 @@ pub fn wrap_order(n: usize, sel: usize, forward: bool) -> Vec<(usize, bool)> {
         .collect()
 }
 
-/// A path with a leading `~` expanded, as mutt does everywhere it
-/// takes one.
 /// mutt's $sort_browser over browser entries of (spec, new count):
 /// alpha (the default), count / unread (by the count), date (by the
 /// maildir's change time; IMAP folders have none and sort first),
@@ -1883,6 +1881,8 @@ pub fn sort_browser(dirs: &mut [(String, usize)], how: Option<&str>) {
     }
 }
 
+/// A path with a leading `~` expanded, as mutt does everywhere it
+/// takes one.
 pub fn expand_tilde(input: &str) -> PathBuf {
     if let Some(rest) = input.strip_prefix("~/")
         && let Ok(home) = std::env::var("HOME")
@@ -2175,8 +2175,6 @@ pub fn header_value(head: &str, name: &str) -> Option<String> {
     })
 }
 
-/// The draft as a full message: the file as edited, with any withheld
-/// header block put back in front.
 /// mutt's X-Mutt-PGP header on a postponed draft: E encrypt, S sign,
 /// O opportunistic. Nothing for a draft that is neither.
 fn with_pgp_line(text: &str, security: Security, opportunistic: bool) -> String {
@@ -2221,6 +2219,8 @@ fn take_pgp_line(text: &str) -> (String, Option<(Security, bool)>) {
     (format!("{}\n\n{body}", kept.join("\n")), found)
 }
 
+/// The draft as a full message: the file as edited, with any withheld
+/// header block put back in front.
 pub fn draft_full(c: &Compose) -> std::io::Result<String> {
     let text = std::fs::read_to_string(&c.path)?;
     Ok(match &c.hidden_head {
@@ -2236,7 +2236,6 @@ fn postponed_fallback() -> PathBuf {
     remote::data_base().join("postponed")
 }
 
-/// mutt's $quote_regexp default.
 /// A message's name that outlives a flag change, which renames the
 /// file: its maildir file name up to the info part.
 fn mail_key(path: &Path) -> String {
@@ -2244,6 +2243,7 @@ fn mail_key(path: &Path) -> String {
     name.split(':').next().unwrap_or_default().to_string()
 }
 
+/// mutt's $quote_regexp default.
 pub fn default_quote_re() -> regex_lite::Regex {
     regex_lite::Regex::new(r"^([ \t]*[|>:}#])+").expect("default quote_regexp compiles")
 }

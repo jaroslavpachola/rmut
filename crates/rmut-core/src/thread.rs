@@ -153,8 +153,6 @@ pub fn thread(envs: &[&Envelope]) -> Vec<ThreadedItem> {
     thread_by(envs, ThreadOrder::default())
 }
 
-/// Like `thread`, ordering threads by their newest message when
-/// `newest` (mutt's sort_aux = last-date-sent).
 /// How the threads themselves are ordered, from mutt's $sort_aux:
 /// by the root's date or by the newest message under it, oldest
 /// first or newest first.
@@ -311,6 +309,8 @@ fn group_by_subject(
     top.retain(|&t| !arena[t].pseudo);
 }
 
+/// Like `thread`, ordering the threads as `order` says (mutt's
+/// $sort_aux, e.g. last-date-sent for the newest message).
 pub fn thread_by(envs: &[&Envelope], order: ThreadOrder) -> Vec<ThreadedItem> {
     thread_with(envs, order, None)
 }

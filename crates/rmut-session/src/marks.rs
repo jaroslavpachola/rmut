@@ -14,6 +14,7 @@ impl Session {
         }
     }
 
+    /// Apply `f` to every tagged message, marking them dirty.
     pub fn each_tagged(&mut self, what: &str, f: impl Fn(&mut Msg)) {
         let tagged: Vec<usize> = (0..self.msgs.len())
             .filter(|&i| self.msgs[i].env.tagged)
@@ -27,13 +28,9 @@ impl Session {
         self.note(format!("applied to {} tagged message(s)", tagged.len()));
     }
 
-    /// The selected message's raw bytes, completing a header-only IMAP
-    /// cache file first. Failures land in the status line.
     /// The messages an operation applies to: the tagged set when `;`
     /// asked for it, otherwise the one under the cursor. Tagged means
     /// tagged anywhere, limit or no limit, like the other tagged ops.
-    /// What an operation applies to: the tagged set when `;` asked
-    /// for it, otherwise the message under the cursor.
     pub fn op_targets(&self, tagged: bool) -> Vec<usize> {
         if tagged {
             return (0..self.msgs.len())
@@ -176,14 +173,13 @@ impl Session {
         }
     }
 
+    /// The selected message's raw bytes, completing a header-only IMAP
+    /// cache file first. Failures land in the status line.
     pub fn full_message_bytes(&mut self) -> Option<Vec<u8>> {
         let &i = self.visible.get(self.sel)?;
         self.message_bytes(i)
     }
 
-    /// mutt's $mark_old (on by default): when leaving the mailbox,
-    /// unread new mail ages to old: moved out of new/ without the
-    /// seen flag, shown as O and no longer counted as new.
     /// mark-all-read (Alt+a): every unread message in the mailbox
     /// marked seen, one undo step. mutt spells this as tag-pattern
     /// gymnastics; here it is a function of its own.
@@ -229,6 +225,9 @@ impl Session {
         self.note(format!("{} tagged", targets.len()));
     }
 
+    /// mutt's $mark_old (on by default): when leaving the mailbox,
+    /// unread new mail ages to old: moved out of new/ without the
+    /// seen flag, shown as O and no longer counted as new.
     pub fn mark_old_unread(&mut self) {
         if self.read_only || !self.config.mail.mark_old.unwrap_or(true) {
             return;

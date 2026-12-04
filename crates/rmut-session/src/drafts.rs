@@ -267,8 +267,9 @@ impl Session {
         self.ask_to(true)
     }
 
-    /// Who the draft goes to, unless $fast_reply says the prefill
-    /// will do.
+    /// The To prompt, prefilled for replies with Reply-To (the
+    /// question's yes) or the plain From (its no), unless $fast_reply
+    /// says the prefill will do.
     fn ask_to(&mut self, use_reply_to: bool) -> Option<Ask> {
         let setup = self.setup.as_ref()?;
         let to_prefill = match setup.kind {

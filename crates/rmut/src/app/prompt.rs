@@ -135,9 +135,6 @@ impl App {
         }
     }
 
-    /// Up/Down at a line prompt: recall the kind's history (newest
-    /// first); stepping back past the newest restores the line that
-    /// was being typed.
     /// mutt's $history_file: the file path, expanded.
     pub(super) fn history_path(&self) -> Option<std::path::PathBuf> {
         self.session
@@ -164,6 +161,9 @@ impl App {
         }
     }
 
+    /// Up/Down at a line prompt: recall the kind's history (newest
+    /// first); stepping back past the newest restores the line that
+    /// was being typed.
     pub(super) fn history_step(&mut self, older: bool) {
         if let Some(Prompt::Line { edit, kind, .. }) = &mut self.prompt {
             edit.history_step(self.history.get(kind.history_bucket()), older);

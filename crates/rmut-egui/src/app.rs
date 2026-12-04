@@ -327,7 +327,6 @@ pub struct Gui {
     triage_waiting: Option<Box<rmut_session::Triage>>,
     /// The zoom factor as last saved, so a change is written once.
     last_zoom: f32,
-    /// The last new-mail text sent as a desktop notification.
     /// Which notice the last desktop notification was for (its count).
     last_notified: u64,
     /// How long the visible list was at the last draw, so an arrival

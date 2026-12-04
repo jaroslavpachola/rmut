@@ -325,11 +325,6 @@ pub fn quote_depth(line: &str, re: &regex_lite::Regex) -> usize {
     }
 }
 
-/// The pager display: header block, separator, wrapped body (with
-/// mutt's `+` continuation markers), each row classified for
-/// coloring. The scroll math, the body search, and the drawing all
-/// share this; T (hide_quoted) drops quoted rows here, so every
-/// consumer agrees on what a line number means.
 /// What the config says about drawing a message: which lines count as
 /// quoted, whether a wrapped line is marked, and whether it breaks at
 /// a word.
@@ -403,6 +398,11 @@ impl RowCache {
     }
 }
 
+/// The pager display: header block, separator, wrapped body (with
+/// mutt's `+` continuation markers), each row classified for
+/// coloring. The scroll math, the body search, and the drawing all
+/// share this; T (hide_quoted) drops quoted rows here, so every
+/// consumer agrees on what a line number means.
 pub fn pager_rows(
     view: &MessageView,
     width: usize,
@@ -512,10 +512,10 @@ fn header_rows(line: &str, width: usize, rows: &mut Vec<Row>) {
     }
 }
 
-/// Word-wrap one body line to `width` columns (hard break when a single
-/// word is longer than the line). Tabs are expanded first.
-/// The same, with mutt's $smart_wrap: without it a long line breaks
-/// at the column rather than at the last space before it.
+/// Wrap one body line to `width` columns, tabs expanded first. With
+/// mutt's $smart_wrap (`smart`) a long line breaks at the last space
+/// before the column (hard when a single word is longer than the
+/// line); without it, at the column.
 pub fn wrap_line_with(line: &str, width: usize, smart: bool) -> Vec<String> {
     let expanded = line.replace('\t', "    ");
     let chars: Vec<char> = expanded.chars().collect();

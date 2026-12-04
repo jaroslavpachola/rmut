@@ -290,9 +290,6 @@ impl Remote {
         Ok(remote)
     }
 
-    /// Reuse this session for another folder of the same account: a
-    /// SELECT on the live connection instead of a fresh connect+login
-    /// round. On failure the caller falls back to a full open.
     /// A handle on this connection's socket, for cutting whatever it
     /// is doing short from another thread.
     pub fn cutoff(&self) -> net::Cutoff {
@@ -305,6 +302,9 @@ impl Remote {
         self.progress = progress;
     }
 
+    /// Reuse this session for another folder of the same account: a
+    /// SELECT on the live connection instead of a fresh connect+login
+    /// round. On failure the caller falls back to a full open.
     ///
     /// A switch that fails part way (a refused SELECT, a Ctrl+G in
     /// the reconcile) leaves the connection where it was: the old
@@ -682,8 +682,6 @@ impl Remote {
         }
     }
 
-    /// Fcc: file the sent message into the account's Sent folder.
-    /// Returns the folder name for the status line.
     /// APPEND a message into another folder of this account (`s` save).
     pub fn append_to(&mut self, mailbox: &str, flags: Flags, body: &[u8]) -> Result<String> {
         let folder = clean_mailbox(mailbox);
@@ -691,6 +689,8 @@ impl Remote {
         Ok(folder)
     }
 
+    /// Fcc: file the sent message into the account's Sent folder.
+    /// Returns the folder name for the status line.
     pub fn append_sent(&mut self, body: &[u8]) -> Result<String> {
         let folder = clean_mailbox(&self.account.sent_folder);
         let flags = Flags {

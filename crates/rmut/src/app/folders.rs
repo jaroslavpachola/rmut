@@ -124,8 +124,6 @@ impl App {
         };
     }
 
-    /// Create a maildir (cur/new/tmp) at `input`, relative to the
-    /// browsed directory when the path isn't absolute.
     /// The selected browser entry's spec (a local path or an
     /// imap: spec), without a trailing directory slash.
     pub(super) fn selected_folder(&self) -> Option<String> {
@@ -172,6 +170,8 @@ impl App {
         self.refresh_folders();
     }
 
+    /// Create a maildir (cur/new/tmp) at `input`, relative to the
+    /// browsed directory when the path isn't absolute.
     pub(super) fn create_maildir(&mut self, input: &str) {
         if input.is_empty() {
             return;
@@ -248,8 +248,6 @@ impl App {
         }
     }
 
-    /// mutt's Esc c: open it, then refuse to write to it. `-R` is
-    /// the session-wide version and outlives the switch either way.
     /// mutt's virtual mailboxes, near enough: a notmuch query
     /// mirrored into a maildir of symlinks, opened read-only.
     pub(super) fn notmuch_search(&mut self, query: &str) {
@@ -265,6 +263,8 @@ impl App {
         }
     }
 
+    /// mutt's Esc c: open it, then refuse to write to it. `-R` is
+    /// the session-wide version and outlives the switch either way.
     pub(super) fn open_mailbox_read_only(&mut self, spec: &str) {
         self.switch_mailbox(spec, true);
     }

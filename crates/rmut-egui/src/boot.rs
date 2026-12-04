@@ -327,7 +327,7 @@ impl eframe::App for Boot {
     }
 
     /// eframe's own word that the window is going, whichever way; the
-    /// Drop below covers a host that drops rmut without it.
+    /// Drop above covers a host that drops rmut without it.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.flush();
     }
