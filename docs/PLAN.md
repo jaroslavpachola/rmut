@@ -3462,11 +3462,24 @@ Hostile input:
       in a browser. The drawn quote prefix and list indent stop at 32
       levels (still counted, so closing tags match). Two tests fail on
       the old code
-- [ ] Deep MIME nesting (mailparse recurses without a limit, and so
+- [x] Deep MIME nesting (mailparse recurses without a limit, and so
       do `render` and friends) and a References header with thousands
       of ids (the thread walkers recurse per id) overflow the stack,
       which aborts rather than panics. `envelope` parses the whole
       message just to read headers
+      Done: `message::parse` counts how deep the multipart parts nest
+      in one pass over the Content-Type headers and closing boundaries
+      and refuses past 64 levels, and every whole-message parse in
+      message.rs and pgp.rs goes through it; `render` stops at the
+      same depth, which covers a chain of embedded message/rfc822
+      parts no multipart count sees; `envelope` and `list_actions`
+      read only the headers. Threading walks with stacks of its own
+      (`subtree_dates` once for all containers, `real_children` and
+      `emit` without recursion) and follows at most the 100 nearest
+      references, which is also all an envelope keeps. Tests on a 2 MB
+      stack: 20,000 levels of either nesting, a 20,000-message reply
+      chain and a 100,000-id References; the old code aborted at
+      about 1,000 levels
 - [ ] gpg's status lines share stderr with its diagnostics
       (`--status-fd 2`), the SigSpoof pattern; the first verdict line
       wins when there are several signatures

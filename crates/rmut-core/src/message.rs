@@ -4,7 +4,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use chrono::{Local, TimeZone};
-use mailparse::{MailHeaderMap, ParsedMail, parse_mail};
+use mailparse::{MailHeaderMap, ParsedMail};
 
 use crate::maildir::MailFile;
 use crate::rfc2047;
@@ -85,7 +85,9 @@ pub const LIST_ACTIONS: [(&str, &str); 6] = [
 /// The list actions a raw message offers: one entry per action in
 /// [`LIST_ACTIONS`] order, None where the header is absent.
 pub fn list_actions(raw: &[u8]) -> Vec<(&'static str, Option<String>)> {
-    let headers = parse_mail(raw).map(|m| m.headers).unwrap_or_default();
+    let headers = mailparse::parse_headers(raw)
+        .map(|(headers, _)| headers)
+        .unwrap_or_default();
     LIST_ACTIONS
         .iter()
         .map(|&(name, header)| {
@@ -113,17 +115,77 @@ fn list_url(value: &str) -> Option<String> {
         .map(|url| url.to_string())
 }
 
+/// How deep a message's parts may nest. mailparse and the walks over
+/// what it builds recurse once per level, and a crafted message a few
+/// KB per thousand levels would overflow the stack, which aborts the
+/// process rather than failing the one message. Real mail nests a
+/// handful deep.
+pub const MAX_NESTING: usize = 64;
+
+/// A message parsed into its parts, refused when they nest deeper
+/// than [`MAX_NESTING`]: every parse of a whole message goes through
+/// here rather than `mailparse::parse_mail`.
+pub fn parse(raw: &[u8]) -> Result<ParsedMail<'_>> {
+    if nesting(raw) > MAX_NESTING {
+        anyhow::bail!("the message's parts nest more than {MAX_NESTING} deep");
+    }
+    Ok(mailparse::parse_mail(raw)?)
+}
+
+/// How deep the multipart parts of `raw` nest, read off its
+/// Content-Type headers and closing boundaries in one pass, without
+/// the recursion it guards against: each multipart opens a level that
+/// its `--boundary--` line closes. A header-looking line inside a body
+/// only makes the count higher. Stops counting past [`MAX_NESTING`].
+fn nesting(raw: &[u8]) -> usize {
+    let mut open: Vec<String> = Vec::new();
+    let mut deepest = 0;
+    let mut lines = raw.split(|&b| b == b'\n').peekable();
+    while let Some(line) = lines.next() {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let name = b"content-type:";
+        if line.len() >= name.len() && line[..name.len()].eq_ignore_ascii_case(name) {
+            let mut value = String::from_utf8_lossy(&line[name.len()..]).into_owned();
+            while let Some(next) = lines.peek()
+                && next.first().is_some_and(|b| *b == b' ' || *b == b'\t')
+            {
+                value.push_str(&String::from_utf8_lossy(next));
+                lines.next();
+            }
+            let ctype = mailparse::parse_content_type(&value);
+            if ctype.mimetype.starts_with("multipart/")
+                && let Some(boundary) = ctype.params.get("boundary")
+            {
+                open.push(format!("--{boundary}--"));
+                deepest = deepest.max(open.len());
+                if deepest > MAX_NESTING {
+                    return deepest;
+                }
+            }
+        } else if line.starts_with(b"--")
+            && let Some(at) = open
+                .iter()
+                .rposition(|close| line.starts_with(close.as_bytes()))
+        {
+            open.truncate(at);
+        }
+    }
+    deepest
+}
+
 pub fn envelope(file: MailFile) -> Result<Envelope> {
     let raw = fs::read(&file.path).with_context(|| format!("reading {}", file.path.display()))?;
-    let mail = parse_mail(&raw).with_context(|| format!("parsing {}", file.path.display()))?;
-    let headers = mail.get_headers();
-    let from_full = one_line(&rfc2047::first(&headers, "From").unwrap_or_default());
+    // Headers only: the index needs nothing from the parts.
+    let (headers, _) = mailparse::parse_headers(&raw)
+        .with_context(|| format!("parsing {}", file.path.display()))?;
+    let headers: &[mailparse::MailHeader] = &headers;
+    let from_full = one_line(&rfc2047::first(headers, "From").unwrap_or_default());
     let from = if from_full.trim().is_empty() {
         "(unknown)".into()
     } else {
         short_from(&from_full)
     };
-    let subject = rfc2047::first(&headers, "Subject")
+    let subject = rfc2047::first(headers, "Subject")
         .map(|s| one_line(&s))
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "(no subject)".into());
@@ -134,8 +196,8 @@ pub fn envelope(file: MailFile) -> Result<Envelope> {
     let msg_id = headers
         .get_first_value("Message-ID")
         .and_then(|v| parse_msg_ids(&v).into_iter().next());
-    let to = field_addresses(&rfc2047::all(&headers, "To").join(", "));
-    let cc = field_addresses(&rfc2047::all(&headers, "Cc").join(", "));
+    let to = field_addresses(&rfc2047::all(headers, "To").join(", "));
+    let cc = field_addresses(&rfc2047::all(headers, "Cc").join(", "));
     let mut references = headers
         .get_first_value("References")
         .map(|v| parse_msg_ids(&v))
@@ -146,15 +208,21 @@ pub fn envelope(file: MailFile) -> Result<Envelope> {
     {
         references.push(id);
     }
+    // Only the nearest ancestors count for threading; a crafted header
+    // naming thousands would sit in memory and in the header cache.
+    let far = references
+        .len()
+        .saturating_sub(crate::thread::MAX_REFERENCES);
+    references.drain(..far);
     let lines = if headers.get_first_value("X-Rmut-Partial").is_some() {
         None // header-only IMAP cache file: the body is elsewhere
     } else {
         Some(body_lines(&raw))
     };
-    let list = rfc2047::first(&headers, "List-Id")
+    let list = rfc2047::first(headers, "List-Id")
         .and_then(|v| list_name(&v))
         .map(|n| one_line(&n));
-    let label = rfc2047::first(&headers, "X-Label")
+    let label = rfc2047::first(headers, "X-Label")
         .map(|v| one_line(&v))
         .filter(|v| !v.trim().is_empty());
     let broken = headers
@@ -395,7 +463,7 @@ pub fn load_with(path: &Path, disp: &Display) -> Result<MessageView> {
 
 /// `load_with` of a message in memory (one opened by PGP, say).
 pub fn load_bytes(raw: &[u8], disp: &Display) -> Result<MessageView> {
-    let mail = parse_mail(raw)?;
+    let mail = parse(raw)?;
     let all: Vec<(String, String)> = mail
         .headers
         .iter()
@@ -403,7 +471,7 @@ pub fn load_bytes(raw: &[u8], disp: &Display) -> Result<MessageView> {
         .collect();
     let brief = weed(&all, &disp.rules);
     let mut body = String::new();
-    if !render(&mail, disp, &mut body) && body.is_empty() {
+    if !render(&mail, disp, &mut body, 0) && body.is_empty() {
         body = "[-- no displayable text part --]".into();
     }
     Ok(MessageView { brief, all, body })
@@ -414,13 +482,13 @@ pub fn load_bytes(raw: &[u8], disp: &Display) -> Result<MessageView> {
 /// renders a message body: the whole tree, attachments announced,
 /// filters applied. Text that is not MIME at all comes back as it is.
 pub fn render_entity(raw: &[u8], disp: &Display) -> String {
-    let Ok(mail) = parse_mail(raw) else {
+    let Ok(mail) = parse(raw) else {
         return String::from_utf8_lossy(raw).into_owned();
     };
     let mut out = String::new();
     // Nothing displayable means it was not really a MIME entity (a
     // sender who armored plain text without headers): show the text.
-    if !render(&mail, disp, &mut out) || out.trim().is_empty() {
+    if !render(&mail, disp, &mut out, 0) || out.trim().is_empty() {
         return String::from_utf8_lossy(raw).into_owned();
     }
     out
@@ -435,11 +503,21 @@ pub fn render_entity(raw: &[u8], disp: &Display) -> String {
 /// that cannot display leave a one-line stub. Returns whether
 /// anything actually displayed (as opposed to only stubs), so the
 /// caller can tell an empty body from an undisplayable message.
-fn render(part: &ParsedMail, disp: &Display, out: &mut String) -> bool {
+fn render(part: &ParsedMail, disp: &Display, out: &mut String, depth: usize) -> bool {
+    // A message embedded in a message embedded in ... nests with no
+    // multipart for `parse` to count, one level per few bytes.
+    if depth > MAX_NESTING {
+        gap(out);
+        let _ = writeln!(
+            out,
+            "[-- parts nested more than {MAX_NESTING} deep not shown --]"
+        );
+        return false;
+    }
     let ty = part.ctype.mimetype.clone();
     if ty == "multipart/alternative" {
         return match pick_alternative(&part.subparts, disp) {
-            Some(best) => render(best, disp, out),
+            Some(best) => render(best, disp, out, depth + 1),
             None => {
                 gap(out);
                 out.push_str("[-- multipart/alternative: no displayable part --]\n");
@@ -451,7 +529,7 @@ fn render(part: &ParsedMail, disp: &Display, out: &mut String) -> bool {
         let mut shown = false;
         for (i, sub) in part.subparts.iter().enumerate() {
             marker(sub, i + 1, out);
-            shown |= render(sub, disp, out);
+            shown |= render(sub, disp, out, depth + 1);
         }
         return shown;
     }
@@ -480,7 +558,7 @@ fn render(part: &ParsedMail, disp: &Display, out: &mut String) -> bool {
     }
     if ty == "message/rfc822" {
         if let Ok(raw) = part.get_body_raw()
-            && let Ok(embedded) = parse_mail(&raw)
+            && let Ok(embedded) = parse(&raw)
         {
             gap(out);
             let all: Vec<(String, String)> = embedded
@@ -492,7 +570,7 @@ fn render(part: &ParsedMail, disp: &Display, out: &mut String) -> bool {
                 let _ = writeln!(out, "{name}: {value}");
             }
             out.push('\n');
-            return render(&embedded, disp, out);
+            return render(&embedded, disp, out, depth + 1);
         }
         gap(out);
         out.push_str("[-- message/rfc822: cannot parse --]\n");
@@ -836,7 +914,7 @@ pub fn with_thread_headers(
 /// the `~e` Sender pattern).
 pub fn first_header(path: &Path, name: &str) -> Option<String> {
     let raw = fs::read(path).ok()?;
-    let mail = parse_mail(&raw).ok()?;
+    let mail = parse(&raw).ok()?;
     rfc2047::first(&mail.get_headers(), name)
 }
 
@@ -844,7 +922,7 @@ pub fn first_header(path: &Path, name: &str) -> Option<String> {
 /// `~h` pattern (mutt matches the header text, not one field).
 pub fn header_text(path: &Path) -> Option<String> {
     let raw = fs::read(path).ok()?;
-    let mail = parse_mail(&raw).ok()?;
+    let mail = parse(&raw).ok()?;
     let mut out = String::new();
     for header in mail.get_headers() {
         out.push_str(&header.get_key());
@@ -863,7 +941,7 @@ pub fn body_text(path: &Path) -> Result<String> {
 
 /// `body_text` of a message in memory (one opened by PGP, say).
 pub fn body_text_in(raw: &[u8]) -> Result<String> {
-    let mail = parse_mail(raw).context("parsing the message")?;
+    let mail = parse(raw).context("parsing the message")?;
     Ok(extract_text(&mail).unwrap_or_default())
 }
 
@@ -928,7 +1006,7 @@ pub fn parts(path: &Path) -> Result<Vec<Part>> {
 
 /// `parts` of a message in memory.
 pub fn parts_in(raw: &[u8]) -> Result<Vec<Part>> {
-    let mail = parse_mail(raw).context("parsing the message")?;
+    let mail = parse(raw).context("parsing the message")?;
     let mut all = Vec::new();
     leaves(&mail, &mut all);
     Ok(all
@@ -966,7 +1044,7 @@ fn leaf_at<'a, 'b>(mail: &'a ParsedMail<'b>, index: usize) -> Result<&'a ParsedM
 /// rmut alike can say what was there. `when` goes in as its
 /// expiration date. The whole message is not a part to delete.
 pub fn without_parts(raw: &[u8], indices: &[usize], when: &str) -> Result<Vec<u8>> {
-    let mail = parse_mail(raw)?;
+    let mail = parse(raw)?;
     let mut all = Vec::new();
     leaves(&mail, &mut all);
     let crlf = raw.windows(2).any(|w| w == b"\r\n");
@@ -1046,7 +1124,7 @@ pub fn part_text(path: &Path, index: usize) -> Result<String> {
 
 /// `part_text` of a message in memory.
 pub fn part_text_in(raw: &[u8], index: usize) -> Result<String> {
-    let mail = parse_mail(raw)?;
+    let mail = parse(raw)?;
     text_body(leaf_at(&mail, index)?)
 }
 
@@ -1058,13 +1136,82 @@ pub fn part_bytes(path: &Path, index: usize) -> Result<Vec<u8>> {
 
 /// `part_bytes` of a message in memory.
 pub fn part_bytes_in(raw: &[u8], index: usize) -> Result<Vec<u8>> {
-    let mail = parse_mail(raw)?;
+    let mail = parse(raw)?;
     Ok(leaf_at(&mail, index)?.get_body_raw()?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mailparse::parse_mail;
+
+    /// A crafted message nesting its parts thousands deep, a few bytes
+    /// a level, must not overflow the stack: that aborts the process,
+    /// so one message in a mailbox would kill rmut every time it was
+    /// indexed or opened. Run on a thread with a 2 MB stack, as small
+    /// as a test thread's; the old code aborted at about 1000 levels.
+    #[test]
+    fn deep_nesting_cannot_overflow_the_stack() {
+        let n = 20_000;
+        let mut multipart = String::from("From: jane@example.com\nSubject: deep\n");
+        for i in 0..n {
+            let _ = write!(
+                multipart,
+                "Content-Type: multipart/mixed; boundary=b{i}\n\n--b{i}\n"
+            );
+        }
+        multipart.push_str("Content-Type: text/plain\n\nhi\n");
+        let mut embedded = String::from("From: jane@example.com\nSubject: deep\n");
+        for _ in 0..n {
+            embedded.push_str("Content-Type: message/rfc822\n\n");
+        }
+        embedded.push_str("Content-Type: text/plain\n\nhi\n");
+        let survived = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || {
+                let disp = Display::default();
+                assert!(load_bytes(multipart.as_bytes(), &disp).is_err());
+                assert!(parts_in(multipart.as_bytes()).is_err());
+                let dir = tempfile::tempdir().unwrap();
+                let path = dir.path().join("deep");
+                fs::write(&path, &multipart).unwrap();
+                let file = MailFile {
+                    path,
+                    is_new: false,
+                    flags: Default::default(),
+                    size: 0,
+                };
+                // The index reads only the headers.
+                assert_eq!(envelope(file).unwrap().subject, "deep");
+                let view = load_bytes(embedded.as_bytes(), &disp).unwrap();
+                assert!(
+                    view.body.contains("nested more than 64 deep"),
+                    "{}",
+                    view.body
+                );
+            })
+            .unwrap()
+            .join();
+        assert!(survived.is_ok());
+    }
+
+    /// The count follows the boundaries: parts side by side are one
+    /// level however many there are, and a closing boundary ends its
+    /// level.
+    #[test]
+    fn nesting_counts_levels_not_parts() {
+        let mut raw = String::from("Content-Type: multipart/mixed; boundary=out\n\n");
+        for i in 0..200 {
+            let _ = write!(
+                raw,
+                "--out\nContent-Type: multipart/alternative;\n boundary=\"in{i}\"\n\n\
+                 --in{i}\nContent-Type: text/plain\n\nx\n--in{i}--\n"
+            );
+        }
+        raw.push_str("--out--\n");
+        assert_eq!(nesting(raw.as_bytes()), 2);
+        assert!(parse(raw.as_bytes()).is_ok());
+    }
 
     #[test]
     fn weed_applies_ignore_unignore_and_order() {
@@ -1438,7 +1585,7 @@ mod tests {
         assert!(text.contains("plain text"), "the rest stays");
         let mail = parse_mail(&out).unwrap();
         let mut body = String::new();
-        render(&mail, &Display::default(), &mut body);
+        render(&mail, &Display::default(), &mut body, 0);
         assert!(
             body.contains("[-- This application/pdf (report.pdf) attachment has been deleted --]"),
             "{body}"

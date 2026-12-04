@@ -80,54 +80,72 @@ fn link(arena: &mut [Container], rooted: &[bool], parent: usize, child: usize) {
     arena[parent].children.push(child);
 }
 
-/// Earliest (or, with `newest`, latest) date in a container's
-/// subtree, for ordering threads and siblings.
-fn subtree_date(arena: &[Container], envs: &[&Envelope], node: usize, newest: bool) -> i64 {
-    let own = arena[node]
-        .message
-        .map(|m| envs[m].date)
-        .unwrap_or(if newest { i64::MIN } else { i64::MAX });
+/// The most references of one message that threading follows, the
+/// nearest ancestors kept. A real chain is a few dozen long; a crafted
+/// header of thousands of ids would cost time quadratic in its length.
+pub const MAX_REFERENCES: usize = 100;
+
+/// Earliest (or, with `newest`, latest) date in each container's
+/// subtree, for ordering threads and siblings. Worked out for every
+/// container at once, children before parents, without recursion: a
+/// long reply chain nests as deep as it is long.
+fn subtree_dates(arena: &[Container], envs: &[&Envelope], newest: bool) -> Vec<i64> {
     let fold = if newest { i64::max } else { i64::min };
-    arena[node]
-        .children
+    let mut dates: Vec<i64> = arena
         .iter()
-        .map(|&c| subtree_date(arena, envs, c, newest))
-        .fold(own, fold)
+        .map(|c| {
+            c.message
+                .map(|m| envs[m].date)
+                .unwrap_or(if newest { i64::MIN } else { i64::MAX })
+        })
+        .collect();
+    // Parents before children; walked backwards, children first.
+    let mut order = Vec::with_capacity(arena.len());
+    let mut stack: Vec<usize> = (0..arena.len())
+        .filter(|&i| arena[i].parent.is_none())
+        .collect();
+    while let Some(node) = stack.pop() {
+        order.push(node);
+        stack.extend(&arena[node].children);
+    }
+    for &node in order.iter().rev() {
+        if let Some(p) = arena[node].parent {
+            dates[p] = fold(dates[p], dates[node]);
+        }
+    }
+    dates
 }
 
 /// Children of `node` that carry messages, looking through empty
-/// containers (their children are promoted transparently).
+/// containers (their children are promoted transparently), in order.
 fn real_children(arena: &[Container], node: usize, out: &mut Vec<usize>) {
-    for &child in &arena[node].children {
+    let mut stack: Vec<usize> = arena[node].children.iter().rev().copied().collect();
+    while let Some(child) = stack.pop() {
         if arena[child].message.is_some() {
             out.push(child);
         } else {
-            real_children(arena, child, out);
+            stack.extend(arena[child].children.iter().rev());
         }
     }
 }
 
-fn emit(
-    arena: &[Container],
-    envs: &[&Envelope],
-    node: usize,
-    depth: usize,
-    root: usize,
-    newest: bool,
-    out: &mut Vec<ThreadedItem>,
-) {
-    let index = arena[node].message.expect("emit called on empty container");
-    out.push(ThreadedItem {
-        index,
-        depth,
-        root,
-        pseudo: arena[node].pseudo,
-    });
-    let mut kids = Vec::new();
-    real_children(arena, node, &mut kids);
-    kids.sort_by_key(|&k| subtree_date(arena, envs, k, newest));
-    for kid in kids {
-        emit(arena, envs, kid, depth + 1, root, newest, out);
+/// The thread under `top` in display order, each message after its
+/// parent and siblings by date, walked with a stack of its own.
+fn emit(arena: &[Container], dates: &[i64], top: usize, out: &mut Vec<ThreadedItem>) {
+    let root = arena[top].message.expect("top containers carry messages");
+    let mut stack = vec![(top, 0)];
+    while let Some((node, depth)) = stack.pop() {
+        let index = arena[node].message.expect("emit called on empty container");
+        out.push(ThreadedItem {
+            index,
+            depth,
+            root,
+            pseudo: arena[node].pseudo,
+        });
+        let mut kids = Vec::new();
+        real_children(arena, node, &mut kids);
+        kids.sort_by_key(|&k| dates[k]);
+        stack.extend(kids.into_iter().rev().map(|k| (k, depth + 1)));
     }
 }
 
@@ -343,7 +361,8 @@ pub fn thread_with(
     for (i, env) in envs.iter().enumerate() {
         let container = container_of[i];
         let mut prev: Option<usize> = None;
-        for rid in &env.references {
+        let nearest = env.references.len().saturating_sub(MAX_REFERENCES);
+        for rid in &env.references[nearest..] {
             let r = get_or_create(&mut by_id, &mut arena, rid);
             rooted.resize(arena.len(), false);
             if r == container {
@@ -374,8 +393,8 @@ pub fn thread_with(
     if let Some(sub) = subject {
         group_by_subject(&mut arena, envs, &mut top, sub);
     }
-    let envs_ref = envs;
-    top.sort_by_key(|&t| subtree_date(&arena, envs_ref, t, newest));
+    let dates = subtree_dates(&arena, envs, newest);
+    top.sort_by_key(|&t| dates[t]);
     if order.reverse {
         // mutt's reverse-: the threads turn round, the messages
         // inside one keep their order.
@@ -384,8 +403,7 @@ pub fn thread_with(
 
     let mut out = Vec::new();
     for t in top {
-        let root = arena[t].message.expect("top containers carry messages");
-        emit(&arena, envs_ref, t, 0, root, newest, &mut out);
+        emit(&arena, &dates, t, &mut out);
     }
     out
 }
@@ -697,5 +715,44 @@ mod tests {
         // b hangs off a by reference; a, though later, cannot then
         // hang off b.
         assert_eq!(out, vec![(0, 0, false), (1, 1, false)]);
+    }
+
+    /// A reply chain nests as deep as it is long, and a crafted
+    /// References header can name a hundred thousand ids: neither may
+    /// overflow the stack (an abort, not an error) or cost quadratic
+    /// time. On a 2 MB stack with a deadline, so the old recursive
+    /// walk fails rather than hangs.
+    #[test]
+    fn long_chains_thread_without_recursion() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || {
+                let ids: Vec<String> = (0..20_000).map(|i| format!("m{i}")).collect();
+                let chain: Vec<Envelope> = ids
+                    .iter()
+                    .enumerate()
+                    .map(|(i, id)| {
+                        let parent: Vec<&str> =
+                            ids[..i].last().map(String::as_str).into_iter().collect();
+                        env(id, &parent, i as i64)
+                    })
+                    .collect();
+                let refs: Vec<&Envelope> = chain.iter().collect();
+                let out = thread(&refs);
+                assert_eq!(out.len(), 20_000);
+                assert_eq!(out[19_999].depth, 19_999);
+                let crafted: Vec<String> = (0..100_000).map(|i| format!("ghost{i}")).collect();
+                let crafted: Vec<&str> = crafted.iter().map(String::as_str).collect();
+                let one = env("lonely", &crafted, 0);
+                let out = thread(&[&one]);
+                assert_eq!(out.len(), 1);
+                let _ = tx.send(());
+            })
+            .unwrap();
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_secs(20)).is_ok(),
+            "threading long chains overflowed or took too long"
+        );
     }
 }

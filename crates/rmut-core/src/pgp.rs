@@ -8,10 +8,11 @@ use std::io::Write as _;
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail, ensure};
-use mailparse::{MailHeaderMap as _, ParsedMail, parse_mail};
+use mailparse::{MailHeaderMap as _, ParsedMail};
 
 use crate::config::Pgp;
 use crate::message;
+use crate::message::parse;
 
 /// Signature verdict from gpg's --status-fd lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -401,7 +402,7 @@ pub struct Crypto {
 }
 
 pub fn classify(raw: &[u8]) -> Crypto {
-    let Ok(mail) = parse_mail(raw) else {
+    let Ok(mail) = parse(raw) else {
         return Crypto::default();
     };
     if mail.ctype.mimetype == "multipart/encrypted" || !encrypted_parts(&mail).is_empty() {
@@ -442,7 +443,7 @@ pub fn classify(raw: &[u8]) -> Crypto {
 /// any of its shapes (PGP/MIME encrypted, at the top or further down,
 /// or signed; inline encrypted or clearsigned).
 pub fn view(cfg: &Pgp, raw: &[u8]) -> Option<View> {
-    let mail = parse_mail(raw).ok()?;
+    let mail = parse(raw).ok()?;
     let encrypted = encrypted_parts(&mail);
     if !encrypted.is_empty() {
         return Some(view_encrypted(cfg, raw, &encrypted));
@@ -957,7 +958,7 @@ pub fn import_keys(cfg: &Pgp, blocks: &[Vec<u8>]) -> Result<String> {
 /// The PGP public keys a message carries: application/pgp-keys parts
 /// and armored key blocks in its text parts, each block on its own.
 pub fn key_blocks(raw: &[u8]) -> Vec<Vec<u8>> {
-    let Ok(mail) = parse_mail(raw) else {
+    let Ok(mail) = parse(raw) else {
         return Vec::new();
     };
     fn walk(part: &ParsedMail, out: &mut Vec<Vec<u8>>) {
@@ -1187,6 +1188,7 @@ fn boundary(content: &[&[u8]]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mailparse::parse_mail;
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
