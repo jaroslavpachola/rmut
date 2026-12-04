@@ -89,7 +89,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Mode::Pager(_) => PAGER_HELP,
         Mode::Attach { .. } => ATTACH_HELP,
         Mode::Compose { .. } => COMPOSE_HELP,
-        Mode::Folders { .. } => FOLDERS_HELP,
+        Mode::Folders(_) => FOLDERS_HELP,
         Mode::Postponed { .. } => POSTPONED_HELP,
         Mode::Query { .. } => QUERY_HELP,
         Mode::Urls { .. } => URLS_HELP,
@@ -155,7 +155,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 let marked = |i: usize| app.session.part_marked(msg_path, i);
                 draw_attach(frame, content_area, parts, *sel, &marked)
             }
-            Mode::Folders { dirs, sel, .. } => {
+            Mode::Folders(rmut_front::folders::Browser { dirs, sel, .. }) => {
                 let several = app.session.config.accounts.len() > 1;
                 draw_folders(frame, content_area, dirs, *sel, several)
             }
@@ -697,7 +697,7 @@ fn draw_status_bar(frame: &mut Frame, area: Rect, app: &App, content_height: u16
             app.compose_entries().len().saturating_sub(1)
         ),
         Mode::Attach { parts, .. } => format!("---rmut: attachments [Parts:{}]", parts.len()),
-        Mode::Folders { dirs, .. } => format!("---rmut: mailboxes [Found:{}]", dirs.len()),
+        Mode::Folders(browser) => format!("---rmut: mailboxes [Found:{}]", browser.dirs.len()),
         Mode::Postponed { drafts, .. } => {
             format!("---rmut: postponed drafts [Found:{}]", drafts.len())
         }

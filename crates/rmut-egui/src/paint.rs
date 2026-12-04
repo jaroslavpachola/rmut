@@ -193,7 +193,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                 Mode::Index => crate::paint::INDEX_HELP,
                 Mode::Pager(_) => PAGER_HELP,
                 Mode::Help { .. } => HELP_HELP,
-                Mode::Folders { .. } => FOLDERS_HELP,
+                Mode::Folders(_) => FOLDERS_HELP,
                 Mode::Attach { .. } => ATTACH_HELP,
                 Mode::Image { .. } => IMAGE_HELP,
                 Mode::Compose { .. } => COMPOSE_HELP,
@@ -358,7 +358,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                 }
                 Mode::Triage { .. } => draw_triage(gui, ui, rows, width, size),
                 Mode::Files { .. } => draw_files(gui, ui, rows, size),
-                Mode::Folders { .. } => draw_folders(gui, ui, rows, size),
+                Mode::Folders(_) => draw_folders(gui, ui, rows, size),
             }
         });
 }
@@ -850,10 +850,10 @@ fn draw_files(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
 /// The folder browser: mailboxes with their counts.
 fn draw_folders(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
     ui.spacing_mut().item_spacing.y = 0.0;
-    let Mode::Folders { dirs, sel } = &gui.mode else {
+    let Mode::Folders(browser) = &gui.mode else {
         return;
     };
-    let (dirs, sel) = (dirs.clone(), *sel);
+    let (dirs, sel) = (browser.dirs.clone(), browser.sel);
     let several = gui.session.config.accounts.len() > 1;
     let mut open = None;
     for (i, (spec, count)) in dirs.iter().enumerate().take(rows) {
@@ -1751,7 +1751,8 @@ fn body_line(gui: &Gui, job: &mut LayoutJob, text: &str, base: Style, look: Text
 pub const INDEX_HELP: &str = "q:Quit Enter:View m:New r:Reply f:Fwd t:Tag s:Save o:Sort l:Limit /:Find c:Mbox y:Fldrs ?:Help";
 const PAGER_HELP: &str = "q:Back Enter/Bksp:Scroll Space:Page j/k:Next/Prev r:Reply f:Fwd d:Del s:Save h:Headers v:Parts";
 const HELP_HELP: &str = "q:Back j/k:Scroll Space/-:Page";
-const FOLDERS_HELP: &str = "q:Back j/k:Move Enter:Open";
+const FOLDERS_HELP: &str =
+    "q:Back j/k:Move Enter:Open c:Browse C:Create d:Del r:Rename s/u:Sub T:Subscribed";
 const ATTACH_HELP: &str = "q:Back j/k:Move Enter:View m:Mailcap T:Text R:Render s:Save y:Copy |:Pipe p:Print f:Fwd d/u:Del/Undel";
 const COMPOSE_HELP: &str = "y:Send e:Edit Enter:View t:To c:Cc b:Bcc s:Subj a:Attach n:New D:Detach d:Desc f:Fcc p:PGP M:Markdown P:Postpone q:Quit";
 const POSTPONED_HELP: &str = "q:Back j/k:Move Enter:Recall";

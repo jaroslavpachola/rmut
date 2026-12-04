@@ -31,49 +31,72 @@ impl Gui {
     }
 
     pub fn open_folder_browser(&mut self) {
-        // The server's list is the last one it gave; a fresh one
-        // follows as FoldersChanged, and the browser takes it in.
-        self.session.refresh_folders();
-        let dirs = self.session.folder_candidates();
-        self.mode = Mode::Folders { dirs, sel: 0 };
+        match rmut_front::folders::Browser::candidates(&mut self.session) {
+            Ok(Some(browser)) => self.mode = Mode::Folders(browser),
+            Ok(None) => {}
+            Err(err) => self.error(err),
+        }
     }
 
-    /// The server's folder list came in: a browser on screen takes
-    /// it, the cursor staying on the same entry.
+    /// The server's folder list came in: a browser on screen takes it.
     pub(super) fn folders_changed(&mut self) {
-        if !matches!(self.mode, Mode::Folders { .. }) {
-            return;
-        }
-        let fresh = self.session.folder_candidates();
-        if let Mode::Folders { dirs, sel } = &mut self.mode {
-            let on = dirs.get(*sel).map(|d| d.0.clone());
-            *sel = on
-                .and_then(|on| fresh.iter().position(|d| d.0 == on))
-                .unwrap_or(0);
-            *dirs = fresh;
+        if let Mode::Folders(browser) = &mut self.mode {
+            browser.take_fresh(&mut self.session);
         }
     }
 
     pub(super) fn handle_folders_key(&mut self, key: KeyEvent) {
-        let Mode::Folders { dirs, sel } = &mut self.mode else {
+        use rmut_front::folders::FolderKey;
+        let Mode::Folders(browser) = &mut self.mode else {
             return;
         };
-        match key.code {
-            KeyCode::Char('q') | KeyCode::Esc => self.mode = Mode::Index,
-            KeyCode::Char('j') | KeyCode::Down => {
-                *sel = (*sel + 1).min(dirs.len().saturating_sub(1))
-            }
-            KeyCode::Char('k') | KeyCode::Up => *sel = sel.saturating_sub(1),
-            KeyCode::Enter => {
-                if let Some((spec, _)) = dirs.get(*sel).cloned() {
-                    self.open_mailbox_spec(&spec);
+        match browser.key(&mut self.session, key.code) {
+            FolderKey::Stay => {}
+            FolderKey::Close => self.mode = Mode::Index,
+            FolderKey::Open(spec) => self.open_mailbox_spec(&spec),
+            FolderKey::Browse(dir) => self.browse_dir(&dir),
+            FolderKey::Prompt(prompt) => self.prompt = Some(prompt),
+            FolderKey::Requests => self.run_requests(),
+            FolderKey::Relist => self.refresh_folders(),
+        }
+    }
+
+    /// List `input`'s subdirectories in the folder browser.
+    pub(super) fn browse_dir(&mut self, input: &str) {
+        match rmut_front::folders::Browser::directory(input) {
+            Ok(browser) => self.mode = Mode::Folders(browser),
+            Err(err) => self.error(err),
+        }
+    }
+
+    /// Re-list the browser after a command changed what it shows.
+    pub(super) fn refresh_folders(&mut self) {
+        let Mode::Folders(browser) = &self.mode else {
+            return;
+        };
+        match browser.relist(&mut self.session) {
+            Ok(Some(browser)) => self.mode = Mode::Folders(browser),
+            Ok(None) => {}
+            Err(err) => self.error(err),
+        }
+    }
+
+    /// The answer to C: a maildir, or a folder on the server.
+    pub(super) fn create_maildir(&mut self, input: &str) {
+        let root = match &self.mode {
+            Mode::Folders(browser) => browser.root.clone(),
+            _ => None,
+        };
+        match rmut_front::folders::create(&mut self.session, root.as_deref(), input) {
+            rmut_front::folders::Created::Nothing => {}
+            rmut_front::folders::Created::OnServer => self.run_requests(),
+            rmut_front::folders::Created::Local(Ok(note)) => {
+                self.note(note);
+                if root.is_some() {
+                    self.refresh_folders();
                 }
             }
-            KeyCode::Char('T') => {
-                self.session.toggle_subscribed_only();
-                self.folders_changed();
-            }
-            _ => {}
+            rmut_front::folders::Created::Local(Err(err)) => self.error(err),
         }
     }
 }

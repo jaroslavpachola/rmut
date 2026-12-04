@@ -19,7 +19,7 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 use rmut_core::config::Config;
 use rmut_core::notice::{MessageLine, Notice, NoticeSink};
 use rmut_core::pattern::{self, Pattern};
-use rmut_core::{alias, command, maildir, message};
+use rmut_core::{alias, command, message};
 use rmut_front::compose::{Shown, View, run_file_filter};
 use rmut_front::{EscPrefix, KeyCode, KeyEvent, KeyModifiers};
 use rmut_session::{
@@ -64,16 +64,8 @@ pub enum Mode {
         /// Pager to return to when the menu was opened from there.
         back: Option<Pager>,
     },
-    Folders {
-        /// Paths or `imap:` specs (ready for `open_mailbox_spec`) with
-        /// their new/unseen counts. A trailing `/` marks a plain
-        /// directory (Enter descends); `..` goes up.
-        dirs: Vec<(String, usize)>,
-        sel: usize,
-        /// Directory being browsed; None for the mailbox candidate
-        /// list the browser opens with.
-        root: Option<PathBuf>,
-    },
+    /// mutt's folder browser.
+    Folders(rmut_front::folders::Browser),
     /// Picking one of several postponed drafts to recall.
     Postponed {
         drafts: Vec<(PathBuf, String)>,
@@ -679,7 +671,7 @@ impl App {
             Mode::Urls { .. } => self.handle_urls_key(key),
             Mode::Files { .. } => self.handle_files_key(key, page),
             Mode::Triage { .. } => self.handle_triage_key(key, page),
-            Mode::Folders { .. } => self.handle_folders_key(key),
+            Mode::Folders(_) => self.handle_folders_key(key),
         }
     }
 

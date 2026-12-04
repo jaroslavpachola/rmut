@@ -3746,13 +3746,13 @@ The screen and the config:
       names the kind configured rather than "oauth". The test's new
       case fails on the old code
 
-## R118: code health, second pass
+## R118: code health, second pass (done, unreleased)
 
 Goal: what the same review found that is not a bug yet, but is where
 the R117 bugs grew. R108 to R116's decisions hold: behaviour stays
 put, no new dependencies, mechanical before semantic.
 
-- [ ] About 1,400 lines still copied between the two front ends: the
+- [x] About 1,400 lines still copied between the two front ends: the
       prompt layer (tab completion, the file picker), the compose and
       attachment menus, the folder browser (the window has none of the
       folder commands), the config-derived state, the message-line
@@ -3775,9 +3775,13 @@ put, no new dependencies, mechanical before semantic.
       test failing on the old code: skip-quoted, toggle-quoted
       keeping its place, the number jump, what-key's codes and
       prompt, the help screen's i/Home/End; `view_size` is a
-      `ViewSize { rows, cols }` in both. Left: the folder browser
-      (the window has none of its commands), mailto and resend
-      drafts, the postponed and query menus, triage's review
+      `ViewSize { rows, cols }` in both. Then the postponed and query
+      menus (`list::key`, `compose::postponed`), the mailto: and
+      resend drafts (`Session::mailto_draft`, `resend_draft`), and
+      the folder browser, `folders::Browser`, which gives the window
+      the terminal's commands (c, C, d, r, s, u; a window test).
+      Triage's review was already rmut-front's; what each front end
+      keeps around it is the dozen lines that set its own mode
 - [x] `Session` has 66 fields, 25 pub, and fronts write `read_only`,
       `title`, `msgs` and `sel` directly: sub-structs (index view,
       compose, connection) and setters

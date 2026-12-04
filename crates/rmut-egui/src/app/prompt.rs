@@ -39,8 +39,14 @@ impl Gui {
                             self.print_part();
                         }
                     }
-                    // The folder browser's delete: see LineKind::BrowseDir.
-                    KeyKind::DeleteMailbox { .. } => {}
+                    KeyKind::DeleteMailbox { spec } => {
+                        if key.code == KeyCode::Char('y') {
+                            self.session.delete_folder(&spec);
+                            self.run_requests();
+                        } else {
+                            self.session.clear_notice();
+                        }
+                    }
                 }
             }
             // mutt's "('?' for list)": the file browser, before
@@ -104,9 +110,12 @@ impl Gui {
             }
             LineKind::Query => self.run_query(input),
             LineKind::Notmuch => self.notmuch_search(input),
-            // The folder browser's own prompts: the window's browser
-            // has no folder commands to open them.
-            LineKind::BrowseDir | LineKind::CreateDir | LineKind::RenameMailbox { .. } => {}
+            LineKind::BrowseDir => self.browse_dir(input),
+            LineKind::CreateDir => self.create_maildir(input),
+            LineKind::RenameMailbox { from } => {
+                self.session.rename_folder(&from, input);
+                self.run_requests();
+            }
             LineKind::PagerSearch => {
                 if !input.is_empty() {
                     self.pager_search = Some(rmut_core::pattern::Matcher::new(input));

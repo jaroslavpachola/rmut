@@ -170,6 +170,38 @@ fn help_takes_home_end_and_i() {
     assert!(matches!(gui.mode, Mode::Index));
 }
 
+/// The window's folder browser takes the terminal's commands: C
+/// makes a maildir, c lists a directory, and its entries descend.
+#[test]
+fn the_folder_browser_creates_and_browses() {
+    let (dir, mut gui) = fixture(&["one"]);
+    gui.open_folder_browser();
+    press(&mut gui, "C");
+    let target = dir.path().join("lists");
+    press(&mut gui, &target.display().to_string());
+    key(&mut gui, KeyCode::Enter);
+    assert!(target.join("cur").is_dir(), "{:?}", gui.notice());
+    press(&mut gui, "c");
+    // The prompt holds the parent of this mailbox; this mailbox's own
+    // directory is what to list.
+    let Some(crate::app::Prompt::Line { edit, .. }) = &mut gui.prompt else {
+        panic!("a browse prompt");
+    };
+    edit.set(&dir.path().display().to_string());
+    key(&mut gui, KeyCode::Enter);
+    let Mode::Folders(browser) = &gui.mode else {
+        panic!("the browser");
+    };
+    assert!(
+        browser
+            .dirs
+            .iter()
+            .any(|d| d.0 == target.display().to_string()),
+        "{:?}",
+        browser.dirs
+    );
+}
+
 #[test]
 fn minus_r_never_writes() {
     let dir = tempfile::tempdir().unwrap();
@@ -252,7 +284,7 @@ fn help_and_folders_are_screens_of_their_own() {
     assert!(matches!(gui.mode, Mode::Help { .. }));
     press(&mut gui, "q");
     press(&mut gui, "y");
-    assert!(matches!(gui.mode, Mode::Folders { .. }));
+    assert!(matches!(gui.mode, Mode::Folders(_)));
     press(&mut gui, "q");
     assert!(matches!(gui.mode, Mode::Index));
 }
@@ -555,7 +587,7 @@ fn tab_at_an_empty_mailbox_prompt_opens_the_browser() {
     key(&mut gui, KeyCode::Tab);
     assert!(gui.prompt.is_none(), "the prompt made way");
     assert!(
-        matches!(gui.mode, Mode::Folders { .. }),
+        matches!(gui.mode, Mode::Folders(_)),
         "Tab with nothing typed opens the folder browser"
     );
 }
