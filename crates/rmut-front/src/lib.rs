@@ -11,6 +11,7 @@ pub mod index;
 pub mod key;
 pub mod keymap;
 pub mod pager;
+pub mod prompt;
 pub mod signals;
 pub mod status;
 pub mod style;

@@ -2,6 +2,7 @@
 //! a prompt opens, and the help screen.
 
 use super::*;
+use rmut_front::prompt::Tab;
 
 impl Gui {
     pub(super) fn handle_prompt_key(&mut self, key: KeyEvent) {
@@ -38,6 +39,8 @@ impl Gui {
                             self.print_part();
                         }
                     }
+                    // The folder browser's delete: see LineKind::BrowseDir.
+                    KeyKind::DeleteMailbox { .. } => {}
                 }
             }
             // mutt's "('?' for list)": the file browser, before
@@ -101,6 +104,9 @@ impl Gui {
             }
             LineKind::Query => self.run_query(input),
             LineKind::Notmuch => self.notmuch_search(input),
+            // The folder browser's own prompts: the window's browser
+            // has no folder commands to open them.
+            LineKind::BrowseDir | LineKind::CreateDir | LineKind::RenameMailbox { .. } => {}
             LineKind::PagerSearch => {
                 if !input.is_empty() {
                     self.pager_search = Some(rmut_core::pattern::Matcher::new(input));
@@ -151,90 +157,17 @@ impl Gui {
     /// prompt, the folder browser opens instead. Repeated Tab
     /// cycles. The TUI's, ported.
     pub(super) fn tab_complete(&mut self) {
-        let (buf_now, cursor, kind) = match &self.prompt {
-            Some(Prompt::Line { edit, kind, .. }) => (edit.buf.clone(), edit.cursor, kind.clone()),
-            _ => return,
-        };
-        if let Some(multiple) = kind.file_prompt() {
-            self.file_tab_complete(&buf_now, cursor, multiple);
-            return;
+        match rmut_front::prompt::tab(&mut self.prompt, &mut self.complete, &mut self.session) {
+            Tab::Nothing => {}
+            Tab::Note(note) => self.note(note),
+            Tab::Error(err) => self.error(err),
+            Tab::Files {
+                buf,
+                cursor,
+                multiple,
+            } => self.file_tab_complete(&buf, cursor, multiple),
+            Tab::FolderBrowser => self.open_folder_browser(),
         }
-        let is_addr = matches!(
-            kind,
-            LineKind::Ask {
-                wants: Wants::Address,
-                ..
-            }
-        );
-        let is_mbox = matches!(
-            kind,
-            LineKind::Ask {
-                wants: Wants::Mailbox,
-                ..
-            } | LineKind::ChangeDir { .. }
-        );
-        if !is_addr && !is_mbox {
-            return;
-        }
-        if matches!(kind, LineKind::ChangeDir { .. }) && buf_now.trim().is_empty() {
-            self.prompt = None;
-            self.complete = None;
-            self.open_folder_browser();
-            return;
-        }
-        let set_buf = |gui: &mut Gui, (text, at): &(String, usize)| {
-            if let Some(Prompt::Line { edit, .. }) = &mut gui.prompt {
-                edit.set(text);
-                edit.cursor = *at;
-            }
-        };
-        if let Some(c) = &mut self.complete
-            && let Some((next, note)) = c.cycle(&buf_now)
-        {
-            set_buf(self, &next);
-            self.note(note);
-            return;
-        }
-        self.complete = None;
-        let (start, word) = Complete::token(&buf_now, cursor, is_addr);
-        if word.is_empty() {
-            self.error("nothing to complete");
-            return;
-        }
-        let candidates = if is_addr {
-            rmut_core::alias::complete(
-                &word,
-                &rmut_core::alias::load(self.session.config.mail.alias_file.as_deref()),
-                self.session.config.mail.query_command.as_deref(),
-                self.session.config.mail.sort_alias.as_deref(),
-            )
-        } else {
-            let specs = self.session.folder_candidates();
-            // The typed prefix against the spec as written and
-            // tilde-expanded, so both spellings hit.
-            let wexp = rmut_session::expand_tilde(&word).display().to_string();
-            specs
-                .into_iter()
-                .map(|(spec, _)| spec)
-                .filter(|s| {
-                    s.starts_with(&word)
-                        || rmut_session::expand_tilde(s)
-                            .display()
-                            .to_string()
-                            .starts_with(&wexp)
-                })
-                .collect()
-        };
-        if candidates.is_empty() {
-            self.error(format!("no matches for {word}"));
-            return;
-        }
-        let (state, next, note) = Complete::first(&buf_now, cursor, start, candidates);
-        set_buf(self, &next);
-        if let Some(note) = note {
-            self.note(note);
-        }
-        self.complete = Some(state);
     }
 
     /// Tab at a file prompt, mutt's way: the path before the cursor

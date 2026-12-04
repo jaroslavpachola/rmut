@@ -3762,6 +3762,11 @@ put, no new dependencies, mechanical before semantic.
       only there, help keys differ, `view_size` means (width, page) in
       one and (rows, cols) in the other. Move the state machines into
       rmut-front
+      Under way: the prompt types (`LineKind`, `KeyKind`, `Prompt`,
+      their history buckets) and Tab completion are
+      `rmut_front::prompt`, with tests; the window takes the
+      terminal's superset and has arms that do nothing for the
+      folder browser's prompts it never opens
 - [ ] `Session` has 66 fields, 25 pub, and fronts write `read_only`,
       `title`, `msgs` and `sel` directly: sub-structs (index view,
       compose, connection) and setters

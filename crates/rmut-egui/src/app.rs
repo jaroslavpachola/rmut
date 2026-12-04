@@ -29,7 +29,7 @@ use rmut_front::theme::Theme;
 use rmut_front::{KeyCode, KeyEvent, Keymap, PagerAction, parse_sequence, resolve_function};
 use rmut_session::{
     Answer, Ask, Compose, ComposeKind, FrontOp, Function, Key, KeyAsk, LineAsk, Outcome, PageSpot,
-    Request, Session, SidebarOp, Wants, write_draft,
+    Request, Session, SidebarOp, write_draft,
 };
 
 /// A program the window waits on while a draft or a command is in
@@ -166,84 +166,7 @@ pub enum PendingEdit {
     Shell(String),
 }
 
-#[derive(Clone)]
-pub enum LineKind {
-    Ask {
-        what: LineAsk,
-        wants: Wants,
-    },
-    /// Save the selected attachment part to this file.
-    SavePart,
-    /// The file browser's `c`: the directory to browse.
-    FileChdir,
-    /// Pipe the selected attachment part to this command.
-    PipePart,
-    ChangeDir {
-        read_only: bool,
-    },
-    /// The pager's text search (`/` inside a message).
-    PagerSearch,
-    /// The `Q` query menu's search term.
-    Query,
-    /// The notmuch query (`X`).
-    Notmuch,
-    EnterCommand,
-}
-
-impl LineKind {
-    /// The prompts whose answer is a path: Some(it takes several
-    /// files) for these, where Tab completes against the disk and
-    /// opens the file browser (mutt's MUTT_FILE).
-    pub fn file_prompt(&self) -> Option<bool> {
-        match self {
-            LineKind::Ask {
-                wants: Wants::File,
-                what,
-            } => Some(matches!(what, LineAsk::AttachFile)),
-            LineKind::SavePart | LineKind::FileChdir => Some(false),
-            _ => None,
-        }
-    }
-
-    fn history_bucket(&self) -> &'static str {
-        match self {
-            LineKind::Ask { wants, .. } => match wants {
-                Wants::Mailbox => "mailbox",
-                Wants::Pattern => "pattern",
-                Wants::Address => "address",
-                Wants::Command => "command",
-                Wants::File => "file",
-                Wants::Other => "other",
-            },
-            LineKind::ChangeDir { .. } => "mailbox",
-            LineKind::PagerSearch => "pattern",
-            LineKind::Query => "other",
-            LineKind::Notmuch => "notmuch",
-            LineKind::SavePart | LineKind::FileChdir => "file",
-            LineKind::PipePart => "command",
-            LineKind::EnterCommand => "command",
-        }
-    }
-}
-
-pub enum KeyKind {
-    /// A one-key question the session asked.
-    Ask(KeyAsk),
-    /// Confirm printing the selected attachment part.
-    PrintPart,
-}
-
-pub enum Prompt {
-    Line {
-        label: String,
-        edit: LineEdit,
-        kind: LineKind,
-    },
-    Key {
-        label: String,
-        kind: KeyKind,
-    },
-}
+pub use rmut_front::prompt::{KeyKind, LineKind, Prompt};
 
 /// The message line, exactly the TUI's: one notice at a time, shared
 /// between the app and its session.

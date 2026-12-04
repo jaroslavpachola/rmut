@@ -23,11 +23,11 @@ use rmut_core::{alias, command, compose, maildir, message};
 use rmut_front::compose::{Shown, View, run_file_filter};
 use rmut_front::{EscPrefix, KeyCode, KeyEvent, KeyModifiers};
 use rmut_session::{
-    Answer, Ask, Compose, ComposeKind, FrontOp, Function, Key, KeyAsk, LineAsk, Outcome, PageSpot,
-    Request, Session, SidebarOp, Wants, expand_tilde, pipe_to, write_draft,
+    Answer, Ask, Compose, ComposeKind, FrontOp, Function, Key, LineAsk, Outcome, PageSpot, Request,
+    Session, SidebarOp, expand_tilde, pipe_to, write_draft,
 };
 
-use rmut_front::editor::{Complete, Edit, History, LineEdit, byte_at};
+use rmut_front::editor::{Complete, Edit, History, byte_at};
 use rmut_front::files;
 use rmut_front::style::rule_style;
 use rmut_front::theme::Theme;
@@ -111,129 +111,7 @@ pub enum Mode {
     },
 }
 
-#[derive(Clone)]
-pub enum LineKind {
-    /// A question the session asked, carried back untouched when it
-    /// is answered. `wants` is its hint about what the answer is, for
-    /// the history bucket and Tab completion.
-    Ask {
-        what: LineAsk,
-        wants: Wants,
-    },
-    /// The pager's text search (`/` inside a message).
-    PagerSearch,
-    /// Folder browser: directory to list, and maildir to create.
-    BrowseDir,
-    CreateDir,
-    /// Pipe the selected attachment part to a command.
-    PipePart,
-    /// The `Q` query menu's search term.
-    Query,
-    /// The notmuch query (`X`).
-    Notmuch,
-    /// The `:` prompt: one config command (mutt's enter-command).
-    EnterCommand,
-    ChangeDir,
-    /// The same, opened read-only (mutt's Esc c).
-    ChangeDirReadOnly,
-    SavePart,
-    /// The file browser's `c`: the directory to browse.
-    FileChdir,
-    /// Folder browser: the new name for the selected mailbox.
-    RenameMailbox {
-        from: String,
-    },
-}
-
-impl LineKind {
-    /// The kinds whose answer names a mailbox, so `=x` / `+x` expand
-    /// before anything reads it. Same list as the "mailbox" history
-    /// bucket below.
-    fn takes_mailbox(&self) -> bool {
-        matches!(
-            self,
-            LineKind::ChangeDir
-                | LineKind::ChangeDirReadOnly
-                | LineKind::BrowseDir
-                | LineKind::CreateDir
-        )
-    }
-
-    /// The prompts whose answer is a path: Some(it takes several
-    /// files) for these, where Tab completes against the disk and
-    /// opens the file browser (mutt's MUTT_FILE).
-    fn file_prompt(&self) -> Option<bool> {
-        match self {
-            LineKind::Ask {
-                wants: Wants::File,
-                what,
-            } => Some(matches!(what, LineAsk::AttachFile)),
-            LineKind::SavePart | LineKind::FileChdir => Some(false),
-            _ => None,
-        }
-    }
-
-    /// History bucket, mutt-style: one shared list per input class.
-    fn history_bucket(&self) -> &'static str {
-        match self {
-            // A session question says what its answer is; the buckets
-            // are the same ones the front end's own prompts use.
-            LineKind::Ask { wants, .. } => match wants {
-                Wants::Mailbox => "mailbox",
-                Wants::Pattern => "pattern",
-                Wants::Address => "address",
-                Wants::Command => "command",
-                Wants::File => "file",
-                Wants::Other => "other",
-            },
-            LineKind::PagerSearch => "pattern",
-            LineKind::ChangeDir
-            | LineKind::ChangeDirReadOnly
-            | LineKind::BrowseDir
-            | LineKind::CreateDir => "mailbox",
-            LineKind::SavePart | LineKind::FileChdir => "file",
-            LineKind::RenameMailbox { .. } => "mailbox",
-            LineKind::PipePart => "command",
-            LineKind::Notmuch => "notmuch",
-            LineKind::EnterCommand => "command",
-            LineKind::Query => "other",
-        }
-    }
-}
-
-#[derive(Clone)]
-pub enum KeyKind {
-    /// A one-key question the session asked.
-    Ask(KeyAsk),
-    /// Confirm printing the selected attachment part.
-    PrintPart,
-    /// Confirm deleting the selected mailbox.
-    DeleteMailbox { spec: String },
-}
-
-pub enum Prompt {
-    Line {
-        label: String,
-        /// The text and the cursor, edited by the shared line editor.
-        edit: LineEdit,
-        kind: LineKind,
-    },
-    Key {
-        label: String,
-        kind: KeyKind,
-    },
-}
-
-impl Prompt {
-    /// A line prompt with the cursor at the end of the prefill.
-    fn line(label: impl Into<String>, buf: String, kind: LineKind) -> Prompt {
-        Prompt::Line {
-            label: label.into(),
-            edit: LineEdit::new(buf),
-            kind,
-        }
-    }
-}
+pub use rmut_front::prompt::{KeyKind, LineKind, Prompt};
 
 /// The sink the TUI installs in its session: mutt's message line says
 /// one thing at a time, so the last notice is the only one worth
@@ -1053,12 +931,12 @@ impl App {
                     true => Prompt::line(
                         "Open mailbox read-only: ",
                         String::new(),
-                        LineKind::ChangeDirReadOnly,
+                        LineKind::ChangeDir { read_only: true },
                     ),
                     false => Prompt::line(
                         "Open mailbox (Tab completes): ",
                         String::new(),
-                        LineKind::ChangeDir,
+                        LineKind::ChangeDir { read_only: false },
                     ),
                 });
             }

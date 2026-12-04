@@ -1,0 +1,335 @@
+//! The prompts at the bottom of the screen, as both front ends keep
+//! them: what a line prompt is for ([`LineKind`]), the one-key
+//! questions ([`KeyKind`]), the prompt itself ([`Prompt`]), and Tab
+//! completion over addresses and mailboxes ([`tab`]). Each front end
+//! draws the prompt and acts on the answer; what it is and how Tab
+//! completes it live here once.
+
+use rmut_core::alias;
+use rmut_session::{KeyAsk, LineAsk, Session, Wants, expand_tilde};
+
+use crate::editor::{Complete, LineEdit};
+
+/// What a line prompt's answer is for.
+#[derive(Clone)]
+pub enum LineKind {
+    /// A question the session asked, carried back untouched when it
+    /// is answered. `wants` is its hint about what the answer is, for
+    /// the history bucket and Tab completion.
+    Ask {
+        what: LineAsk,
+        wants: Wants,
+    },
+    /// The pager's text search (`/` inside a message).
+    PagerSearch,
+    /// Folder browser: directory to list, and maildir to create.
+    BrowseDir,
+    CreateDir,
+    /// Pipe the selected attachment part to a command.
+    PipePart,
+    /// The `Q` query menu's search term.
+    Query,
+    /// The notmuch query (`X`).
+    Notmuch,
+    /// The `:` prompt: one config command (mutt's enter-command).
+    EnterCommand,
+    /// Open another mailbox; `read_only` is mutt's Esc c.
+    ChangeDir {
+        read_only: bool,
+    },
+    /// Save the selected attachment part to this file.
+    SavePart,
+    /// The file browser's `c`: the directory to browse.
+    FileChdir,
+    /// Folder browser: the new name for the selected mailbox.
+    RenameMailbox {
+        from: String,
+    },
+}
+
+impl LineKind {
+    /// The kinds whose answer names a mailbox, so `=x` / `+x` expand
+    /// before anything reads it. The same list as the "mailbox"
+    /// history bucket.
+    pub fn takes_mailbox(&self) -> bool {
+        matches!(
+            self,
+            LineKind::ChangeDir { .. } | LineKind::BrowseDir | LineKind::CreateDir
+        )
+    }
+
+    /// The prompts whose answer is a path: Some(it takes several
+    /// files) for these, where Tab completes against the disk and
+    /// opens the file browser (mutt's MUTT_FILE).
+    pub fn file_prompt(&self) -> Option<bool> {
+        match self {
+            LineKind::Ask {
+                wants: Wants::File,
+                what,
+            } => Some(matches!(what, LineAsk::AttachFile)),
+            LineKind::SavePart | LineKind::FileChdir => Some(false),
+            _ => None,
+        }
+    }
+
+    /// History bucket, mutt-style: one shared list per input class.
+    pub fn history_bucket(&self) -> &'static str {
+        match self {
+            // A session question says what its answer is; the buckets
+            // are the same ones the front end's own prompts use.
+            LineKind::Ask { wants, .. } => match wants {
+                Wants::Mailbox => "mailbox",
+                Wants::Pattern => "pattern",
+                Wants::Address => "address",
+                Wants::Command => "command",
+                Wants::File => "file",
+                Wants::Other => "other",
+            },
+            LineKind::PagerSearch => "pattern",
+            LineKind::ChangeDir { .. }
+            | LineKind::BrowseDir
+            | LineKind::CreateDir
+            | LineKind::RenameMailbox { .. } => "mailbox",
+            LineKind::SavePart | LineKind::FileChdir => "file",
+            LineKind::PipePart | LineKind::EnterCommand => "command",
+            LineKind::Notmuch => "notmuch",
+            LineKind::Query => "other",
+        }
+    }
+
+    /// What Tab completes at this prompt: addresses, mailboxes, or
+    /// nothing (a file prompt completes against the disk instead).
+    fn completes(&self) -> Option<Completes> {
+        match self {
+            LineKind::Ask {
+                wants: Wants::Address,
+                ..
+            } => Some(Completes::Addresses),
+            LineKind::Ask {
+                wants: Wants::Mailbox,
+                ..
+            }
+            | LineKind::ChangeDir { .. }
+            | LineKind::BrowseDir => Some(Completes::Mailboxes),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Completes {
+    Addresses,
+    Mailboxes,
+}
+
+/// What a one-key prompt's answer is for.
+#[derive(Clone)]
+pub enum KeyKind {
+    /// A one-key question the session asked.
+    Ask(KeyAsk),
+    /// Confirm printing the selected attachment part.
+    PrintPart,
+    /// Confirm deleting the selected mailbox.
+    DeleteMailbox { spec: String },
+}
+
+/// The prompt on the bottom line.
+pub enum Prompt {
+    Line {
+        label: String,
+        /// The text and the cursor, edited by the shared line editor.
+        edit: LineEdit,
+        kind: LineKind,
+    },
+    Key {
+        label: String,
+        kind: KeyKind,
+    },
+}
+
+impl Prompt {
+    /// A line prompt with the cursor at the end of the prefill.
+    pub fn line(label: impl Into<String>, buf: String, kind: LineKind) -> Prompt {
+        Prompt::Line {
+            label: label.into(),
+            edit: LineEdit::new(buf),
+            kind,
+        }
+    }
+}
+
+/// What a Tab at the prompt comes to, for the front end to finish.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Tab {
+    /// Nothing to complete here, or the line changed with nothing to
+    /// say.
+    Nothing,
+    /// The line changed; this goes on the message line.
+    Note(String),
+    /// Nothing completed, and why.
+    Error(String),
+    /// A file prompt: the front end completes against the disk (and
+    /// opens its file browser).
+    Files {
+        buf: String,
+        cursor: usize,
+        multiple: bool,
+    },
+    /// Tab on an empty change-mailbox prompt: the prompt is gone, and
+    /// the folder browser opens instead, as in mutt.
+    FolderBrowser,
+}
+
+/// Tab at the prompt: the word before the cursor completed against
+/// the aliases (and $query_command) at an address prompt, or the
+/// known mailboxes at a mailbox one; a second Tab cycles the
+/// candidates. `complete` is the cycle's state between Tabs.
+pub fn tab(
+    prompt: &mut Option<Prompt>,
+    complete: &mut Option<Complete>,
+    session: &mut Session,
+) -> Tab {
+    let Some(Prompt::Line { edit, kind, .. }) = prompt.as_mut() else {
+        return Tab::Nothing;
+    };
+    let (buf, cursor) = (edit.buf.clone(), edit.cursor);
+    if let Some(multiple) = kind.file_prompt() {
+        return Tab::Files {
+            buf,
+            cursor,
+            multiple,
+        };
+    }
+    let Some(completes) = kind.completes() else {
+        return Tab::Nothing;
+    };
+    if matches!(kind, LineKind::ChangeDir { .. }) && buf.trim().is_empty() {
+        *prompt = None;
+        *complete = None;
+        return Tab::FolderBrowser;
+    }
+    let set = |edit: &mut LineEdit, (text, at): &(String, usize)| {
+        edit.set(text);
+        edit.cursor = *at;
+    };
+    if let Some(c) = complete
+        && let Some((next, note)) = c.cycle(&buf)
+    {
+        set(edit, &next);
+        return Tab::Note(note);
+    }
+    *complete = None;
+    let addresses = completes == Completes::Addresses;
+    let (start, word) = Complete::token(&buf, cursor, addresses);
+    if word.is_empty() {
+        return Tab::Error("nothing to complete".into());
+    }
+    let candidates = match addresses {
+        true => address_candidates(session, &word),
+        false => mailbox_candidates(session, &word),
+    };
+    if candidates.is_empty() {
+        return Tab::Error(format!("no matches for {word}"));
+    }
+    let (state, next, note) = Complete::first(&buf, cursor, start, candidates);
+    set(edit, &next);
+    *complete = Some(state);
+    note.map_or(Tab::Nothing, Tab::Note)
+}
+
+/// Aliases, then $query_command's answers, for a word at an address
+/// prompt.
+fn address_candidates(session: &Session, word: &str) -> Vec<String> {
+    let mail = &session.config.mail;
+    alias::complete(
+        word,
+        &alias::load(mail.alias_file.as_deref()),
+        mail.query_command.as_deref(),
+        mail.sort_alias.as_deref(),
+    )
+}
+
+/// The known mailboxes a word begins, as written or tilde-expanded,
+/// so ~/Mail and /home/jane/Mail both hit.
+fn mailbox_candidates(session: &mut Session, word: &str) -> Vec<String> {
+    let expanded = expand_tilde(word).display().to_string();
+    session
+        .folder_candidates()
+        .into_iter()
+        .map(|(spec, _)| spec)
+        .filter(|s| {
+            s.starts_with(word) || expand_tilde(s).display().to_string().starts_with(&expanded)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::session;
+
+    fn change_dir(buf: &str) -> Option<Prompt> {
+        Some(Prompt::line(
+            "Open mailbox: ",
+            buf.into(),
+            LineKind::ChangeDir { read_only: false },
+        ))
+    }
+
+    fn line(prompt: &Option<Prompt>) -> String {
+        match prompt {
+            Some(Prompt::Line { edit, .. }) => edit.buf.clone(),
+            _ => panic!("no line prompt"),
+        }
+    }
+
+    /// Tab on an empty change-mailbox prompt opens the browser; on a
+    /// word, completes it from the known mailboxes, and says when
+    /// nothing matches.
+    #[test]
+    fn tab_completes_a_mailbox_or_opens_the_browser() {
+        let (dir, mut s) = session(1);
+        let work = dir.path().join("work");
+        for sub in ["cur", "new", "tmp"] {
+            std::fs::create_dir_all(work.join(sub)).unwrap();
+        }
+        s.config.mail.mailboxes = vec![work.display().to_string()];
+        let mut complete = None;
+        let mut prompt = change_dir("");
+        assert_eq!(tab(&mut prompt, &mut complete, &mut s), Tab::FolderBrowser);
+        assert!(prompt.is_none());
+        let typed = format!("{}/wo", dir.path().display());
+        let mut prompt = change_dir(&typed);
+        tab(&mut prompt, &mut complete, &mut s);
+        assert_eq!(line(&prompt), work.display().to_string());
+        let mut prompt = change_dir("/nowhere/at-all");
+        assert_eq!(
+            tab(&mut prompt, &mut complete, &mut s),
+            Tab::Error("no matches for /nowhere/at-all".into())
+        );
+    }
+
+    /// A file prompt is the front end's to complete against the disk;
+    /// a prompt that completes nothing leaves the line alone.
+    #[test]
+    fn tab_hands_files_back_and_leaves_other_prompts_alone() {
+        let (_dir, mut s) = session(1);
+        let mut complete = None;
+        let mut prompt = Some(Prompt::line(
+            "Save to: ",
+            "/tmp/x".into(),
+            LineKind::SavePart,
+        ));
+        assert_eq!(
+            tab(&mut prompt, &mut complete, &mut s),
+            Tab::Files {
+                buf: "/tmp/x".into(),
+                cursor: 6,
+                multiple: false
+            }
+        );
+        let mut prompt = Some(Prompt::line("/", "abc".into(), LineKind::PagerSearch));
+        assert_eq!(tab(&mut prompt, &mut complete, &mut s), Tab::Nothing);
+        assert_eq!(line(&prompt), "abc");
+    }
+}
