@@ -477,6 +477,16 @@ impl Deferred {
     }
 }
 
+/// A mailbox opened and waiting to take over: see [`Session::become_`].
+struct Arriving {
+    next: Session,
+    warnings: Vec<String>,
+    read_only: bool,
+    /// Leaving asked for a sync: if it fails, the flag changes it was
+    /// to write are still here, and so is the user.
+    synced: bool,
+}
+
 /// A mailbox opening on a thread of its own: another account, or the
 /// same one after its connection refused the switch.
 struct Opening {
@@ -700,6 +710,9 @@ pub struct Session {
     /// A mailbox being opened in the background; this session stays
     /// on screen until it is ready.
     opening: Option<Opening>,
+    /// A mailbox ready to take over, waiting for what this one still
+    /// has out on the server (a sync, a copy kept) to finish.
+    arriving: Option<Box<Arriving>>,
     /// Whether the message line is showing a progress line, so it can
     /// be taken back down when the job it belongs to is done.
     progress_noted: bool,
@@ -959,6 +972,7 @@ impl Session {
             pending: None,
             deferred: std::collections::VecDeque::new(),
             opening: None,
+            arriving: None,
             progress_noted: false,
             spoken: false,
             aborted: false,
@@ -1206,6 +1220,7 @@ impl Session {
     /// until this is false. Ctrl+G still goes through, to give up.
     pub fn holding(&self) -> bool {
         self.opening.is_some()
+            || self.arriving.is_some()
             || self.pending.as_ref().is_some_and(Pending::holds)
             || self.deferred.iter().any(Deferred::holds)
     }
@@ -1241,7 +1256,30 @@ impl Session {
                     .collect();
                 self.become_(next, warnings, read_only);
             }
-            Err(err) => self.error(format!("cannot open {}: {err:#}", imap.facts.spec)),
+            Err(err) => {
+                self.error(format!("cannot open {}: {err:#}", imap.facts.spec));
+                // This mailbox stays, and so does the connection: put
+                // back, and sent back to this folder before anything
+                // else runs on it, since the server has the other one
+                // selected now. A maildir over the cache would write
+                // flag changes and purges nowhere but here.
+                self.backend = Backend::Imap {
+                    imap,
+                    idle: None,
+                    backfill: None,
+                };
+                if let Some((_, mailbox)) = remote::parse_spec(&self.title) {
+                    self.send_then(
+                        Job::Switch(mailbox.into()),
+                        true,
+                        Box::new(|session, done| {
+                            if let Err(err) = done {
+                                session.error(format!("back to the open folder: {err:#}"));
+                            }
+                        }),
+                    );
+                }
+            }
         }
     }
 
@@ -1295,14 +1333,77 @@ impl Session {
     /// belongs to the user rather than to the mailbox comes along:
     /// the notice sink, `-R`, and the mail still inside its
     /// $undo_send window, which leaving a mailbox must not cancel.
-    fn become_(&mut self, mut next: Session, warnings: Vec<String>, read_only: bool) {
-        // The sync leaving asked for goes first; if the server refused
-        // it, the flag changes are still here and so is the user.
-        if self.sync_queued() {
-            self.wind_down();
-            if self.pending_count() > 0 {
-                return; // the sync's own error is on the message line
+    fn become_(&mut self, next: Session, warnings: Vec<String>, read_only: bool) {
+        let synced = self.sync_queued();
+        // What this mailbox still has out on the server goes first: the
+        // sync leaving asked for, a $trash copy, an Fcc kept in the
+        // background, which would go with the connection. The screen
+        // does not wait for it: the next mailbox does, keys held, and
+        // takes over in `arrive` once the connection is free. A read
+        // or a poll queued for this screen is not worth waiting for.
+        if self.imap().is_some() && (self.pending.is_some() || !self.deferred.is_empty()) {
+            let kept = |p: &Pending| {
+                matches!(
+                    p,
+                    Pending::Sync { .. }
+                        | Pending::Trash { .. }
+                        | Pending::Then { hold: false, .. }
+                )
+            };
+            self.deferred
+                .retain(|d| matches!(d, Deferred::Job(_, p) if kept(p)));
+            // A read in flight is cut, as Ctrl+G would, and quietly:
+            // its error is the leaving, not news.
+            if self.pending.as_ref().is_some_and(|p| !kept(p))
+                && let Backend::Imap { imap, .. } = &self.backend
+            {
+                imap.abort();
+                self.aborted = true;
             }
+            self.arriving = Some(Box::new(Arriving {
+                next,
+                warnings,
+                read_only,
+                synced,
+            }));
+            self.arrive();
+            return;
+        }
+        // Without a connection a sync runs in place, as it always has.
+        if synced {
+            self.wind_down();
+        }
+        self.take_over(next, warnings, read_only, synced);
+    }
+
+    /// The mailbox waiting in `arriving` takes over once nothing is
+    /// out on the server: from `poll_network`, each time it runs.
+    pub(crate) fn arrive(&mut self) {
+        if self.pending.is_some() || !self.deferred.is_empty() {
+            return;
+        }
+        if let Some(arriving) = self.arriving.take() {
+            let Arriving {
+                next,
+                warnings,
+                read_only,
+                synced,
+            } = *arriving;
+            self.take_over(next, warnings, read_only, synced);
+        }
+    }
+
+    fn take_over(
+        &mut self,
+        mut next: Session,
+        warnings: Vec<String>,
+        read_only: bool,
+        synced: bool,
+    ) {
+        // If the server refused the sync, the flag changes are still
+        // here and so is the user.
+        if synced && self.pending_count() > 0 {
+            return; // the sync's own error is on the message line
         }
         // A -R session stays read-only whatever it opens; Alt+c sets
         // read_only for one mailbox and does not survive the switch.

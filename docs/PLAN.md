@@ -3583,10 +3583,22 @@ Mail lost or wrong:
       question comes round again. An e2e scenario (Fcc by fcc-hook to
       imap:slow/Archive) and two session tests fail on the old code;
       the man page says what an Fcc may name
-- [ ] `switched()` takes the IMAP backend before `Session::open`, so a
+- [x] `switched()` takes the IMAP backend before `Session::open`, so a
       failed open leaves the old session a `Maildir` over the cache;
       `become_` drops an Fcc APPEND in flight or queued when the next
       mailbox is another account or local
+      Done: a mailbox that arrives while this one still has a sync, a
+      $trash copy or a background copy out waits in `arriving`, keys
+      held, and takes over in `arrive` once the connection is free (a
+      failed sync keeps the user here, as before); a read still out is
+      cut quietly, as leaving always did. This also ends the screen
+      stopping for a sync still out on the way to a local mailbox,
+      which `wind_down` used to wait for in place. A failed open after
+      a same-account switch puts the connection back and switches it
+      back to the open folder before anything else runs on it (no test:
+      the new cache cannot be made to fail after the server-side
+      switch succeeded). An e2e scenario leaves during a slow Fcc
+      APPEND, where the old code lost the copy's note
 - [ ] next-unread-mailbox goes to `switch_to` without
       `ready_to_leave` in the terminal (FrontOp::OpenMailbox); check
       with a test whether pending changes are lost

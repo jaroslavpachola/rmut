@@ -658,6 +658,7 @@ class FakeImap(threading.Thread):
         self.list_delay = 0  # seconds a LIST dawdles
         self.create_delay = 0  # seconds a CREATE dawdles
         self.copy_delay = 0  # seconds a UID COPY dawdles
+        self.append_delay = 0  # seconds an APPEND dawdles
         self.store_delay = 0  # seconds a UID STORE dawdles
         self.noop_delay = 0  # seconds a NOOP (the new-mail check) dawdles
         self.extra_folders = []  # more LIST names, as the server spells them
@@ -744,6 +745,8 @@ class FakeImap(threading.Thread):
                     time.sleep(self.create_delay)
                 elif up.startswith("UID COPY"):
                     time.sleep(self.copy_delay)
+                elif up.startswith("APPEND"):
+                    time.sleep(self.append_delay)
                 elif up.startswith("SELECT"):
                     if self.select_delay:
                         time.sleep(self.select_delay)
@@ -5505,6 +5508,68 @@ imap_tls = false
     r.keys(b"qy")
     r.close()
 
+def scenario_leaving_waits_for_the_fcc(tmp):
+    """R117: a mailbox opened while the Fcc of a sent message is still
+    on its way to the server takes over once the copy is kept; it used
+    to drop the copy, and the note that the message was sent, with the
+    connection. The screen does not stop meanwhile."""
+    imap = FakeImap()
+    imap.add(1, {"\\Seen"}, IMAP_MSG.format(
+        sender="sam@remote.example", subject="one",
+        date="Mon, 6 Jul 2026 10:00:00 +0200", mid="w1", body="a body"))
+    imap.start()
+    local = make_maildir(tmp, "local")
+    write_msgs(local, ["jane"])
+    sendmail = os.path.join(tmp, "sendmail-wait.sh")
+    with open(sendmail, "w") as f:
+        f.write("#!/bin/sh\ncat >/dev/null\nexit 0\n")
+    os.chmod(sendmail, 0o755)
+    editor = os.path.join(tmp, "wait-editor.sh")
+    with open(editor, "w") as f:
+        f.write('#!/bin/sh\nprintf "the copy must stay\\n" >> "$1"\n')
+    os.chmod(editor, 0o755)
+    cfg = os.path.join(tmp, "wait-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f"""
+[identity]
+email = "alex@example.com"
+[mail]
+poll_seconds = 600
+sendmail = "{sendmail}"
+editor = "{editor}"
+[[accounts]]
+name = "slow"
+user = "jane"
+password = "x"
+imap_host = "127.0.0.1"
+imap_port = {imap.port}
+imap_tls = false
+""")
+    env = base_env(tmp, {
+        "RMUT_CONFIG": cfg,
+        "XDG_CACHE_HOME": os.path.join(tmp, "cache"),
+    })
+    r = Rmut("imap:slow", env)
+    r.expect("imap:slow/INBOX", "Msgs:1", "one")
+    r.keys(b"m")
+    r.expect("To:")
+    r.keys(b"bob@example.org\r")
+    r.settle()
+    r.keys(b"kept\r")
+    r.expect("y:Send")
+    imap.append_delay = 3
+    r.keys(b"y")
+    r.keys(b"c")
+    r.expect("Open mailbox")
+    r.keys(f"{local}\r".encode())
+    # The local mailbox comes once the copy is kept, and says so.
+    r.expect("Lunch on Friday?", timeout=10)
+    r.expect("message sent, copy in Sent")
+    assert any("the copy must stay" in a for a in imap.appended)
+    imap.append_delay = 0
+    r.keys(b"qy")
+    r.close()
+
 def scenario_held_send_does_not_wait_for_a_fetch(tmp):
     """R116: a message held by undo_send goes out when its window ends,
     even with a slow fetch out on the IMAP connection; it used to wait
@@ -6731,6 +6796,7 @@ SCENARIOS = [
     scenario_index_functions_wait_for_the_body,
     scenario_a_deferred_copy_keeps_its_message,
     scenario_fcc_to_another_imap_folder,
+    scenario_leaving_waits_for_the_fcc,
     scenario_folder_commands_do_not_stop_the_screen,
     scenario_imap_trash_does_not_stop_the_screen,
     scenario_held_send_does_not_wait_for_a_fetch,

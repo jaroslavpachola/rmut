@@ -142,6 +142,9 @@ impl Session {
     /// time round its loop; it costs nothing when nothing is running.
     pub fn poll_network(&mut self) {
         self.poll_opening();
+        // A mailbox waiting for this one's last jobs takes over once
+        // they are done (or given up with Ctrl+G).
+        self.arrive();
         if let Some(line) = self.imap_mut().and_then(Imap::take_progress) {
             // After an abort the line is stale news, and picking it
             // up would take the abort's own note off the screen.
