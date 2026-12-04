@@ -10,6 +10,9 @@ use super::*;
 /// time; init is raw mode, the alternate screen and that hook.
 pub(super) fn released<R>(terminal: &mut DefaultTerminal, f: impl FnOnce() -> R) -> R {
     ratatui::restore();
+    // The TUI draws with the cursor hidden, and restore() leaves it
+    // so: a shell, a `!` command or the wait-key line would have none.
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::cursor::Show);
     let out = f();
     let _ = ratatui::crossterm::terminal::enable_raw_mode();
     let _ = ratatui::crossterm::execute!(

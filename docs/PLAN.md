@@ -3669,8 +3669,11 @@ The screen and the config:
       The attachments half done: `Function::Attachments` waits for
       its body like urls and the rest, keys held (an e2e scenario
       fails on the old code). Left: the SMTP half
-- [ ] The terminal's cursor stays hidden after Ctrl+Z, `!` and
+- [x] The terminal's cursor stays hidden after Ctrl+Z, `!` and
       $wait_key (`released` does not show it)
+      Done: `released` shows the cursor after giving the screen back.
+      The paper-cuts scenario now checks the bytes handed over before
+      the wait-key line, and failed on the old code
 - [ ] The attachment, query, URL and postponed lists never scroll: the
       cursor walks off the bottom
 - [ ] `:set sidebar` in the terminal shows it empty until the next

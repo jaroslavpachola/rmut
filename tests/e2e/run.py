@@ -4553,8 +4553,15 @@ def scenario_paper_cuts(tmp):
     r.settle()
 
     # ! runs a command with the TUI stood down, then waits.
+    r.buf = ""
     r.keys(b"!touch " + touched.encode() + b"\r")
     wait_for(lambda: os.path.exists(touched), desc="the shell command ran")
+    # R117: the terminal is handed back with its cursor showing; the
+    # TUI hides it, and restoring the screen alone left it hidden.
+    wait_for(lambda: (r._drain(), "Press Enter to continue" in r.buf)[1],
+             desc="the wait-key prompt")
+    handed = r.buf[:r.buf.index("Press Enter to continue")]
+    assert handed.rfind("\x1b[?25h") > handed.rfind("\x1b[?25l"), repr(handed[-200:])
     r.keys(b"\r")  # "Press Enter to continue"
     r.repaint()
     r.expect("finished")
