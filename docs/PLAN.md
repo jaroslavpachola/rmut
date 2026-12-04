@@ -3527,10 +3527,18 @@ Mail lost or wrong:
       as a `String` and carried as one through `secure_message`,
       `Held` and the Fcc copy; the outgoing message has to become
       bytes end to end first
-- [ ] `Again::Copy`, `Pipe`, `Bounce`, `Print`, `View` and
+- [x] `Again::Copy`, `Pipe`, `Bounce`, `Print`, `View` and
       `ExtractKeys` carry only `tagged`, and on replay act on whatever
       is selected when the body lands: `j` during a slow fetch saves
       (and deletes) or bounces the wrong message
+      Done: those operations hold the keys typed while they wait, as
+      replies and the index functions did since R116, so the selection
+      they replay on is the one they started from; `Again::holds` is
+      an exhaustive match now. Opening a message is the exception: it
+      only reads, and the screen staying free while a body comes (to
+      switch mailbox or send) is what two scenarios hold. An e2e
+      scenario copies with `j` typed during a slow fetch, and the old
+      code copied the next message
 - [ ] `purge` survives undelete-pattern, undelete-(sub)thread, undo
       and the pager's `u`, so a later plain delete skips $trash; the
       pager's `d` ignores $flag_safe and $delete_untag (it sets the

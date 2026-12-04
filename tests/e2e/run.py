@@ -5282,6 +5282,57 @@ imap_tls = false
     r.keys(b"qy")
     r.close()
 
+def scenario_a_deferred_copy_keeps_its_message(tmp):
+    """R117: a copy that waits for its body acts on the message it was
+    started on: j typed while the body is on its way moves the cursor
+    only after the copy is made, not before, which used to copy the
+    next message instead."""
+    imap = FakeImap()
+    imap.add(1, {"\\Seen"}, IMAP_MSG.format(
+        sender="sam@remote.example", subject="the first one",
+        date="Mon, 6 Jul 2026 10:00:00 +0200", mid="c1", body="first body"))
+    imap.add(2, {"\\Seen"}, IMAP_MSG.format(
+        sender="sam@remote.example", subject="the second one",
+        date="Tue, 7 Jul 2026 10:00:00 +0200", mid="c2", body="second body"))
+    imap.start()
+    cfg = os.path.join(tmp, "copy-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f"""
+[identity]
+email = "alex@example.com"
+[mail]
+poll_seconds = 600
+[[accounts]]
+name = "slow"
+user = "jane"
+password = "x"
+imap_host = "127.0.0.1"
+imap_port = {imap.port}
+imap_tls = false
+""")
+    env = base_env(tmp, {
+        "RMUT_CONFIG": cfg,
+        "XDG_CACHE_HOME": os.path.join(tmp, "cache"),
+    })
+    r = Rmut("imap:slow", env)
+    r.expect("imap:slow/INBOX", "Msgs:2", "the first one", "the second one")
+    copy_dir = os.path.join(tmp, "copies")
+    imap.body_delay = 3
+    r.keys(b"=C")
+    r.expect("Copy to mailbox:")
+    r.keys(f"{copy_dir}\r".encode())
+    r.expect("fetching", "Ctrl+G aborts")
+    r.keys(b"j")
+    r.expect("copied to", timeout=8)
+    imap.body_delay = 0
+    copies = [os.path.join(copy_dir, sub, p) for sub in ("cur", "new")
+              for p in os.listdir(os.path.join(copy_dir, sub))]
+    assert len(copies) == 1, copies
+    body = open(copies[0], errors="replace").read()
+    assert "the first one" in body, body
+    r.keys(b"qy")
+    r.close()
+
 def scenario_folder_commands_do_not_stop_the_screen(tmp):
     """R116: creating a folder on a slow server goes on in the
     background: the message line says so, Ctrl+G is offered, and the
@@ -6621,6 +6672,7 @@ SCENARIOS = [
     scenario_switch_away_from_a_slow_fetch,
     scenario_reply_waits_for_its_body,
     scenario_index_functions_wait_for_the_body,
+    scenario_a_deferred_copy_keeps_its_message,
     scenario_folder_commands_do_not_stop_the_screen,
     scenario_imap_trash_does_not_stop_the_screen,
     scenario_held_send_does_not_wait_for_a_fetch,

@@ -528,10 +528,27 @@ enum Again {
 
 impl Again {
     /// Whether the user is waiting on it, so the keys typed meanwhile
-    /// wait too: a reply's first question is coming, and what is
-    /// typed ahead is its answer, as when mutt fetched in place.
+    /// wait too, as when mutt fetched in place. Whatever acts on the
+    /// selected or tagged messages holds them: it runs again on the
+    /// selection as it stands when the body lands, and a `j` let
+    /// through first would move it onto another message (a save would
+    /// then copy and delete that one). A reply's first question is
+    /// coming, and what is typed ahead is its answer. Opening a
+    /// message only reads it, so the screen stays free to move on (to
+    /// switch mailbox, to write a message) while a slow body comes;
+    /// triage reads every visible message, and its answer has a screen
+    /// of its own.
     fn holds(&self) -> bool {
-        matches!(self, Again::Compose { .. } | Again::Function(_))
+        match self {
+            Again::Copy { .. }
+            | Again::Pipe { .. }
+            | Again::Print { .. }
+            | Again::Bounce { .. }
+            | Again::ExtractKeys { .. }
+            | Again::Function(_)
+            | Again::Compose { .. } => true,
+            Again::View | Again::Triage => false,
+        }
     }
 }
 
