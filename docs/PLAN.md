@@ -3781,7 +3781,7 @@ Decisions, made going in:
   place, derived from `[colors]` / `[gui.colors]` so configs keep
   working; presets dark, light, and following the system theme.
 
-## R120: the look and the chrome (done, unreleased)
+## R120: the look and the chrome (done, 2.30.0)
 
 - [x] `Look`: surfaces (canvas, raised, sunken), spacing scale, radius,
       hairline, an accent, semantic roles; dark / light / system
@@ -4516,6 +4516,29 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.30.0 (released 2026-12-04)
+
+The window gets a look of its own (R120, the first of four rounds).
+
+- A modern look, on by default: Inter for text and JetBrains Mono for
+  the index and quotes (both bundled, under the SIL Open Font
+  License), Phosphor icons, rounded surfaces with room around them,
+  and a palette that follows the desktop's light or dark
+  (`[gui] appearance = "system" | "dark" | "light"`).
+- The help line is a row of key chips you can click; the status line
+  is a footer of chips (messages, new, to delete, tagged, limit,
+  sort, read-only); notes appear as toasts that fade, errors stay;
+  the prompt floats as a command bar with Tab's candidates listed;
+  a thin bar sweeps the top while the server is busy, with a Cancel
+  button in the footer.
+- `[gui] look = "classic"` keeps the window as it was. A
+  `$status_format` of your own keeps its text line.
+- Dependencies updated: egui 0.38, ratatui 0.30, mailparse 0.19,
+  toml 1 and everything compatible. In the terminal, Ctrl+L and the
+  return from an editor or shell repaint without asking the
+  terminal where its cursor is (ratatui 0.30 would have waited for
+  an answer, and quit where none came).
 
 ## 2.29.2 (released 2026-12-04)
 
