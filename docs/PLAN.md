@@ -4338,6 +4338,20 @@ setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
 
+## 2.28.3 (released 2026-12-04)
+
+Two more fixes from the code-health round (R118).
+
+- Ctrl+G pressed just as a send finished was taken by the send
+  ("aborted: sending", though it had gone out), and the slow fetch
+  it was meant for carried on. A finished send is now collected
+  first, and the key stops what is still going on.
+- `--import-muttrc` reads `color`, `ignore`/`unignore`, `alternates`,
+  `alternative_order` and `my_hdr` the way `:` does: an `ignore`
+  after an `unignore` of the same header hides it, and a colour line
+  whose pattern or regex does not parse is listed as not imported,
+  with the reason, rather than written into the config.
+
 ## 2.28.2 (released 2026-12-04)
 
 Three fixes found while tidying the code (R118, under way).
