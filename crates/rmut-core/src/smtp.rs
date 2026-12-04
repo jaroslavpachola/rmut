@@ -35,6 +35,28 @@ pub fn send(
     body: &[u8],
     envelope: &Envelope,
 ) -> Result<()> {
+    send_cut(
+        account,
+        password,
+        from,
+        rcpts,
+        body,
+        envelope,
+        &net::Cutoff::default(),
+    )
+}
+
+/// [`send`], on a connection `cutoff` can cut from another thread:
+/// Ctrl+G on a send that runs in the background.
+pub fn send_cut(
+    account: &Account,
+    password: &str,
+    from: &str,
+    rcpts: &[String],
+    body: &[u8],
+    envelope: &Envelope,
+    cutoff: &net::Cutoff,
+) -> Result<()> {
     let host = account
         .smtp_host
         .as_deref()
@@ -60,12 +82,7 @@ pub fn send(
     // STARTTLS (unless smtp_tls = false, for tests).
     let implicit_tls = account.smtp_tls && account.smtp_port == 465;
     let mut conn = Conn::new(
-        net::connect(
-            host,
-            account.smtp_port,
-            implicit_tls,
-            &net::Cutoff::default(),
-        )?,
+        net::connect(host, account.smtp_port, implicit_tls, cutoff)?,
         format!("{host}:{}", account.smtp_port),
     );
     expect(&mut conn, 220).context("SMTP greeting")?;

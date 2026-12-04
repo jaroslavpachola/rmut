@@ -5,24 +5,88 @@
 use super::*;
 use std::fmt::Write as _;
 
+/// How one message goes out: through the account's SMTP server, or
+/// handed to sendmail.
+pub(crate) enum Route {
+    Smtp {
+        account: Box<rmut_core::config::Account>,
+        password: String,
+        from: String,
+        rcpts: Vec<String>,
+    },
+    Sendmail {
+        command: Option<String>,
+        /// None: sendmail reads them off the message (-t).
+        rcpts: Option<Vec<String>>,
+    },
+}
+
+/// A message ready to send, everything the sending thread needs.
+pub(crate) struct Transmission {
+    pub(crate) route: Route,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) envelope: smtp::Envelope,
+}
+
+impl Transmission {
+    /// Send it. Only an SMTP connection can be cut; sendmail is a
+    /// local program, and runs to its end.
+    pub(crate) fn send(&self, cutoff: &rmut_core::net::Cutoff) -> anyhow::Result<()> {
+        match &self.route {
+            Route::Smtp {
+                account,
+                password,
+                from,
+                rcpts,
+            } => smtp::send_cut(
+                account,
+                password,
+                from,
+                rcpts,
+                &self.bytes,
+                &self.envelope,
+                cutoff,
+            ),
+            Route::Sendmail { command, rcpts } => run_sendmail(
+                &self.bytes,
+                command.as_deref(),
+                rcpts.as_deref(),
+                &self.envelope,
+            ),
+        }
+    }
+}
+
+/// What happens when a send out comes back.
+pub(crate) type SendThen = Box<dyn FnOnce(&mut Session, anyhow::Result<()>) + Send>;
+
+/// Mail going out on a thread of its own.
+pub(crate) struct Sending {
+    answer: std::sync::mpsc::Receiver<anyhow::Result<()>>,
+    /// The SMTP connection's socket, for Ctrl+G to cut.
+    pub(crate) cutoff: rmut_core::net::Cutoff,
+    then: SendThen,
+}
+
 impl Session {
     /// Anything due in the outbox goes out; whatever still waits owns
     /// the status line, counting down.
     pub fn tick_outbox(&mut self) {
         // The triage command answers whenever it is done, outbox or no.
         self.poll_triage();
+        // A send out answers whenever the server has taken it.
+        self.poll_sending();
         // A mailbox on its way in: the mail goes out from it, a
-        // moment later, rather than from under the switch.
-        if self.holding() {
+        // moment later, rather than from under the switch. And one
+        // send at a time: the next due waits for the one out.
+        if self.holding() || self.sending.is_some() {
             return;
         }
-        while self.outbox.front().is_some_and(|h| h.due <= Instant::now()) {
-            let Some(held) = self.outbox.pop_front() else {
-                break;
-            };
-            if let Err(err) = self.deliver(held) {
-                self.error(format!("{err:#}"));
-            }
+        if self.outbox.front().is_some_and(|h| h.due <= Instant::now())
+            && let Some(held) = self.outbox.pop_front()
+        {
+            self.deliver_in_background(held);
+            return;
         }
         if let Some(next) = self.outbox.front()
             && !self.notice().is_some_and(|n| n.is_error())
@@ -40,6 +104,17 @@ impl Session {
     /// nobody would see a message line by then.
     pub fn flush_on_exit(&mut self) -> Vec<String> {
         let mut trouble = Vec::new();
+        // A send already out is waited for, then the rest go in turn.
+        if let Some(sending) = self.sending.take() {
+            let sent = sending
+                .answer
+                .recv()
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("the send went away")));
+            (sending.then)(self, sent);
+            if let Some(err) = self.take_error() {
+                trouble.push(err);
+            }
+        }
         while let Some(held) = self.outbox.pop_front() {
             let label = held.label.clone();
             if let Err(err) = self.deliver(held) {
@@ -105,10 +180,130 @@ impl Session {
         true
     }
 
-    /// Transmit a held message and keep the Fcc copy. A send that
-    /// fails hands the draft back, for the front end to put on screen
-    /// again, and comes back as the error, for the caller to say.
+    /// Transmit a held message here and now, and keep the Fcc copy: the
+    /// way out, where nothing is left to draw. A send that fails hands
+    /// the draft back, for the front end to put on screen again, and
+    /// comes back as the error, for the caller to say.
     pub fn deliver(&mut self, held: Held) -> anyhow::Result<()> {
+        let sent = self
+            .transmission(&held.text)
+            .and_then(|t| t.send(&rmut_core::net::Cutoff::default()));
+        self.delivered(held, sent)
+    }
+
+    /// Send a held message on a thread of its own: the screen goes on,
+    /// Ctrl+G gives up on it, and [`Session::delivered`] finishes the
+    /// job when the server has answered.
+    pub(crate) fn deliver_in_background(&mut self, held: Held) {
+        // One send at a time: with one out, this one waits its turn in
+        // the outbox, due now, and goes on the tick after it.
+        if self.sending.is_some() {
+            self.outbox.push_back(Held {
+                due: Instant::now(),
+                ..held
+            });
+            return;
+        }
+        let what = format!("sending {}", held.label);
+        match self.transmission(&held.text) {
+            Ok(t) => self.send_out(
+                what,
+                vec![t],
+                Box::new(move |session, sent| {
+                    if let Err(err) = session.delivered(held, sent) {
+                        session.error(format!("{err:#}"));
+                    }
+                }),
+            ),
+            Err(err) => {
+                if let Err(err) = self.delivered(held, Err(err)) {
+                    self.error(format!("{err:#}"));
+                }
+            }
+        }
+    }
+
+    /// How `text` goes out, worked out here (the password asked for,
+    /// the Bcc taken off for SMTP) for whichever thread sends it.
+    pub(crate) fn transmission(&self, text: &str) -> anyhow::Result<Transmission> {
+        let envelope = self
+            .config
+            .mail
+            .envelope(&compose::from_address(text).unwrap_or_default());
+        match self.smtp_account() {
+            Some(account) => {
+                let from = compose::from_address(text).context("cannot parse the From address")?;
+                let (rcpts, stripped) = compose::smtp_envelope(text)?;
+                anyhow::ensure!(!rcpts.is_empty(), "no recipient addresses");
+                let password = account_password(&account)?;
+                Ok(Transmission {
+                    route: Route::Smtp {
+                        account: Box::new(account),
+                        password,
+                        from,
+                        rcpts,
+                    },
+                    bytes: stripped.into_bytes(),
+                    envelope,
+                })
+            }
+            None => Ok(Transmission {
+                route: Route::Sendmail {
+                    command: self.config.mail.sendmail.clone(),
+                    rcpts: None,
+                },
+                bytes: text.as_bytes().to_vec(),
+                envelope,
+            }),
+        }
+    }
+
+    /// Start `list` going out on a thread, one after another, the
+    /// first failure ending it; `then` hears how it went.
+    pub(crate) fn send_out(&mut self, what: String, list: Vec<Transmission>, then: SendThen) {
+        let cutoff = rmut_core::net::Cutoff::default();
+        let cut = cutoff.clone();
+        let (tx, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(list.iter().try_for_each(|t| t.send(&cut)));
+        });
+        self.note_progress(format!("{what}... (Ctrl+G aborts)"));
+        self.sending = Some(Sending {
+            answer,
+            cutoff,
+            then,
+        });
+    }
+
+    /// The send out, finished: its continuation runs with the answer.
+    pub(crate) fn poll_sending(&mut self) {
+        let Some(sending) = &self.sending else {
+            return;
+        };
+        let sent = match sending.answer.try_recv() {
+            Ok(sent) => sent,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Err(anyhow::anyhow!("the send went away"))
+            }
+        };
+        let Some(sending) = self.sending.take() else {
+            return;
+        };
+        let sent = match sent {
+            Err(err) if sending.cutoff.was_cut() => Err(err.context("aborted")),
+            other => other,
+        };
+        if mem::take(&mut self.progress_noted) {
+            self.clear_notice();
+        }
+        (sending.then)(self, sent);
+    }
+
+    /// The rest of a send once the server has answered: the replied
+    /// mark, the Fcc copy, the draft's files gone; or, failed, the
+    /// draft handed back and the error returned for the caller to say.
+    fn delivered(&mut self, held: Held, send_result: anyhow::Result<()>) -> anyhow::Result<()> {
         // Nothing here waits on the connection: the server's Fcc copy
         // queues behind whatever is in flight (fcc_to_server).
         let Held {
@@ -118,19 +313,6 @@ impl Session {
             fcc: chosen,
             ..
         } = held;
-        let envelope = self
-            .config
-            .mail
-            .envelope(&compose::from_address(&final_text).unwrap_or_default());
-        let send_result = match self.smtp_account() {
-            Some(account) => send_via_smtp(&account, &final_text, &envelope),
-            None => run_sendmail(
-                final_text.as_bytes(),
-                self.config.mail.sendmail.as_deref(),
-                None,
-                &envelope,
-            ),
-        };
         // What the sent copy holds, which $fcc_attach and $fcc_clear
         // may have made different from what went out.
         let replied = compose::in_reply_to(&final_text);

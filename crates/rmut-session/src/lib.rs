@@ -713,6 +713,8 @@ pub struct Session {
     /// A mailbox ready to take over, waiting for what this one still
     /// has out on the server (a sync, a copy kept) to finish.
     arriving: Option<Box<Arriving>>,
+    /// Mail out on a thread of its own: one send at a time.
+    sending: Option<outbox::Sending>,
     /// Whether the message line is showing a progress line, so it can
     /// be taken back down when the job it belongs to is done.
     progress_noted: bool,
@@ -976,6 +978,7 @@ impl Session {
             deferred: std::collections::VecDeque::new(),
             opening: None,
             arriving: None,
+            sending: None,
             progress_noted: false,
             spoken: false,
             aborted: false,
@@ -1345,7 +1348,9 @@ impl Session {
         // does not wait for it: the next mailbox does, keys held, and
         // takes over in `arrive` once the connection is free. A read
         // or a poll queued for this screen is not worth waiting for.
-        if self.imap().is_some() && (self.pending.is_some() || !self.deferred.is_empty()) {
+        if self.sending.is_some()
+            || (self.imap().is_some() && (self.pending.is_some() || !self.deferred.is_empty()))
+        {
             let kept = |p: &Pending| {
                 matches!(
                     p,
@@ -1383,7 +1388,7 @@ impl Session {
     /// The mailbox waiting in `arriving` takes over once nothing is
     /// out on the server: from `poll_network`, each time it runs.
     pub(crate) fn arrive(&mut self) {
-        if self.pending.is_some() || !self.deferred.is_empty() {
+        if self.sending.is_some() || self.pending.is_some() || !self.deferred.is_empty() {
             return;
         }
         if let Some(arriving) = self.arriving.take() {

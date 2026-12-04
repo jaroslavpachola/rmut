@@ -206,9 +206,7 @@ impl Session {
             self.hold_send(held);
             return None;
         }
-        if let Err(err) = self.deliver(held) {
-            self.error(format!("{err:#}"));
-        }
+        self.deliver_in_background(held);
         None
     }
 

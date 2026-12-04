@@ -212,6 +212,9 @@ impl Session {
 
     /// What the connection is doing, for a front end that says so.
     pub fn busy(&self) -> Option<&'static str> {
+        if self.sending.is_some() {
+            return Some("sending");
+        }
         if self.opening.is_some() {
             return Some("opening the folder");
         }
@@ -240,6 +243,13 @@ impl Session {
         let Some(what) = self.busy() else {
             return;
         };
+        if let Some(sending) = &self.sending {
+            // The answer comes back as a failure, and the draft with it.
+            sending.cutoff.cut();
+            self.note(format!("aborted: {what}"));
+            self.progress_noted = false;
+            return;
+        }
         if let Some(opening) = self.opening.take() {
             // Whatever the open was waiting for fails at once, and
             // the thread ends with nobody to hand anything to; this

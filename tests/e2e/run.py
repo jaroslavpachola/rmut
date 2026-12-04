@@ -870,6 +870,7 @@ class FakeSmtp(threading.Thread):
         self.port = self.sock.getsockname()[1]
         self.message = None
         self.commands = []
+        self.data_delay = 0  # seconds the server dawdles over a message
 
     def run(self):
         conn, _ = self.sock.accept()
@@ -901,6 +902,7 @@ class FakeSmtp(threading.Thread):
                         break
                     payload.append(data_line)
                 self.message = "".join(payload)
+                time.sleep(self.data_delay)
                 conn.sendall(b"250 accepted\r\n")
             elif up.startswith("QUIT"):
                 conn.sendall(b"221 bye\r\n")
@@ -5641,6 +5643,111 @@ imap_tls = false
     r.keys(b"qy")
     r.close()
 
+def scenario_a_slow_send_does_not_stop_the_screen(tmp):
+    """R117: a message goes out over SMTP in the background: the screen
+    answers keys while a slow server takes it, the message line says
+    so with Ctrl+G offered, and "message sent" comes when it is taken.
+    It used to stop the screen for the whole submission."""
+    imap = FakeImap()
+    imap.add(1, {"\\Seen"}, IMAP_MSG.format(
+        sender="sam@remote.example", subject="one",
+        date="Mon, 6 Jul 2026 10:00:00 +0200", mid="s1", body="a body"))
+    imap.start()
+    smtp = FakeSmtp()
+    smtp.data_delay = 6
+    smtp.start()
+    editor = os.path.join(tmp, "slow-send-editor.sh")
+    with open(editor, "w") as f:
+        f.write('#!/bin/sh\nprintf "takes a while\\n" >> "$1"\n')
+    os.chmod(editor, 0o755)
+    cfg = os.path.join(tmp, "slow-send-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f"""
+[identity]
+email = "alex@example.com"
+[mail]
+poll_seconds = 600
+editor = "{editor}"
+copy = false
+[[accounts]]
+name = "slow"
+user = "jane"
+password = "x"
+imap_host = "127.0.0.1"
+imap_port = {imap.port}
+imap_tls = false
+smtp_host = "127.0.0.1"
+smtp_port = {smtp.port}
+smtp_tls = false
+""")
+    env = base_env(tmp, {
+        "RMUT_CONFIG": cfg,
+        "XDG_CACHE_HOME": os.path.join(tmp, "cache"),
+    })
+    r = Rmut("imap:slow", env)
+    r.expect("imap:slow/INBOX", "Msgs:1", "one")
+    r.keys(b"m")
+    r.expect("To:")
+    r.keys(b"bob@example.org\r")
+    r.settle()
+    r.keys(b"slow server\r")
+    r.expect("y:Send")
+    r.keys(b"y")
+    r.expect("sending", "Ctrl+G aborts")
+    # The screen is the user's meanwhile: a prompt comes up at once.
+    r.keys(b"/")
+    r.expect("Search:", timeout=3)
+    # Esc, not Ctrl+G: Ctrl+G would give up on the send.
+    r.keys(b"\x1b")
+    r.expect("message sent", timeout=10)
+    assert "takes a while" in smtp.message
+    r.keys(b"qy")
+    r.close()
+
+def scenario_ctrl_g_gives_up_on_a_send(tmp):
+    """R117: Ctrl+G on a send out over SMTP cuts the connection, says
+    the send failed, and puts the draft back in the compose menu."""
+    md = make_maildir(tmp, "md")
+    write_msgs(md, ["jane"])
+    smtp = FakeSmtp()
+    smtp.data_delay = 20
+    smtp.start()
+    editor = os.path.join(tmp, "abort-send-editor.sh")
+    with open(editor, "w") as f:
+        f.write('#!/bin/sh\nprintf "never mind\\n" >> "$1"\n')
+    os.chmod(editor, 0o755)
+    cfg = os.path.join(tmp, "abort-send-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f"""
+[identity]
+email = "alex@example.com"
+[mail]
+editor = "{editor}"
+copy = false
+[[accounts]]
+name = "out"
+user = "jane"
+password = "x"
+smtp_host = "127.0.0.1"
+smtp_port = {smtp.port}
+smtp_tls = false
+""")
+    r = Rmut(md, base_env(tmp, {"RMUT_CONFIG": cfg}))
+    r.expect("Lunch on Friday?")
+    r.keys(b"m")
+    r.expect("To:")
+    r.keys(b"bob@example.org\r")
+    r.settle()
+    r.keys(b"given up\r")
+    r.expect("y:Send")
+    r.keys(b"y")
+    r.expect("sending", "Ctrl+G aborts")
+    r.keys(b"\x07")
+    r.expect("send failed", timeout=5)
+    r.expect("y:Send")
+    r.keys(b"qy")
+    r.close()
+
 def scenario_held_send_does_not_wait_for_a_fetch(tmp):
     """R116: a message held by undo_send goes out when its window ends,
     even with a slow fetch out on the IMAP connection; it used to wait
@@ -6893,6 +7000,8 @@ SCENARIOS = [
     scenario_attachments_wait_for_the_body,
     scenario_long_lists_scroll,
     scenario_sidebar_shown_by_set,
+    scenario_a_slow_send_does_not_stop_the_screen,
+    scenario_ctrl_g_gives_up_on_a_send,
     scenario_folder_commands_do_not_stop_the_screen,
     scenario_imap_trash_does_not_stop_the_screen,
     scenario_held_send_does_not_wait_for_a_fetch,

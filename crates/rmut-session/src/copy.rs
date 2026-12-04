@@ -323,27 +323,49 @@ impl Session {
         ) {
             return;
         }
+        if self.sending.is_some() {
+            self.error("a message is still going out; bounce when it has gone");
+            return;
+        }
         let targets = self.op_targets(tagged);
-        let mut sent = 0usize;
+        let mut list = Vec::with_capacity(targets.len());
         for i in targets {
             let Some(bytes) = self.message_bytes(i) else {
                 return;
             };
-            if let Err(err) = self.bounce_one(&bytes, to, &rcpts) {
-                self.error(format!("bounce failed: {err:#}"));
-                return;
+            match self.bounce_one(&bytes, to, &rcpts) {
+                Ok(t) => list.push(t),
+                Err(err) => {
+                    self.error(format!("bounce failed: {err:#}"));
+                    return;
+                }
             }
-            sent += 1;
         }
-        self.note(match sent {
-            1 => format!("message bounced to {to}"),
-            _ => format!("{sent} messages bounced to {to}"),
-        });
+        // Out on a thread, like a send: one SMTP session per message,
+        // none of them with the screen stopped.
+        let count = list.len();
+        let to = to.to_string();
+        self.send_out(
+            "bouncing".into(),
+            list,
+            Box::new(move |session, sent| match sent {
+                Ok(()) => session.note(match count {
+                    1 => format!("message bounced to {to}"),
+                    _ => format!("{count} messages bounced to {to}"),
+                }),
+                Err(err) => session.error(format!("bounce failed: {err:#}")),
+            }),
+        );
     }
 
-    /// One message resent as-is: Resent-* headers on top, the rest
-    /// untouched.
-    pub(crate) fn bounce_one(&mut self, bytes: &[u8], to: &str, rcpts: &[String]) -> Result<()> {
+    /// One message to resend as-is, ready to go: Resent-* headers on
+    /// top, the rest untouched.
+    pub(crate) fn bounce_one(
+        &mut self,
+        bytes: &[u8],
+        to: &str,
+        rcpts: &[String],
+    ) -> Result<crate::outbox::Transmission> {
         let host = maildir::hostname();
         let from = self
             .current_identity(rcpts)
@@ -358,16 +380,22 @@ impl Session {
         );
         let envelope_from = compose::bare_address(&from).unwrap_or_else(|| from.clone());
         let envelope = self.config.mail.envelope(&envelope_from);
-        match self.smtp_account() {
-            Some(account) => account_password(&account).and_then(|password| {
-                smtp::send(&account, &password, &envelope_from, rcpts, &text, &envelope)
-            }),
-            None => run_sendmail(
-                &text,
-                self.config.mail.sendmail.as_deref(),
-                Some(rcpts),
-                &envelope,
-            ),
-        }
+        let route = match self.smtp_account() {
+            Some(account) => crate::outbox::Route::Smtp {
+                password: account_password(&account)?,
+                account: Box::new(account),
+                from: envelope_from,
+                rcpts: rcpts.to_vec(),
+            },
+            None => crate::outbox::Route::Sendmail {
+                command: self.config.mail.sendmail.clone(),
+                rcpts: Some(rcpts.to_vec()),
+            },
+        };
+        Ok(crate::outbox::Transmission {
+            route,
+            bytes: text,
+            envelope,
+        })
     }
 }

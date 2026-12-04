@@ -3663,12 +3663,20 @@ Mail lost or wrong:
       private. A session test holds where it goes
 
 The screen and the config:
-- [ ] SMTP sends and bounces still run on the UI thread with no
+- [x] SMTP sends and bounces still run on the UI thread with no
       Ctrl+G; the attachments menu fetches with the screen stopped (no
       `selected_body_here` guard on `Function::Attachments`)
       The attachments half done: `Function::Attachments` waits for
       its body like urls and the rest, keys held (an e2e scenario
-      fails on the old code). Left: the SMTP half
+      fails on the old code). The SMTP half done too: a send and a
+      bounce go out on a thread of their own (`send_out` with a
+      `Transmission` per message, prepared on the UI thread, and a
+      continuation; `deliver` split into the sending and `delivered`),
+      one at a time, Ctrl+G cutting the SMTP socket and handing the
+      draft back; the way out still sends in place, waiting for one
+      out; a mailbox switch waits for a send as for an Fcc. Two e2e
+      scenarios: a slow server with the screen answering (fails on
+      the old code) and Ctrl+G giving the draft back
 - [x] The terminal's cursor stays hidden after Ctrl+Z, `!` and
       $wait_key (`released` does not show it)
       Done: `released` shows the cursor after giving the screen back.

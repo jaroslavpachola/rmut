@@ -114,18 +114,46 @@ impl Fixture {
     /// next one.
     fn answer_line(&mut self, ask: Option<Ask>, input: &str) -> Option<Ask> {
         let what = line_ask(ask.expect("a question was asked"));
-        self.session.answer(Answer::Line(what, input))
+        let next = self.session.answer(Answer::Line(what, input));
+        self.sent();
+        next
     }
 
     fn answer_key(&mut self, ask: Option<Ask>, key: char) -> Option<Ask> {
         let what = key_ask(ask.expect("a question was asked"));
-        self.session.answer(Answer::Key(what, Key::Char(key)))
+        let next = self.session.answer(Answer::Key(what, Key::Char(key)));
+        self.sent();
+        next
     }
 
     /// Enter at a y/n question: whichever way the quadoption leans.
     fn answer_enter(&mut self, ask: Option<Ask>) -> Option<Ask> {
         let what = key_ask(ask.expect("a question was asked"));
-        self.session.answer(Answer::Key(what, Key::Enter))
+        let next = self.session.answer(Answer::Key(what, Key::Enter));
+        self.sent();
+        next
+    }
+
+    /// Send the draft in hand, as the session does: on a thread,
+    /// waited for here.
+    fn send_draft(&mut self) -> Option<Ask> {
+        let next = self.session.send_draft();
+        self.sent();
+        next
+    }
+
+    /// Wait for a send out on its thread to come back, as a front
+    /// end's ticks would.
+    fn sent(&mut self) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while self.session.sending.is_some() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the send never came back"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            self.session.tick_outbox();
+        }
     }
 }
 
@@ -3481,7 +3509,7 @@ esac
     config.pgp.command = gpg.display().to_string();
     let (mut f, _out) = sending_fixture(config);
     f.session.draft_mut().unwrap().security = crate::Security::Encrypt;
-    let ask = f.session.send_draft();
+    let ask = f.send_draft();
     assert!(
         matches!(
             &ask,
@@ -3514,7 +3542,7 @@ fn a_draft_that_cannot_be_read_comes_back() {
     let (mut f, _out) = sending_fixture(Config::default());
     let path = f.session.draft().unwrap().path.clone();
     fs::remove_file(&path).unwrap();
-    assert!(f.session.send_draft().is_none());
+    assert!(f.send_draft().is_none());
     assert!(f.session.draft().is_some(), "the draft is still in hand");
     assert!(f.log.said("cannot read draft"), "{}", f.log.last_text());
 }
@@ -3547,13 +3575,13 @@ fn a_sent_reply_marks_the_original_replied() {
     let working = fs::read_to_string(&sendmail).unwrap();
     fs::write(&sendmail, "#!/bin/sh\nexit 1\n").unwrap();
     reply(&mut f);
-    assert!(f.session.send_draft().is_none());
+    assert!(f.send_draft().is_none());
     assert!(f.log.said("send failed"), "{}", f.log.last_text());
     assert!(!replied(&f), "nothing went out");
     // The draft comes back; sent this time, the original is replied,
     // and the sync writes the mark to the file.
     fs::write(&sendmail, working).unwrap();
-    assert!(f.session.send_draft().is_none());
+    assert!(f.send_draft().is_none());
     assert!(f.log.said("message sent"), "{}", f.log.last_text());
     assert!(replied(&f), "the original is marked replied");
     f.session.sync(true);
@@ -3573,7 +3601,7 @@ fn the_envelope_reaches_sendmail() {
     config.mail.dsn_notify = Some("failure,delay".into());
     config.mail.dsn_return = Some("hdrs".into());
     let (mut f, out) = sending_fixture(config);
-    assert!(f.session.send_draft().is_none());
+    assert!(f.send_draft().is_none());
     assert!(f.log.said("message sent"), "{}", f.log.last_text());
     let args = fs::read_to_string(out.path().join("args")).unwrap();
     assert_eq!(
@@ -3593,7 +3621,7 @@ fn a_message_not_in_ascii_goes_out_declared_and_encoded() {
          Subject: Отчёт за неделю 🎉\n\nΚαλημέρα κόσμε, 来週の会議.\n",
     )
     .unwrap();
-    assert!(f.session.send_draft().is_none());
+    assert!(f.send_draft().is_none());
     assert!(f.log.said("message sent"), "{}", f.log.last_text());
     for message in [
         fs::read_to_string(out.path().join("sent")).unwrap(),
@@ -3622,7 +3650,7 @@ fn fcc_attach_no_keeps_the_text_alone() {
     let mut config = reply_config();
     config.mail.fcc_attach = Some("no".parse().unwrap());
     let (mut f, out) = sending_fixture(config);
-    assert!(f.session.send_draft().is_none());
+    assert!(f.send_draft().is_none());
     let sent = fs::read_to_string(out.path().join("sent")).unwrap();
     assert!(sent.contains("notes.txt"), "the file went out: {sent}");
     let copy = the_sent_copy(out.path());
@@ -3638,7 +3666,7 @@ fn fcc_attach_ask_asks_and_the_answer_decides() {
     let mut config = reply_config();
     config.mail.fcc_attach = Some("ask-yes".parse().unwrap());
     let (mut f, out) = sending_fixture(config);
-    let ask = f.session.send_draft();
+    let ask = f.send_draft();
     assert_eq!(
         ask_label(ask.as_ref().unwrap()),
         "Save attachments in Fcc? (y/n): "
@@ -3650,7 +3678,7 @@ fn fcc_attach_ask_asks_and_the_answer_decides() {
     let mut config = reply_config();
     config.mail.fcc_attach = Some("ask-yes".parse().unwrap());
     let (mut f, out) = sending_fixture(config);
-    let ask = f.session.send_draft();
+    let ask = f.send_draft();
     assert!(f.answer_enter(ask).is_none());
     assert!(the_sent_copy(out.path()).contains("notes.txt"));
 }
@@ -3740,7 +3768,7 @@ fn markdown_goes_out_as_text_and_html() {
     config.mail.markdown = true;
     let (mut f, out) = markdown_fixture(config, "");
     assert!(f.session.draft_markdown());
-    assert!(f.session.send_draft().is_none());
+    assert!(f.send_draft().is_none());
     let sent = fs::read_to_string(out.path().join("sent")).unwrap();
     assert!(sent.contains("MIME-Version: 1.0"), "{sent}");
     assert!(
@@ -3759,7 +3787,7 @@ fn the_draft_says_whether_it_is_markdown() {
     config.mail.markdown = true;
     let (mut f, out) = markdown_fixture(config, "X-Rmut-Markdown: no\n");
     assert!(!f.session.draft_markdown());
-    assert!(f.session.send_draft().is_none());
+    assert!(f.send_draft().is_none());
     let sent = fs::read_to_string(out.path().join("sent")).unwrap();
     assert!(!sent.contains("multipart/alternative"), "{sent}");
     assert!(!sent.contains("X-Rmut-Markdown"), "{sent}");
@@ -3773,7 +3801,7 @@ fn the_draft_says_whether_it_is_markdown() {
         .set_draft_header("Attach", &file.display().to_string());
     f.session.toggle_draft_markdown();
     assert!(f.session.draft_markdown());
-    assert!(f.session.send_draft().is_none());
+    assert!(f.send_draft().is_none());
     let sent = fs::read_to_string(out.path().join("sent")).unwrap();
     let mixed = sent.find("multipart/mixed").expect(&sent);
     let alt = sent.find("multipart/alternative").expect(&sent);
@@ -3929,7 +3957,7 @@ fn encrypted_mail_goes_out_with_its_subject_protected() {
     config.pgp.command = rot13_gpg(gpg.path());
     let (mut f, out) = markdown_fixture(config, "");
     f.session.draft_mut().unwrap().security = crate::Security::Encrypt;
-    assert!(f.session.send_draft().is_none());
+    assert!(f.send_draft().is_none());
     let sent = fs::read(out.path().join("sent")).unwrap();
     let text = String::from_utf8_lossy(&sent);
     assert!(text.contains("Subject: ...\n"), "{text}");
@@ -4250,7 +4278,7 @@ fn a_held_send_that_fails_at_exit_is_reported() {
     config.mail.undo_send = 30;
     let (mut f, out) = sending_fixture(config);
     fs::write(out.path().join("sendmail"), "#!/bin/sh\nexit 1\n").unwrap();
-    assert!(f.session.send_draft().is_none());
+    assert!(f.send_draft().is_none());
     assert!(f.log.said("z cancels"), "{}", f.log.last_text());
     f.session.note("something else said since");
     let trouble = f.session.flush_on_exit();

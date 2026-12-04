@@ -679,6 +679,12 @@ for its body (a reply, copy, pipe, print, bounce, the attachment
 menu, urls, copy\-body, resend, edit or list\-action), wait for it in
 turn: what is typed
 after a save does not move it onto another message.
+Mail goes out the same way: a send over SMTP (or to sendmail) and a
+bounce run on a thread of their own, "sending..." on the message line,
+and
+.B Ctrl+G
+gives up on an SMTP send, which puts the draft back in the compose
+menu. One goes at a time; a message sent meanwhile waits its turn.
 .SS Prompts
 Every line prompt is a small line editor: Left/Right, Home/End (also
 ctrl+a / ctrl+e), Backspace and Del (ctrl+d) around the cursor,
