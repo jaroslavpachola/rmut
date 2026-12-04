@@ -12,6 +12,7 @@ pub mod files;
 pub mod index;
 pub mod key;
 pub mod keymap;
+pub mod list;
 pub mod pager;
 pub mod prompt;
 pub mod signals;

@@ -251,6 +251,49 @@ pub fn run_file_filter(command: &str, path: &std::path::Path) -> Result<String, 
     }
 }
 
+/// What recalling a postponed draft comes to.
+pub enum Postponed {
+    /// The only one, recalled (None when the session refused it and
+    /// has said why).
+    Recalled(Option<rmut_session::Compose>),
+    /// Several: (file, label) for a list to pick from, newest first.
+    Several(Vec<(std::path::PathBuf, String)>),
+}
+
+/// mutt's recall-message: the one postponed draft straight back, or
+/// a list of them; an error when there are none.
+pub fn postponed(session: &mut Session) -> Result<Postponed, String> {
+    let mut files = session
+        .postponed_dir()
+        .and_then(|dir| maildir::scan(&dir).ok())
+        .unwrap_or_default();
+    match files.len() {
+        0 => return Err("no postponed messages".into()),
+        1 => {
+            return Ok(Postponed::Recalled(
+                session.recall_file(files.remove(0).path),
+            ));
+        }
+        _ => {}
+    }
+    files.sort_by_key(|f| std::cmp::Reverse(f.path.metadata().and_then(|m| m.modified()).ok()));
+    let drafts = files
+        .into_iter()
+        .map(|f| {
+            let label = match rmut_core::message::envelope(f.clone()) {
+                Ok(env) => format!(
+                    "{}  {}",
+                    rmut_core::message::format_index_date(env.date),
+                    env.subject
+                ),
+                Err(_) => f.path.display().to_string(),
+            };
+            (f.path, label)
+        })
+        .collect();
+    Ok(Postponed::Several(drafts))
+}
+
 /// What a key in the compose menu comes to, for the front end.
 pub enum MenuKey {
     /// Moved, toggled or changed in place: draw the menu again.

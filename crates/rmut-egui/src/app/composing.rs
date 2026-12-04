@@ -100,38 +100,16 @@ impl Gui {
     /// Recall a postponed draft: straight into the editor when there
     /// is one, a picker when there are several.
     pub(super) fn recall_postponed(&mut self) {
-        let mut files = self
-            .session
-            .postponed_dir()
-            .and_then(|dir| rmut_core::maildir::scan(&dir).ok())
-            .unwrap_or_default();
-        if files.is_empty() {
-            self.error("no postponed messages");
-            return;
-        }
-        if files.len() == 1 {
-            let file = files.remove(0);
-            if let Some(compose) = self.session.recall_file(file.path) {
-                self.start_editor(compose);
+        match rmut_front::compose::postponed(&mut self.session) {
+            Ok(rmut_front::compose::Postponed::Recalled(Some(compose))) => {
+                self.start_editor(compose)
             }
-            return;
+            Ok(rmut_front::compose::Postponed::Recalled(None)) => {}
+            Ok(rmut_front::compose::Postponed::Several(drafts)) => {
+                self.mode = Mode::Postponed { drafts, sel: 0 };
+            }
+            Err(err) => self.error(err),
         }
-        files.sort_by_key(|f| std::cmp::Reverse(f.path.metadata().and_then(|m| m.modified()).ok()));
-        let drafts = files
-            .into_iter()
-            .map(|f| {
-                let label = match rmut_core::message::envelope(f.clone()) {
-                    Ok(env) => format!(
-                        "{}  {}",
-                        rmut_core::message::format_index_date(env.date),
-                        env.subject
-                    ),
-                    Err(_) => f.path.display().to_string(),
-                };
-                (f.path, label)
-            })
-            .collect();
-        self.mode = Mode::Postponed { drafts, sel: 0 };
     }
 
     /// `-p`: straight into the postponed picker.
@@ -140,31 +118,19 @@ impl Gui {
     }
 
     pub(super) fn handle_postponed_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Char('j') | KeyCode::Down => {
-                if let Mode::Postponed { drafts, sel } = &mut self.mode {
-                    *sel = (*sel + 1).min(drafts.len().saturating_sub(1));
+        let Mode::Postponed { drafts, sel } = &mut self.mode else {
+            return;
+        };
+        match rmut_front::list::key(key.code, sel, drafts.len(), None) {
+            rmut_front::list::ListKey::Stay => {}
+            rmut_front::list::ListKey::Close => self.mode = Mode::Index,
+            rmut_front::list::ListKey::Pick(at) => {
+                let path = drafts[at].0.clone();
+                self.mode = Mode::Index;
+                if let Some(compose) = self.session.recall_file(path) {
+                    self.start_editor(compose);
                 }
             }
-            KeyCode::Char('k') | KeyCode::Up => {
-                if let Mode::Postponed { sel, .. } = &mut self.mode {
-                    *sel = sel.saturating_sub(1);
-                }
-            }
-            KeyCode::Char('q') | KeyCode::Esc => self.mode = Mode::Index,
-            KeyCode::Enter => {
-                let path = match &self.mode {
-                    Mode::Postponed { drafts, sel } => drafts.get(*sel).map(|d| d.0.clone()),
-                    _ => None,
-                };
-                if let Some(path) = path {
-                    self.mode = Mode::Index;
-                    if let Some(compose) = self.session.recall_file(path) {
-                        self.start_editor(compose);
-                    }
-                }
-            }
-            _ => {}
         }
     }
 

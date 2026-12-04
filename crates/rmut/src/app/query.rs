@@ -21,30 +21,19 @@ impl App {
     }
 
     pub(super) fn handle_query_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Char('j') | KeyCode::Down => {
-                if let Mode::Query { results, sel } = &mut self.mode {
-                    *sel = (*sel + 1).min(results.len().saturating_sub(1));
-                }
-            }
-            KeyCode::Char('k') | KeyCode::Up => {
-                if let Mode::Query { sel, .. } = &mut self.mode {
-                    *sel = sel.saturating_sub(1);
-                }
-            }
-            KeyCode::Char('q') | KeyCode::Esc => self.mode = Mode::Index,
-            KeyCode::Enter | KeyCode::Char('m') => {
-                let addr = match &self.mode {
-                    Mode::Query { results, sel } => results.get(*sel).cloned(),
-                    _ => None,
-                };
-                let Some(addr) = addr else { return };
+        let Mode::Query { results, sel } = &mut self.mode else {
+            return;
+        };
+        match rmut_front::list::key(key.code, sel, results.len(), Some('m')) {
+            rmut_front::list::ListKey::Stay => {}
+            rmut_front::list::ListKey::Close => self.mode = Mode::Index,
+            rmut_front::list::ListKey::Pick(at) => {
+                let addr = results[at].clone();
                 self.mode = Mode::Index;
                 // The normal compose chain, with To prefilled.
                 let ask = self.session.start_compose_to(&addr);
                 self.open_ask(ask);
             }
-            _ => {}
         }
     }
 
