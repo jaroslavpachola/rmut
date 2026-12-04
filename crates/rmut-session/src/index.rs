@@ -321,8 +321,7 @@ impl Session {
                     }
                 }
                 ThreadOp::Undelete => {
-                    self.msgs[i].env.file.flags.deleted = false;
-                    self.msgs[i].dirty = true;
+                    self.msgs[i].undelete();
                 }
                 ThreadOp::Tag => self.msgs[i].env.tagged = want_tag,
                 ThreadOp::Read => {

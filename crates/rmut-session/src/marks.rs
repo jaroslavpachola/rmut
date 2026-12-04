@@ -81,6 +81,7 @@ impl Session {
             is_new: m.env.file.is_new,
             tagged: m.env.tagged,
             dirty: m.dirty,
+            purge: m.purge,
         }
     }
 
@@ -131,6 +132,7 @@ impl Session {
             m.env.file.is_new = mark.is_new;
             m.env.tagged = mark.tagged;
             m.dirty = mark.dirty;
+            m.purge = mark.purge;
             restored += 1;
         }
         let mut failed = rewrite_failed;

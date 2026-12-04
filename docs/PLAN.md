@@ -3539,11 +3539,18 @@ Mail lost or wrong:
       switch mailbox or send) is what two scenarios hold. An e2e
       scenario copies with `j` typed during a slow fetch, and the old
       code copied the next message
-- [ ] `purge` survives undelete-pattern, undelete-(sub)thread, undo
+- [x] `purge` survives undelete-pattern, undelete-(sub)thread, undo
       and the pager's `u`, so a later plain delete skips $trash; the
       pager's `d` ignores $flag_safe and $delete_untag (it sets the
       flag itself instead of `DeleteRules::mark`). One `Deletion` on
       `Msg` and one way to delete and undelete
+      Done, without the new type: `Msg::undelete` takes the deletion
+      and the purge mark off together, and every undelete (the
+      function, by pattern, by thread, the pager's) is it; the undo
+      stack records `purge`, so undo puts a purge mark back with the
+      deletion it restores; the pager deletes through
+      `DeleteRules::mark`. A session test and a front test fail on
+      the old code
 - [ ] The IMAP `retry` wrapper says everything it wraps is idempotent,
       but APPEND, COPY and CREATE/DELETE/RENAME go through it: a drop
       after the server took the command duplicates the Fcc or copy

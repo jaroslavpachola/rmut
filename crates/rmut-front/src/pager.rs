@@ -153,8 +153,11 @@ pub fn apply(
             }
             if let Some(&i) = session.visible.get(session.sel) {
                 session.push_undo("delete", &[i]);
-                session.msgs[i].env.file.flags.deleted = true;
-                session.msgs[i].dirty = true;
+                // The index's rules: $flag_safe keeps a flagged
+                // message, $delete_untag takes the tag off.
+                if session.delete_rules().mark(&mut session.msgs[i]) {
+                    session.msgs[i].dirty = true;
+                }
             }
             // mutt's $resolve: on to the next undeleted, or out to the
             // index from the last message.
@@ -166,7 +169,15 @@ pub fn apply(
                 None => PagerEffect::Index,
             }
         }
-        Undelete => change_selected(session, "undelete", |file| file.flags.deleted = false),
+        Undelete => {
+            if !session.deny_readonly()
+                && let Some(&i) = session.visible.get(session.sel)
+            {
+                session.push_undo("undelete", &[i]);
+                session.msgs[i].undelete();
+            }
+            PagerEffect::Stay
+        }
         Flag => change_selected(session, "flag", |file| {
             file.flags.flagged = !file.flags.flagged;
         }),
@@ -762,6 +773,31 @@ mod tests {
             Some(PagerEffect::Stay)
         );
         assert!(flags(&s).0, "read-only: still deleted");
+    }
+
+    /// The pager deletes by the index's rules: $flag_safe keeps a
+    /// flagged message, $delete_untag takes the tag off, and undelete
+    /// takes a purge mark off with the deletion.
+    #[test]
+    fn the_pagers_delete_follows_the_index_rules() {
+        let (_dir, mut s) = session(3);
+        s.sel = 0;
+        s.config.mail.flag_safe = true;
+        let i = s.visible[0];
+        s.msgs[i].env.file.flags.flagged = true;
+        apply(&mut s, PagerAction::Delete, false);
+        assert!(!s.msgs[i].env.file.flags.deleted, "flag_safe kept it");
+        s.sel = 1;
+        let i = s.visible[1];
+        s.msgs[i].env.tagged = true;
+        apply(&mut s, PagerAction::Delete, false);
+        assert!(s.msgs[i].env.file.flags.deleted);
+        assert!(!s.msgs[i].env.tagged, "delete_untag");
+        s.sel = 1;
+        s.msgs[i].purge = true;
+        apply(&mut s, PagerAction::Undelete, false);
+        assert!(!s.msgs[i].env.file.flags.deleted);
+        assert!(!s.msgs[i].purge);
     }
 
     /// What the pager hands the session is the index function of the

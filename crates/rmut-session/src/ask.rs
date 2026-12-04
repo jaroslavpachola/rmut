@@ -271,10 +271,7 @@ impl PatternOp {
                 }
             }
             PatternOp::Undelete => {
-                if m.env.file.flags.deleted {
-                    m.env.file.flags.deleted = false;
-                    m.dirty = true;
-                }
+                m.undelete();
             }
             PatternOp::Tag => m.env.tagged = true,
             PatternOp::Untag => m.env.tagged = false,

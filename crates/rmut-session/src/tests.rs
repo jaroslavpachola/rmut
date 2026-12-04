@@ -2091,6 +2091,7 @@ fn the_undo_stack_keeps_its_bounds() {
                 is_new: false,
                 tagged: false,
                 dirty: false,
+                purge: false,
             })
             .collect(),
         sel: None,
@@ -2796,6 +2797,49 @@ fn purge_message_deletes_past_the_trash() {
     f.session.run_function(Function::Undelete, false, 10);
     assert!(!f.is_deleted("one"));
     assert!(!f.session.msgs[0].purge);
+}
+
+/// Every way back from purge-message takes the purge mark off with the
+/// deletion, so a later plain delete goes through $trash again:
+/// undelete-pattern, undelete-thread and undo as much as undelete.
+#[test]
+fn every_undelete_takes_the_purge_mark_off() {
+    let purged = |f: &mut Fixture| {
+        f.select("one");
+        f.session.run_function(Function::PurgeMessage, false, 10);
+        assert!(f.session.msgs[0].purge);
+    };
+    let mut f = Fixture::new(&["one"]);
+    purged(&mut f);
+    let ask = f.session.run_function(Function::UndeletePattern, false, 10);
+    let Outcome::Ask(ask) = ask else {
+        panic!("undelete-pattern asks for its pattern")
+    };
+    f.answer_line(Some(ask), "~A");
+    assert!(!f.is_deleted("one"));
+    assert!(!f.session.msgs[0].purge, "undelete-pattern");
+
+    let mut f = Fixture::new(&["one"]);
+    f.session.sort = SortKey::Threads;
+    f.session.apply_sort();
+    purged(&mut f);
+    f.select("one");
+    f.session.run_function(Function::UndeleteThread, false, 10);
+    assert!(!f.is_deleted("one"));
+    assert!(!f.session.msgs[0].purge, "undelete-thread");
+
+    let mut f = Fixture::new(&["one"]);
+    purged(&mut f);
+    f.session.run_function(Function::Undo, false, 10);
+    assert!(!f.is_deleted("one"));
+    assert!(!f.session.msgs[0].purge, "undo");
+    // And undo puts a purge mark back with the deletion it restores.
+    f.select("one");
+    f.session.run_function(Function::PurgeMessage, false, 10);
+    f.session.run_function(Function::Undelete, false, 10);
+    f.session.run_function(Function::Undo, false, 10);
+    assert!(f.is_deleted("one"));
+    assert!(f.session.msgs[0].purge, "undo of undelete");
 }
 
 #[test]

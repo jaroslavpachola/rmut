@@ -70,6 +70,20 @@ impl Msg {
     pub fn pending(&self) -> bool {
         self.dirty || self.env.file.flags.deleted
     }
+
+    /// Take the deletion off, and the purge mark with it, so a later
+    /// plain delete goes through $trash again. Every undelete (the
+    /// function, by pattern, by thread, the pager's) is this one.
+    /// Whether the message changed; a change is marked for the sync.
+    pub fn undelete(&mut self) -> bool {
+        let changed = self.env.file.flags.deleted || self.purge;
+        if changed {
+            self.env.file.flags.deleted = false;
+            self.purge = false;
+            self.dirty = true;
+        }
+        changed
+    }
 }
 
 /// One message's state before a step touched it. The path is the
@@ -82,6 +96,9 @@ pub struct MsgMark {
     pub is_new: bool,
     pub tagged: bool,
     pub dirty: bool,
+    /// purge-message's mark, which an undo puts back with the
+    /// deletion it restores.
+    pub purge: bool,
 }
 
 /// One undoable step: what it was, the messages as they stood before

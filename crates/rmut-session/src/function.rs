@@ -334,8 +334,7 @@ impl Session {
                 })
             }
             Undelete => self.mark_selected(tagged, "undelete", |m| {
-                m.env.file.flags.deleted = false;
-                m.purge = false;
+                m.undelete();
             }),
             PurgeMessage => {
                 let rules = self.delete_rules();
