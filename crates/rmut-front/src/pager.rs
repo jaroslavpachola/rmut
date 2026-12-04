@@ -606,6 +606,21 @@ pub fn recenter(top: usize, sel: usize, rows: usize, max: usize, menu: Menu) -> 
 
 pub use rmut_core::links::link_spans;
 
+/// mutt's skip-quoted (S): the first row after the next quoted block
+/// from `scroll`, held to `max_scroll` (but never back above where it
+/// is); None when there is no more quoted text.
+pub fn skip_quoted(rows: &[Row], scroll: usize, max_scroll: usize) -> Option<usize> {
+    let quoted = |i: usize| matches!(rows[i].kind, RowKind::Quoted(_));
+    let mut i = scroll;
+    while i < rows.len() && !quoted(i) {
+        i += 1;
+    }
+    while i < rows.len() && quoted(i) {
+        i += 1;
+    }
+    (i < rows.len()).then(|| i.min(max_scroll.max(scroll)))
+}
+
 /// Where `n`/`N` lands in a pager: the first line it scrolls to, and
 /// the note when the search went round the end.
 #[derive(Debug, PartialEq, Eq)]

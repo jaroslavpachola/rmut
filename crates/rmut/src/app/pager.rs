@@ -232,20 +232,9 @@ impl App {
                     ),
                     pager.hide_quoted,
                 );
-                let quoted =
-                    |i: usize| matches!(rows[i].kind, rmut_front::pager::RowKind::Quoted(_));
-                // Past the next quoted block: find it, then leave it.
-                let mut i = pager.scroll;
-                while i < rows.len() && !quoted(i) {
-                    i += 1;
-                }
-                while i < rows.len() && quoted(i) {
-                    i += 1;
-                }
-                if i < rows.len() {
-                    pager.scroll = i.min(max_scroll.max(pager.scroll));
-                } else {
-                    self.error("No more quoted text.");
+                match rmut_front::pager::skip_quoted(&rows, pager.scroll, max_scroll) {
+                    Some(at) => pager.scroll = at,
+                    None => self.error("No more quoted text."),
                 }
             }
         }

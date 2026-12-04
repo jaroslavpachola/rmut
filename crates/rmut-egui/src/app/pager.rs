@@ -96,6 +96,27 @@ impl Gui {
 
     /// The pager's own page: the mini-index (pager.index_lines)
     /// shrinks the viewport, and $pager_context keeps overlap.
+    /// The pager's rows as text, at the width it lays them out to.
+    #[cfg(test)]
+    pub(crate) fn pager_row_texts(&self) -> Vec<String> {
+        let Mode::Pager(pager) = &self.mode else {
+            return Vec::new();
+        };
+        let width = rmut_front::status::pager_wrap(&self.session.config, self.view_size.1);
+        pager
+            .rows
+            .rows(
+                &pager.view,
+                width,
+                pager.full_headers,
+                &PagerStyle::of(&self.session.config, &self.session.quote_re),
+                pager.hide_quoted,
+            )
+            .iter()
+            .map(|row| row.text.clone())
+            .collect()
+    }
+
     pub(super) fn pager_page(&self) -> usize {
         self.view_size
             .0
@@ -155,6 +176,7 @@ impl Gui {
             .saturating_sub(self.session.config.pager.context)
             .max(1);
         let total = self.pager_lines();
+        let width = rmut_front::status::pager_wrap(&self.session.config, self.view_size.1);
         let Mode::Pager(pager) = &mut self.mode else {
             return;
         };
@@ -199,7 +221,18 @@ impl Gui {
             PagerAction::Bottom => pager.scroll = to(Scroll::Bottom),
             PagerAction::ToggleQuoted => {
                 pager.hide_quoted = !pager.hide_quoted;
-                pager.scroll = 0;
+                // The row count changed: keep the place, in range.
+                let lines = pager
+                    .rows
+                    .rows(
+                        &pager.view,
+                        width,
+                        pager.full_headers,
+                        &PagerStyle::of(&self.session.config, &self.session.quote_re),
+                        pager.hide_quoted,
+                    )
+                    .len();
+                pager.scroll = pager.scroll.min(lines.saturating_sub(page));
             }
             PagerAction::Headers => {
                 pager.full_headers = !pager.full_headers;
@@ -242,7 +275,19 @@ impl Gui {
                     });
                 }
             }
-            PagerAction::SkipQuoted => self.not_yet("skip-quoted"),
+            PagerAction::SkipQuoted => {
+                let rows = pager.rows.rows(
+                    &pager.view,
+                    width,
+                    pager.full_headers,
+                    &PagerStyle::of(&self.session.config, &self.session.quote_re),
+                    pager.hide_quoted,
+                );
+                match rmut_front::pager::skip_quoted(&rows, pager.scroll, max_scroll) {
+                    Some(at) => pager.scroll = at,
+                    None => self.error("No more quoted text."),
+                }
+            }
             // Handed to the session above.
             PagerAction::Undo
             | PagerAction::Redraw

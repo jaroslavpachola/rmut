@@ -82,6 +82,37 @@ fn index_keys_move_and_open_the_pager() {
     assert!(matches!(gui.mode, Mode::Index), "q returns to the index");
 }
 
+/// The pager's quoted-text keys work in the window as in the
+/// terminal: S scrolls past the next quoted block, and T hides the
+/// quotes without losing the place.
+#[test]
+fn the_pager_skips_and_folds_quoted_text() {
+    let (dir, mut gui) = fixture(&["one"]);
+    let mut body: String = (1..=30).map(|n| format!("line {n}\n")).collect();
+    body += "> quoted a\n> quoted b\nmy answer\n";
+    body += &(31..=80).map(|n| format!("line {n}\n")).collect::<String>();
+    let path = dir.path().join("cur").join("0000.rmut:2,");
+    let text = fs::read_to_string(&path)
+        .unwrap()
+        .replace("body of one\n", &body);
+    fs::write(&path, text).unwrap();
+    gui.view_size = (10, 80);
+    key(&mut gui, KeyCode::Enter);
+    press(&mut gui, "S");
+    let Mode::Pager(pager) = &gui.mode else {
+        panic!("the pager");
+    };
+    let rows = gui.pager_row_texts();
+    assert_eq!(rows[pager.scroll], "my answer", "{:?}", gui.notice());
+    let at = pager.scroll;
+    press(&mut gui, "T");
+    let Mode::Pager(pager) = &gui.mode else {
+        panic!("the pager");
+    };
+    assert!(pager.hide_quoted);
+    assert_eq!(pager.scroll, at, "the place kept");
+}
+
 #[test]
 fn minus_r_never_writes() {
     let dir = tempfile::tempdir().unwrap();
