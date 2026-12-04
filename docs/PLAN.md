@@ -3888,7 +3888,7 @@ Decisions, made going in:
       Outside the index and pager the footer shows mutt's line as
       plain secondary text
 
-## R123: compose and settings (done, unreleased)
+## R123: compose and settings (done, 2.33.0)
 
 - [x] The compose menu as a form: header rows edited in place (the
       same prompts underneath), attachments as cards, Send primary
@@ -4572,6 +4572,22 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.33.0 (released 2026-12-04)
+
+The last of the window's modernization (R123).
+
+- The compose menu is a form: click a header to change it (the same
+  question its key asks), attachments are cards whose "inline" and
+  "delete after sending" marks toggle with a click, and Send, Edit,
+  Attach, Detach, Postpone and Cancel are buttons.
+- Preferences is a settings window with Appearance, Reading and
+  Compose sections, the look, colors and layout among them, and a
+  preview of the colors as you choose them.
+- Fixed: applying Preferences no longer fixes the window's colors
+  to the old dark pair; your own background and text are a choice
+  of their own, and otherwise the light, dark or system palette
+  holds.
 
 ## 2.32.0 (released 2026-12-04)
 
