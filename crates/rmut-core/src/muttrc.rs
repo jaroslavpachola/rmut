@@ -9,11 +9,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use crate::command::header_named;
+use crate::command::Command;
 use crate::command::{Slot, slot};
 use crate::config::{
-    Account, AuthKind, ColorRule, Config, CryptHook, FccHook, FolderHook, IdentityRule,
-    MessageHook, Quad,
+    Account, AuthKind, Config, CryptHook, FccHook, FolderHook, IdentityRule, MessageHook, Quad,
 };
 
 /// Parsed import: the TOML text plus the alias lines found, in
@@ -120,44 +119,22 @@ fn parse_into(text: &str, dir: &Path, depth: usize, st: &mut State) {
                     st.cfg.mail.subscribed.retain(|l| l != t);
                 }
             }
-            "alternates" => {
-                for t in &tokens[1..] {
-                    if !st.cfg.mail.alternates.contains(t) {
-                        st.cfg.mail.alternates.push(t.clone());
-                    }
-                }
-            }
-            "unalternates" => {
-                for t in &tokens[1..] {
-                    if t == "*" {
-                        st.cfg.mail.alternates.clear();
-                    } else {
-                        st.cfg.mail.alternates.retain(|a| a != t);
-                    }
-                }
-            }
+            // What `:` runs too, run the same way.
+            "alternates" => st.apply(Command::Alternates(tokens[1..].to_vec()), &line),
+            "unalternates" => st.apply(Command::Unalternates(tokens[1..].to_vec()), &line),
             // The value carries colons and spaces, so it is taken off
             // the raw line rather than from the tokens.
             "my_hdr" => {
                 let rest = line["my_hdr".len()..].trim().trim_matches('"').to_string();
                 if rest.contains(':') {
-                    st.set_my_hdr(rest);
+                    st.apply(Command::MyHdr(rest), &line);
                 } else {
                     st.skip(&line, "my_hdr needs a \"Name: value\" header line");
                 }
             }
-            "unmy_hdr" => {
-                for t in &tokens[1..] {
-                    if t == "*" {
-                        st.cfg.mail.my_hdr.clear();
-                    } else {
-                        let name = t.trim_end_matches(':');
-                        st.cfg.mail.my_hdr.retain(|h| !header_named(h, name));
-                    }
-                }
-            }
-            "ignore" => extend(&mut st.cfg.pager.ignore, &tokens[1..], |t| t),
-            "unignore" => extend(&mut st.cfg.pager.unignore, &tokens[1..], |t| t),
+            "unmy_hdr" => st.apply(Command::UnMyHdr(tokens[1..].to_vec()), &line),
+            "ignore" => st.apply(Command::Ignore(tokens[1..].to_vec()), &line),
+            "unignore" => st.apply(Command::Unignore(tokens[1..].to_vec()), &line),
             "hdr_order" => extend(&mut st.cfg.pager.hdr_order, &tokens[1..], |t| {
                 t.trim_end_matches(':')
             }),
@@ -169,19 +146,9 @@ fn parse_into(text: &str, dir: &Path, depth: usize, st: &mut State) {
                     st.auto_view(cmd == "auto_view", mime, &line);
                 }
             }
-            "alternative_order" | "unalternative_order" => {
-                for mime in &tokens[1..] {
-                    let mime = mime.to_lowercase();
-                    if cmd == "alternative_order" {
-                        if !st.cfg.pager.alternative_order.contains(&mime) {
-                            st.cfg.pager.alternative_order.push(mime);
-                        }
-                    } else if mime == "*" {
-                        st.cfg.pager.alternative_order.clear();
-                    } else {
-                        st.cfg.pager.alternative_order.retain(|t| *t != mime);
-                    }
-                }
+            "alternative_order" => st.apply(Command::AlternativeOrder(tokens[1..].to_vec()), &line),
+            "unalternative_order" => {
+                st.apply(Command::UnAlternativeOrder(tokens[1..].to_vec()), &line)
             }
             "folder-hook" | "send-hook" => {
                 let folder_hook = cmd == "folder-hook";
@@ -516,15 +483,12 @@ impl State {
         self.skipped.push(format!("{line}  ({why})"));
     }
 
-    /// mutt keeps one my_hdr per header name: a later line for the
-    /// same header replaces the earlier one.
-    fn set_my_hdr(&mut self, entry: String) {
-        let Some((name, _)) = entry.split_once(':') else {
-            return;
-        };
-        let name = name.trim().to_string();
-        self.cfg.mail.my_hdr.retain(|h| !header_named(h, &name));
-        self.cfg.mail.my_hdr.push(entry);
+    /// A line `:` would also take, applied as `:` applies it; what it
+    /// refuses is reported as not imported, with its reason.
+    fn apply(&mut self, cmd: Command, line: &str) {
+        if let Err(why) = crate::command::apply(&mut self.cfg, &cmd) {
+            self.skip(line, &why);
+        }
     }
 
     /// Write `key` in `section` even when it holds rmut's default.
@@ -1542,66 +1506,21 @@ impl State {
         }
     }
 
+    /// `color OBJECT FG BG [PATTERN]`, through `:`'s own: the pattern
+    /// is the one token mutt takes, and a pattern or regex that does
+    /// not parse is reported rather than imported.
     fn color(&mut self, args: &[String], line: &str) {
         let (Some(object), Some(fg), Some(bg)) = (args.first(), args.get(1), args.get(2)) else {
             self.skip(line, "unrecognized color syntax");
             return;
         };
-        let fg = convert_color(fg);
-        let bg = convert_color(bg);
-        // rmut's index slots take one color; when the foreground says
-        // nothing (black/white/default on a colored background), the
-        // background is what the user actually sees.
-        let vivid = if matches!(fg.as_str(), "black" | "white" | "default") && bg != "default" {
-            bg.clone()
-        } else {
-            fg.clone()
+        let cmd = Command::Color {
+            object: object.clone(),
+            fg: fg.clone(),
+            bg: bg.clone(),
+            pattern: args.get(3).cloned(),
         };
-        // `color quoted` / `color quotedN`: the depth palette.
-        if let Some(n) = object.strip_prefix("quoted")
-            && let Ok(depth) = if n.is_empty() { Ok(0usize) } else { n.parse() }
-        {
-            let key = match depth {
-                0 => "quoted".to_string(),
-                n => format!("quoted{n}"),
-            };
-            self.cfg.colors.insert(key, vivid);
-            return;
-        }
-        let colors = &mut self.cfg.colors;
-        let mut put = |key: &str, value: &String| {
-            colors.insert(key.to_string(), value.clone());
-        };
-        match (object.as_str(), args.get(3).map(String::as_str)) {
-            ("status", _) => {
-                put("status_fg", &fg);
-                put("status_bg", &bg);
-            }
-            ("search", _) => {
-                if fg != "default" {
-                    put("search_fg", &fg);
-                }
-                if bg != "default" {
-                    put("search_bg", &bg);
-                }
-            }
-            ("body", Some(regex)) => self.cfg.color_body.push(rule(regex, &fg, &bg)),
-            ("header" | "hdrdefault", _) => put("header", &fg),
-            ("error", _) => put("error", &vivid),
-            // rmut has a slot of its own for these three, but a slot
-            // carries one colour: a line that paints a background as
-            // well keeps both, as a rule, which is what it looked
-            // like in mutt.
-            ("index", Some("~D")) if bg == "default" => put("deleted", &vivid),
-            ("index", Some("~F")) if bg == "default" => put("flagged", &vivid),
-            ("index", Some("~T")) if bg == "default" => put("tagged", &vivid),
-            // Any other pattern rmut's engine parses becomes a
-            // [[color_index]] rule.
-            ("index", Some(pattern)) if crate::pattern::parse(pattern).is_ok() => {
-                self.cfg.color_index.push(rule(pattern, &fg, &bg));
-            }
-            _ => self.skip(line, "no rmut color slot"),
-        }
+        self.apply(cmd, line);
     }
 
     // ---- output ----
@@ -2018,17 +1937,6 @@ fn convert_sequence(seq: &str) -> Option<String> {
     Some(out)
 }
 
-/// A `[[color_index]]` / `[[color_body]]` rule; mutt's "default"
-/// means no color of its own, which is an unset one here.
-fn rule(pattern: &str, fg: &str, bg: &str) -> ColorRule {
-    let color = |c: &str| (c != "default").then(|| c.to_string());
-    ColorRule {
-        pattern: pattern.to_string(),
-        fg: color(fg),
-        bg: color(bg),
-    }
-}
-
 /// mutt "bright" colors are close to ratatui's "light" family.
 pub(crate) fn convert_color(name: &str) -> String {
     match name.strip_prefix("bright") {
@@ -2365,7 +2273,7 @@ mod tests {
             cfg.ui.status_format.as_deref(),
             Some("-%r- %f [%m msgs%?t?, %t tagged?]")
         );
-        assert!(toml.contains("no rmut color slot"), "{toml}");
+        assert!(toml.contains("bad pattern: ~X"), "{toml}");
     }
 
     #[test]
@@ -2485,6 +2393,29 @@ mod tests {
         assert!(toml.contains("# not imported:"));
         assert!(toml.contains("bind index gg first-entry"));
         assert!(toml.contains("bind index Z frobnicate"));
+    }
+
+    /// The importer reads these lines as `:` does: a later `ignore`
+    /// takes back an earlier `unignore`, and a body regex that does
+    /// not compile is reported rather than imported.
+    #[test]
+    fn imported_lines_mean_what_they_mean_at_the_prompt() {
+        let (cfg, toml) = to_config(concat!(
+            "unignore X-Mailer:\n",
+            "ignore x-mailer\n",
+            "color body red default \"(unclosed\"\n",
+        ));
+        assert_eq!(
+            cfg.pager.ignore.as_deref(),
+            Some(&["x-mailer".to_string()][..])
+        );
+        assert!(
+            cfg.pager.unignore.as_deref().unwrap_or_default().is_empty(),
+            "{:?}",
+            cfg.pager.unignore
+        );
+        assert!(cfg.color_body.is_empty(), "{:?}", cfg.color_body);
+        assert!(toml.contains("color body red default"), "{toml}");
     }
 
     #[test]
