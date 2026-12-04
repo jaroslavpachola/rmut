@@ -2932,6 +2932,31 @@ fn the_header_cache_goes_where_the_config_says() {
     assert_eq!(files.len(), 1, "{}", headers.display());
 }
 
+/// Every sort order the session reads from the config, `:set sort`
+/// takes too: the two lists are kept by hand, in two crates.
+#[test]
+fn set_sort_takes_every_order_the_session_reads() {
+    let mut f = Fixture::new(&["one"]);
+    for name in [
+        "date",
+        "date-sent",
+        "date-received",
+        "from",
+        "subject",
+        "size",
+        "threads",
+        "label",
+        "to",
+        "unsorted",
+        "mailbox-order",
+    ] {
+        assert!(crate::parse_sort(name).is_some(), "{name}");
+        let run = f.session.run_command_line(&format!("set sort={name}"));
+        assert!(run.reports.is_empty(), "{name}: {:?}", run.reports);
+        assert!(!f.log.said("sort order"), "{name}: {}", f.log.last_text());
+    }
+}
+
 #[test]
 fn next_unread_mailbox_finds_the_next_with_new_mail() {
     let quiet = tempfile::tempdir().unwrap();

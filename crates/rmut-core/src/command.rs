@@ -10,7 +10,7 @@
 //! [`Config`] half.
 
 use crate::config::{ColorRule, Config};
-use crate::muttrc::{assignments, convert_color, is_yes, split_from, tokenize};
+use crate::muttrc::{convert_color, is_yes, set_arguments, split_from, tokenize};
 
 /// Which key table a `bind`/`macro` targets. `Generic` is mutt's
 /// catch-all menu, applied to both of rmut's tables.
@@ -129,7 +129,7 @@ pub fn parse(line: &str) -> Result<Vec<Command>, String> {
             if args.is_empty() {
                 return Err("set what?".into());
             }
-            Ok(assignments(args).into_iter().map(one_set).collect())
+            Ok(set_arguments(args).into_iter().map(one_set).collect())
         }
         "unset" => want(args, "unset what?").map(|names| {
             names
@@ -297,17 +297,20 @@ fn want(args: &[String], msg: &str) -> Result<Vec<String>, String> {
 
 /// One `set` assignment, decoding mutt's `no`/`inv` prefixes and the
 /// trailing `?` that [`assignments`] leaves on the name.
-fn one_set((name, value): (String, String)) -> Command {
+fn one_set((name, value): (String, Option<String>)) -> Command {
     if let Some(base) = name.strip_suffix('?') {
         return Command::Query(base.to_string());
     }
     if let Some(base) = name.strip_prefix("inv") {
         return Command::Toggle(base.to_string());
     }
-    if value == "no" {
-        return Command::Unset(name);
+    match value {
+        // `noname`: mutt's unset.
+        None => Command::Unset(name),
+        // `name=no` is a value: a flag or quadoption reads it as off,
+        // a text option keeps the word.
+        Some(value) => Command::Set { name, value },
     }
-    Command::Set { name, value }
 }
 
 /// A settable option as a mutable handle into the live config.
@@ -468,9 +471,22 @@ pub(crate) fn slot<'a>(cfg: &'a mut Config, name: &str) -> Option<Slot<'a>> {
     })
 }
 
-/// Sort orders the index understands, shared by `set sort` and the
-/// config loader's own vocabulary.
-const SORTS: [&str; 5] = ["date", "from", "subject", "size", "threads"];
+/// The sort orders `:set sort` accepts: what the session's
+/// `parse_sort` reads from the config and the importer writes, kept to
+/// the same list by hand (a test holds them together).
+const SORTS: [&str; 11] = [
+    "date",
+    "date-sent",
+    "date-received",
+    "from",
+    "subject",
+    "size",
+    "threads",
+    "label",
+    "to",
+    "unsorted",
+    "mailbox-order",
+];
 
 /// Apply the [`Config`] half of a command. `Ok(Some(text))` is a
 /// message for the status line (a query's answer); `Ok(None)` is a
@@ -635,7 +651,9 @@ fn set(cfg: &mut Config, name: &str, value: &str) -> Result<(), String> {
         let known = if name == "sort" {
             SORTS.contains(&base)
         } else {
-            base == "last-date-sent" || base == "date"
+            // mutt's $sort_aux takes any order, and `last-` in front
+            // of one orders threads by their newest message.
+            SORTS.contains(&base.strip_prefix("last-").unwrap_or(base))
         };
         if !known {
             return Err(format!("no such sort order {value:?}"));
@@ -956,6 +974,47 @@ mod tests {
         let mut cmds = parse(line).expect("parses");
         assert_eq!(cmds.len(), 1, "{line:?} yielded {cmds:?}");
         cmds.pop().unwrap()
+    }
+
+    /// `no` in front of a name is mutt's unset only when what follows
+    /// it is the option: notmuch is an option of its own. And `=no` is
+    /// a value, which a text option keeps and a flag reads as off.
+    #[test]
+    fn set_tells_a_no_prefix_from_a_name_and_a_value() {
+        let mut cfg = Config::default();
+        let run = |cfg: &mut Config, line: &str| {
+            for cmd in parse(line).expect(line) {
+                apply(cfg, &cmd).expect(line);
+            }
+        };
+        run(&mut cfg, "set notmuch");
+        assert_eq!(cfg.mail.notmuch, Some(true));
+        assert_eq!(one("set notmuch?"), Command::Query("notmuch".into()));
+        run(&mut cfg, "set nonotmuch");
+        assert_eq!(cfg.mail.notmuch, Some(false));
+        run(&mut cfg, "set indent_string=no");
+        assert_eq!(cfg.mail.indent_string.as_deref(), Some("no"));
+        run(&mut cfg, "set metoo=no");
+        assert!(!cfg.mail.metoo);
+        run(&mut cfg, "set nometoo");
+        assert!(!cfg.mail.metoo);
+    }
+
+    /// `:set sort` takes every order the config and the importer do.
+    #[test]
+    fn set_sort_takes_what_the_config_takes() {
+        let mut cfg = Config::default();
+        for line in [
+            "set sort=label",
+            "set sort=reverse-to",
+            "set sort=date-received",
+            "set sort=mailbox-order",
+            "set sort_aux=last-date-received",
+            "set sort_aux=reverse-date-sent",
+        ] {
+            apply(&mut cfg, &one(line)).expect(line);
+        }
+        assert!(apply(&mut cfg, &one("set sort=nonsense")).is_err());
     }
 
     #[test]

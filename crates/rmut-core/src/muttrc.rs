@@ -333,37 +333,55 @@ pub(crate) fn tokenize(line: &str) -> Vec<String> {
 }
 
 /// `set` arguments as (name, value) pairs: `a=b`, `a = b`, `a =b`,
-/// `a= b`, and bare booleans `a` / `noa`.
+/// `a= b`, and bare booleans `a` / `noa`, the last read as `a=no`.
 pub(crate) fn assignments(tokens: &[String]) -> Vec<(String, String)> {
+    set_arguments(tokens)
+        .into_iter()
+        .map(|(name, value)| (name, value.unwrap_or_else(|| "no".into())))
+        .collect()
+}
+
+/// `set` arguments with mutt's `no` prefix kept apart from a value:
+/// `noa` is (a, None), an unset, where `a=no` is (a, Some("no")), a
+/// value a text option keeps. The prefix is only one when what
+/// follows it is the option: `notmuch` is an option of its own.
+pub(crate) fn set_arguments(tokens: &[String]) -> Vec<(String, Option<String>)> {
+    let is_option = |name: &str| {
+        let name = name.strip_suffix('?').unwrap_or(name);
+        crate::command::slot(&mut Config::default(), name).is_some()
+    };
     let mut out = Vec::new();
     let mut i = 0;
     while i < tokens.len() {
         let t = &tokens[i];
         if let Some((name, value)) = t.split_once('=') {
             if !name.is_empty() && !value.is_empty() {
-                out.push((name.to_string(), value.to_string()));
+                out.push((name.to_string(), Some(value.to_string())));
                 i += 1;
             } else if !name.is_empty() {
                 // "name=" with the value in the next token.
                 out.push((
                     name.to_string(),
-                    tokens.get(i + 1).cloned().unwrap_or_default(),
+                    Some(tokens.get(i + 1).cloned().unwrap_or_default()),
                 ));
                 i += 2;
             } else {
                 i += 1;
             }
         } else if tokens.get(i + 1).map(String::as_str) == Some("=") {
-            out.push((t.clone(), tokens.get(i + 2).cloned().unwrap_or_default()));
+            out.push((
+                t.clone(),
+                Some(tokens.get(i + 2).cloned().unwrap_or_default()),
+            ));
             i += 3;
         } else if let Some(v) = tokens.get(i + 1).and_then(|n| n.strip_prefix('=')) {
-            out.push((t.clone(), v.to_string()));
+            out.push((t.clone(), Some(v.to_string())));
             i += 2;
-        } else if let Some(name) = t.strip_prefix("no") {
-            out.push((name.to_string(), "no".into()));
+        } else if let Some(name) = t.strip_prefix("no").filter(|_| !is_option(t)) {
+            out.push((name.to_string(), None));
             i += 1;
         } else {
-            out.push((t.clone(), "yes".into()));
+            out.push((t.clone(), Some("yes".into())));
             i += 1;
         }
     }

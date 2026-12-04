@@ -3685,9 +3685,17 @@ The screen and the config:
       Done: the command line refreshes the sidebar when a setting
       shows it, as the window did. An e2e scenario fails on the old
       code
-- [ ] `set notmuch` parses as `no` + `tmuch`; `set X=no` unsets a text
+- [x] `set notmuch` parses as `no` + `tmuch`; `set X=no` unsets a text
       option; `:set sort` and `sort_aux` refuse values the config and
       importer accept
+      Done: `set_arguments` keeps mutt's `no` prefix apart from a value,
+      and only when what follows it is the option (the importer still
+      reads both as before, through `assignments`); `X=no` is a value,
+      off for a flag or quadoption and the word for a text option.
+      `:set sort` takes all eleven orders `parse_sort` reads, and
+      `sort_aux` any of them with `last-` in front. Two core tests
+      fail on the old code; a session test holds the two sort lists
+      together
 - [ ] An unreadable config (permissions, a directory, bad UTF-8)
       starts with defaults and no warning
 - [ ] IDLE treats keepalives (`* OK Still here`) as changes, and
