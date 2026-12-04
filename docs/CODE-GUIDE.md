@@ -1,6 +1,6 @@
 # rmut code guide: Rust through a real mail client
 
-Written against rmut 2.23.0 (tag `v2.23.0`); R108 to R116 have since fixed much of what it lists, and `docs/PLAN.md` (Code health) says which.
+Written against rmut 2.23.0 (tag `v2.23.0`); R108 to R118 have since fixed most of what it lists. Each shortcoming below now says whether it is **fixed** (and where to look) or **open**; the teaching text and its line numbers are left as they were, so search for the quoted code. `docs/PLAN.md` (Code health, R108 to R118) has the detail.
 
 ## How to read this guide
 
@@ -47,7 +47,7 @@ rmut is a Cargo workspace. The root `Cargo.toml` holds the shared version, the e
 
 Both front ends also call `rmut-session` and `rmut-core` directly. Results never go up as UI calls; they go up as values that the front end chooses how to show.
 
-On top of that come about 6,300 lines of Python end-to-end tests in `tests/e2e/run.py`, which drive the real terminal binary.
+On top of that come about 7,000 lines of Python end-to-end tests in `tests/e2e/run.py`, which drive the real terminal binary.
 
 The layering is the first lesson. Anything that can be tested without a screen is pushed down into a crate that has no screen. `rmut-session` tells the front end *what* happened, as notices and operations, and never *how* to show it. That is why two very different UI toolkits can sit on one session. Section 7 shows how the contract works.
 
@@ -620,15 +620,15 @@ The fix follows the pattern the code already uses for the index. Move the messag
 
 ## Testing
 
-rmut has 591 `#[test]` functions and 101 end-to-end scenarios, and it tests at every layer except one. The layering from section 1 pays off here: the more logic sits below the UI, the more of it plain unit tests can reach.
+rmut has 682 `#[test]` functions and 115 end-to-end scenarios (591 and 101 at 2.23.0), and it tests at every layer except one. The layering from section 1 pays off here: the more logic sits below the UI, the more of it plain unit tests can reach.
 
 | Crate | `#[test]`s | Style |
 | --- | --- | --- |
-| `rmut-core` | 344 | Unit tests in each file, scripted fake IMAP and SMTP servers |
-| `rmut-session` | 135 | A temp-maildir fixture with a recording notice sink |
-| `rmut-egui` | 63 | `egui_kittest`: a headless window driven by simulated input |
-| `rmut-front` | 48 | Pure unit tests (keymap, wrapping, copy) |
-| `rmut` (terminal) | 1 | Almost entirely covered by the Python e2e suite |
+| `rmut-core` | 384 | Unit tests in each file, scripted fake IMAP and SMTP servers |
+| `rmut-session` | 156 | A temp-maildir fixture with a recording notice sink |
+| `rmut-egui` | 74 | `egui_kittest`: a headless window driven by simulated input |
+| `rmut-front` | 66 | Unit tests over a shared temp-maildir session (`testing.rs`) |
+| `rmut` (terminal) | 2 | Almost entirely covered by the Python e2e suite |
 
 ### Make time and places injectable
 
@@ -682,7 +682,7 @@ harness.step();
 
 ### End-to-end through a real terminal
 
-`tests/e2e/run.py` (6,347 lines of Python) starts the real binary under a pseudo-terminal with `pty.fork()`, at 30 × 160, with `RMUT_CONFIG` and the XDG directories pointed at a temp dir. It types keys, strips ANSI codes from the output and asserts on the screen text and on the maildir files on disk. In-process `FakeImap` and `FakeSmtp` servers stand in for the network.
+`tests/e2e/run.py` (about 7,000 lines of Python) starts the real binary under a pseudo-terminal with `pty.fork()`, at 30 × 160, with `RMUT_CONFIG` and the XDG directories pointed at a temp dir. It types keys, strips ANSI codes from the output and asserts on the screen text and on the maildir files on disk. In-process `FakeImap` and `FakeSmtp` servers stand in for the network.
 
 One trick is worth knowing if you ever test a TUI. ratatui redraws only the cells that changed, so the raw output never contains the full screen. The harness forces a full repaint by resizing the pty from 160 to 159 columns and back (`_force_redraw`, `run.py:157`).
 
@@ -690,14 +690,14 @@ All fixtures use generic data (`jane@example.com`, `sam@example.com`). That is a
 
 ### Where it falls short
 
-- **The terminal crate has one unit test,** and `crates/rmut/src/app.rs:3885` holds an empty `mod tests {}`. Its logic is checked only end to end, which is slow and tells you *that* something broke, not *where*. `parse_args` takes `impl Iterator<Item = String>`, which was clearly designed to be fed a test vector, yet no test does so.
-- **Environment variables changed in parallel tests.** `crates/rmut-egui/src/chooser.rs:201` calls `unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", ..) }`. Cargo runs tests on several threads, and other tests read the environment at the same time, which is a data race in glibc. That is exactly why edition 2024 made `set_var` `unsafe`. Pass the address to the zbus builder instead. `crates/rmut-core/src/remote.rs:944` has the same pattern behind a lock that covers only some readers.
-- **No cleanup on failure.** If an assertion fails in the chooser test, the `dbus-daemon` it started keeps running. Wrap the child in a guard struct whose `Drop` kills it, the same way `TempDir` cleans up.
-- **A behaviour drift with no test.** The window's missing attachment-view check from section 7 would have been caught by one test per front end for "`d` in a part view is refused". Shared behaviour moved into `rmut-front` needs that test only once.
+- **Open. The terminal crate has two unit tests,** and `crates/rmut/src/app.rs:3885` holds an empty `mod tests {}`. Its logic is checked only end to end, which is slow and tells you *that* something broke, not *where*. `parse_args` takes `impl Iterator<Item = String>`, which was clearly designed to be fed a test vector, yet no test does so.
+- **Fixed: environment variables changed in parallel tests.** The chooser test now hands the private bus's address to zbus, and `remote.rs` no longer sets the environment. What was wrong: `crates/rmut-egui/src/chooser.rs:201` calls `unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", ..) }`. Cargo runs tests on several threads, and other tests read the environment at the same time, which is a data race in glibc. That is exactly why edition 2024 made `set_var` `unsafe`. Pass the address to the zbus builder instead. `crates/rmut-core/src/remote.rs:944` has the same pattern behind a lock that covers only some readers.
+- **Fixed: no cleanup on failure.** `chooser.rs`'s `Daemon` guard kills and reaps the daemon. What was wrong: If an assertion fails in the chooser test, the `dbus-daemon` it started keeps running. Wrap the child in a guard struct whose `Drop` kills it, the same way `TempDir` cleans up.
+- **Fixed: a behaviour drift with no test.** `rmut_front::pager::apply` makes the message actions for both front ends, and its test refuses each one in a part view. What was wrong: The window's missing attachment-view check from section 7 would have been caught by one test per front end for "`d` in a part view is refused". Shared behaviour moved into `rmut-front` needs that test only once.
 
 ## Tooling and project hygiene
 
-One command, `just check`, runs the tests, clippy with `-D warnings`, a `cargo fmt --check` and the end-to-end suite. CI runs the same recipe on every push. Default clippy is clean across the workspace. That single gate is the most copyable habit in the repo: what CI checks is exactly what you can check locally.
+One command, `just check`, runs the tests, clippy with `-D warnings`, a `cargo fmt --check`, rustdoc with `-D warnings` and the end-to-end suite. CI runs the same recipe on every push, after `cargo fetch --locked` (so `Cargo.lock` must match `Cargo.toml`), on a pinned toolchain so that a new clippy arrives with a deliberate bump; a second job checks the workspace on its `rust-version`. Default clippy is clean across the workspace. That single gate is the most copyable habit in the repo: what CI checks is exactly what you can check locally.
 
 ### Workspace inheritance
 
@@ -738,7 +738,7 @@ Running `cargo clippy -- -W clippy::pedantic` gives 1,489 warnings from 56 lints
 | `cast_*` (five lints) | \~107 | `as` silently truncates or wraps. Prefer `u16::try_from(n)` or `n.min(u16::MAX as usize) as u16`, and say why. |
 | `too_many_lines` | 33 | Functions over 100 lines. See section 10. |
 
-What is missing is any lint configuration: there is no `[workspace.lints]` table, no `clippy.toml` and no `rust-version`. The surgical `deny`s are good, but a workspace table would make the policy visible in one place:
+**Fixed since:** the root `Cargo.toml` now has a `[workspace.lints]` table, `rust-version = "1.95"` and `resolver = "3"`, and the `deny` sits on four dispatch functions. What the guide said at 2.23.0: there was no `[workspace.lints]` table, no `clippy.toml` and no `rust-version`. The surgical `deny`s are good, but a workspace table would make the policy visible in one place:
 
 ```toml
 [workspace.lints.clippy]
@@ -764,15 +764,15 @@ One cheap fix: `webpki-roots = "0.26"` is now a shim that re-exports 1.0, so bum
 
 ### Release
 
-A `v*` tag triggers `.github/workflows/release.yml`, which builds both binaries with `--locked` and attaches a tarball to a GitHub release. `just publish` publishes the five crates to crates.io in dependency order. `docs/PLAN.md` records why you publish from a clean checkout of the tag: 2.0.1 went out from a checkout 14 commits behind and had to be superseded by 2.0.2 the same day.
+A `v*` tag triggers `.github/workflows/release.yml`, which builds both binaries with `--locked` and attaches a tarball to a GitHub release. `just publish` publishes the five crates to crates.io in dependency order. `docs/PLAN.md` records why you publish from a clean checkout of the tag: 2.0.1 went out from a checkout 14 commits behind and had to be superseded by 2.0.2 the same day. Both halves are now enforced: the release workflow stops when the tag is not the version in `Cargo.toml`, and `just publish` refuses a checkout with changes or a `HEAD` that is not that tag.
 
 ## Shortcomings and code smells
 
-rmut is careful at its edges and well commented, but its debt is **size by accretion**. A few files and structs grew one feature at a time until they hold too much, and the two front ends copy behaviour instead of sharing it. The defects below are real (each was checked against the code at 2.23.0), and most are small. Fix the first table before refactoring anything.
+rmut is careful at its edges and well commented, but its debt is **size by accretion**. A few files and structs grew one feature at a time until they hold too much, and the two front ends copy behaviour instead of sharing it. The defects below were real (each was checked against the code at 2.23.0); every one of them has since been fixed, and the last column says how.
 
 ### Defects to fix first
 
-| Defect | Where | Effect | Fix |
+| Defect | Where | Effect | Fix (all done) |
 | --- | --- | --- | --- |
 | Byte slice of a network string | `crates/rmut-core/src/smtp.rs:178` | A reply with a multi-byte character in its first 3 bytes panics the sending thread | `line.get(..3)` |
 | Unchecked multiply | `crates/rmut-core/src/pattern.rs:693` | `~z 20000000000G` panics in debug and wraps in release | `checked_mul` |
@@ -787,19 +787,21 @@ rmut is careful at its edges and well commented, but its debt is **size by accre
 
 | Item | Size | What is in it |
 | --- | --- | --- |
-| `crates/rmut-session/src/lib.rs` | 6,444 lines | Types, open and switch, network plumbing, undo, threads, sync, folders, copy, outbox, postponed drafts, send and attachments, free helpers, with no section markers |
-| `crates/rmut-egui/src/app.rs` | 4,034 lines | One `impl Gui` for keys, prompts, compose, the pager, the file browser, preferences and zoom |
-| `crates/rmut-core/src/muttrc.rs` | 3,940 lines | The muttrc importer: one `State` struct with about 150 fields |
-| `crates/rmut/src/app.rs` | 3,886 lines | One `impl App`, plus an empty `mod tests {}` |
-| `State::set`, `muttrc.rs:691` | 743 lines | One `match name` arm per mutt option |
+| `crates/rmut-session/src/lib.rs` | 6,444 lines (2,255 now, split into `network.rs`, `sync.rs`, `outbox.rs` and more) | Types, open and switch, network plumbing, undo, threads, sync, folders, copy, outbox, postponed drafts, send and attachments, free helpers, with no section markers |
+| `crates/rmut-egui/src/app.rs` | 4,034 lines (1,464 now, split under `app/`) | One `impl Gui` for keys, prompts, compose, the pager, the file browser, preferences and zoom |
+| `crates/rmut-core/src/muttrc.rs` | 3,940 lines (3,269 now) | The muttrc importer: one `State` struct with about 150 fields |
+| `crates/rmut/src/app.rs` | 3,886 lines (1,197 now, split under `app/`) | One `impl App`, plus an empty `mod tests {}` |
+| `State::set`, `muttrc.rs:691` | 743 lines (437 now: the two-way flags are the `FLAGS` table) | One `match name` arm per mutt option |
 | `paint::draw`, `crates/rmut-egui/src/paint.rs:137` | 700 lines | The preferences dialog, About box, bars, sidebar and an inline renderer for 12 modes |
-| `State::to_toml`, `muttrc.rs:1720` | 689 lines | TOML written by hand with `out += &format!(..)` |
-| `answer`, `crates/rmut-session/src/ask.rs:842` | 455 lines | Every prompt's answer handler |
+| `State::to_toml`, `muttrc.rs:1720` | 689 lines (fixed: the `Config` is serialized by `toml`) | TOML written by hand with `out += &format!(..)` |
+| `answer`, `crates/rmut-session/src/ask.rs:842` | 455 lines (open) | Every prompt's answer handler |
 | `run_pager_action`, `crates/rmut/src/app.rs:1635` | 381 lines | The terminal pager's dispatch, ending in two wildcard arms |
 
 The median function in the workspace is 12 lines long, so these are outliers, not the norm. Splitting the files costs nothing in Rust: a type can have any number of `impl` blocks in any child module, and child modules see the parent's private fields. `rmut-session` already does this for `ask.rs`, `drafts.rs` and `function.rs`, so finishing the job (`network.rs`, `sync.rs`, `folders.rs`, `outbox.rs`, `attach.rs`) requires no API change. Long `match`-as-table functions such as `run_function` are defensible. `State::set` plus `to_toml` are not, as the next point shows.
 
 ### One fact, written in four places
+
+**Mostly fixed:** the importer fills a `Config` that `toml` serializes, so steps 2 and 3 below are one, and the importer's `color`, `ignore` and the like now go through `command::apply`. What the guide said:
 
 Adding one mutt option means touching:
 
@@ -813,18 +815,20 @@ That is shotgun surgery. The idiomatic fix is to derive `Serialize` on `Config` 
 
 ### Structs that know too much
 
+**Open** (R118 keeps it): `Session` has 66 fields at 2.28, and front ends still write some of them directly.
+
 `Session` has 69 fields, 32 of them `pub`, and `rmut-session` exports 221 `pub fn`s. `Gui` has 45 fields. Public fields mean that every front end and every test can reach in and change anything, so the struct's invariants are only as strong as its least careful caller. Group related fields into sub-structs (`DraftState`, `ThreadIndex`, `Backend`) with methods, and expose read-only accessors. Section 3 lists the specific `Option`/`bool` groups that should be enums.
 
 ### Hidden global state
 
-- `crates/rmut-core/src/net.rs:18` keeps the connect and I/O timeouts in process-wide atomics. It repeats the defaults that `Net::default()` also sets (`config.rs:635`), so the two copies can drift. The comment explains why (threads carry an account, not a config), which makes it a conscious trade-off, but an `Arc<NetSettings>` passed to each connection would remove it.
-- The terminal's `TUI_ACTIVE` and `PROGRESS_DIRTY` statics (`crates/rmut/src/app.rs:3841`) let a progress callback write to the screen behind ratatui's back. The callback is already a boxed closure, so it could capture an `Arc<AtomicBool>` instead.
-- The window's `thread_local! CANVAS` (`crates/rmut-egui/src/paint.rs:52`) is set at the start of every frame and read deep inside the style helpers. That is an implicit parameter. Pass a small paint context instead.
-- The TLS root store is rebuilt from the OS on every connection (`net.rs:225`). Cache an `Arc<ClientConfig>` in a `OnceLock`.
+- **Open, halved:** `Net::default()` now takes its defaults from `net.rs`'s constants, so the copies cannot drift; the atomics stay. `crates/rmut-core/src/net.rs:18` keeps the connect and I/O timeouts in process-wide atomics. It repeats the defaults that `Net::default()` also sets (`config.rs:635`), so the two copies can drift. The comment explains why (threads carry an account, not a config), which makes it a conscious trade-off, but an `Arc<NetSettings>` passed to each connection would remove it.
+- **Fixed (removed):** the terminal's `TUI_ACTIVE` and `PROGRESS_DIRTY` statics (`crates/rmut/src/app.rs:3841`) let a progress callback write to the screen behind ratatui's back. The callback is already a boxed closure, so it could capture an `Arc<AtomicBool>` instead.
+- **Open:** the window's `thread_local! CANVAS` (`crates/rmut-egui/src/paint.rs:52`) is set at the start of every frame and read deep inside the style helpers. That is an implicit parameter. Pass a small paint context instead.
+- **Fixed:** the TLS root store was rebuilt from the OS on every connection (`net.rs:225`). Cache an `Arc<ClientConfig>` in a `OnceLock`.
 
 ### `unsafe` without a `SAFETY:` comment
 
-There are 11 `unsafe` blocks, and 2 carry the conventional `// SAFETY:` comment (`crates/rmut/src/main.rs:221` is a good model). Several need no `unsafe` at all on today's toolchain (1.99):
+**Fixed:** six `unsafe` blocks are left and each carries a `// SAFETY:` comment; `isatty` and `flock` went to `IsTerminal` and `File::try_lock`. At 2.23.0 there were 11 `unsafe` blocks, and 2 carried the conventional `// SAFETY:` comment (`crates/rmut/src/main.rs:221` is a good model). Several need no `unsafe` at all on today's toolchain (1.99):
 
 - `libc::isatty` (`main.rs:267`, `:338`, `:453`) → `std::io::IsTerminal`, stable since 1.70.
 - `libc::flock` (`crates/rmut-core/src/mbox.rs:94`, `:248`) → `File::lock` / `File::try_lock`, stable since 1.89.
@@ -833,7 +837,7 @@ The signal handlers in `crates/rmut-front/src/signals.rs` genuinely need `unsafe
 
 ### Comments that drifted from the code
 
-The comments are one of rmut's strengths, which makes the stale ones more misleading:
+The comments are one of rmut's strengths, which makes the stale ones more misleading. **Fixed:** the three below, and a sweep in R118 that moved 33 more doc blocks back onto their items. What the guide found:
 
 - `crates/rmut-egui/src/app.rs:3756`: the doc comment of `zoom_path` ("Where the window remembers its zoom") sits on top of `is_abort`.
 - `crates/rmut-session/src/lib.rs:305`: a stray line ("and calls \[`Session::poll_network`\] until the answer lands.") heads the doc comment of `DeleteRules`.
@@ -869,32 +873,34 @@ Keep `cargo doc --workspace --no-deps --open` open while you read. The module do
 
 ### Exercises
 
+Every exercise below has since been done in rmut itself (ticked), so each is also a worked answer: do it against tag `v2.23.0`, then compare with today's code.
+
 Run `just check` after each one. If it passes, your change kept everything else working.
 
 **Warm-up: small, local fixes**
 
-- [ ] Make `smtp::expect` safe on any input: replace `line[..3]` with `line.get(..3)`. Then add a test that feeds the fake server a reply starting with `"2€0"` and asserts that you get an error, not a panic.
-- [ ] Make `~z` sizes overflow-safe with `checked_mul`, and add a test for `~z 20000000000G`.
-- [ ] Replace the three `libc::isatty` calls in `crates/rmut/src/main.rs` with `std::io::IsTerminal`, and remove their `unsafe` blocks.
-- [ ] Replace `Vec::remove(0)` in `take_request` with a `VecDeque`. Look at every place that pushes to it, and convince yourself the order is unchanged.
-- [ ] Change `apply_sort` to use `sort_by_cached_key` for the case-insensitive keys, then measure it on a folder of 50,000 messages.
+- [x] Make `smtp::expect` safe on any input: replace `line[..3]` with `line.get(..3)`. Then add a test that feeds the fake server a reply starting with `"2€0"` and asserts that you get an error, not a panic.
+- [x] Make `~z` sizes overflow-safe with `checked_mul`, and add a test for `~z 20000000000G`.
+- [x] Replace the three `libc::isatty` calls in `crates/rmut/src/main.rs` with `std::io::IsTerminal`, and remove their `unsafe` blocks.
+- [x] Replace `Vec::remove(0)` in `take_request` with a `VecDeque`. Look at every place that pushes to it, and convince yourself the order is unchanged.
+- [x] Change `apply_sort` to use `sort_by_cached_key` for the case-insensitive keys, then measure it on a folder of 50,000 messages.
 
 **Types: make illegal states unrepresentable**
 
-- [ ] Introduce `enum Quad { Yes, No, AskYes, AskNo }` with `#[derive(Deserialize)]` in `rmut-core`'s config. Replace the eight string comparisons in `rmut-session` with a `match`, and note which call sites used to disagree about unknown values.
-- [ ] Turn `Sig::Good(String)` into `Sig::Good { uid: String, caveat: Option<KeyState> }` and follow the compiler errors to every caller.
-- [ ] Replace the window's `editing` and `nvim` fields with a single `Option<(Editor, PendingEdit)>`, where `enum Editor { Terminal(Child), Nvim(Embedded) }`.
+- [x] Introduce `enum Quad { Yes, No, AskYes, AskNo }` with `#[derive(Deserialize)]` in `rmut-core`'s config. Replace the eight string comparisons in `rmut-session` with a `match`, and note which call sites used to disagree about unknown values.
+- [x] Turn `Sig::Good(String)` into `Sig::Good { uid: String, caveat: Option<KeyState> }` and follow the compiler errors to every caller.
+- [x] Replace the window's `editing` and `nvim` fields with a single `Option<(Editor, PendingEdit)>`, where `enum Editor { Terminal(Child), Nvim(Embedded) }`.
 
 **Structure: share instead of copy**
 
-- [ ] Write a kittest that presses `d` in an attachment's text view and expects "Not available in this menu.". It should fail today. Then move the message-changing half of `Delete`, `Undelete`, `Flag` and `ToggleNew` into `rmut-front`, so both front ends call one function and the test passes.
-- [ ] Add `#[deny(clippy::wildcard_enum_match_arm)]` to the terminal's `run_pager_action` and make it compile. You will have to decide what each scrolling action does instead of using `_ => {}`.
-- [ ] Move `rmut-session/src/lib.rs`'s sync code into `sync.rs` as a second `impl Session` block. Note how little has to change, and why child modules may touch private fields.
+- [x] Write a kittest that presses `d` in an attachment's text view and expects "Not available in this menu.". It should fail today. Then move the message-changing half of `Delete`, `Undelete`, `Flag` and `ToggleNew` into `rmut-front`, so both front ends call one function and the test passes.
+- [x] Add `#[deny(clippy::wildcard_enum_match_arm)]` to the terminal's `run_pager_action` and make it compile. You will have to decide what each scrolling action does instead of using `_ => {}`.
+- [x] Move `rmut-session/src/lib.rs`'s sync code into `sync.rs` as a second `impl Session` block. Note how little has to change, and why child modules may touch private fields.
 
 **Bigger: remove a whole class of bugs**
 
-- [ ] Write a `macro_rules!` that takes one list of `(Variant, "name", "description")` and generates `PagerAction` with its `name()`, `describe()` and `all()`. Check that `cargo expand` output matches the hand-written code.
-- [ ] Derive `Serialize` on `Config` and replace `muttrc::State::to_toml` with `toml::to_string`. Use the existing muttrc import tests as your safety net, and compare the output before and after on `tests/e2e/muttrc-parity.rc`.
-- [ ] Give `rmut-core` a typed network error, `enum NetError { Timeout, Closed, Io(io::Error), .. }`, with `std::error::Error` implemented by `thiserror`. Then delete `is_connection_error`'s string search.
+- [x] Write a `macro_rules!` that takes one list of `(Variant, "name", "description")` and generates `PagerAction` with its `name()`, `describe()` and `all()`. Check that `cargo expand` output matches the hand-written code.
+- [x] Derive `Serialize` on `Config` and replace `muttrc::State::to_toml` with `toml::to_string`. Use the existing muttrc import tests as your safety net, and compare the output before and after on `tests/e2e/muttrc-parity.rc`.
+- [x] Give `rmut-core` a typed network error, `enum NetError { Timeout, Closed, Io(io::Error), .. }`, with `std::error::Error` implemented by `thiserror`. Then delete `is_connection_error`'s string search.
 
 When you can do the last three comfortably, you know Rust well enough to work on any codebase of this size.

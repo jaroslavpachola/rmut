@@ -3833,9 +3833,17 @@ put, no new dependencies, mechanical before semantic.
       `Extensions`, and the LOGIN-only test compares mechanism names
       rather than substrings. The settings stay strings in the file,
       so a value rmut does not know still loads as the default
-- [ ] About 30 doc comments sit on the wrong item since the file
+- [x] About 30 doc comments sit on the wrong item since the file
       splits, and module docs list less than the code does (imap.rs's
       command list, smtp.rs's AUTH)
+      Done: 33 doc blocks moved back onto the items they describe
+      (most onto functions that had none), four stale ones fixed (a
+      gone `wrap_line`, a gone display-address, a notification
+      field's old meaning, a "below" that is above), five doubled
+      summaries said once, and imap.rs's and smtp.rs's module docs
+      list what they do: STARTTLS, AUTHENTICATE, the folder
+      commands, UID COPY/SEARCH, IDLE, STATUS; AUTH LOGIN and the
+      OAuth kinds, DSN, QUIT
 - [x] Dead code: the TUI_ACTIVE/PROGRESS_DIRTY progress override,
       `pager_text_lines`, `pager_line_count`, a no-op `dedup_by` in
       folders.rs, `pub use worker::*`
@@ -3894,8 +3902,15 @@ put, no new dependencies, mechanical before semantic.
       recording sendmail into a Sent maildir, $fcc_attach, held sends,
       the forwarded bytes); the IMAP halves stay e2e, where the fake
       server is
-- [ ] docs/CODE-GUIDE.md: a dozen items fixed in the code but not
+- [x] docs/CODE-GUIDE.md: a dozen items fixed in the code but not
       marked done, and its tooling and testing numbers are stale
+      Done: every shortcoming says fixed (and where) or open, the
+      defects table and the exercises are all marked done, the test
+      counts (682 tests, 115 scenarios), file sizes and the tooling
+      section (pinned CI, MSRV job, publish guard, lints table) are
+      today's. Still open there: `Session`'s size, the terminal's
+      two unit tests, `ask::answer`'s length, the net timeouts'
+      atomics and the window's CANVAS thread-local
 
 ## The 2.0 cut (decided 2026-08-27)
 
