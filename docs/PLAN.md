@@ -3746,6 +3746,20 @@ The screen and the config:
       names the kind configured rather than "oauth". The test's new
       case fails on the old code
 
+## R119: what is left after R118
+
+Goal: the leftovers R117 and R118 named open, and anything found on
+the way. No round was queued after R118; this one collects them.
+
+- [x] The window answered Ctrl+Z (mutt's suspend) with "not in the
+      GUI yet", its last such notice
+      Done: it minimizes the window. The command is sent at the end of
+      the frame and again while egui says the pass will be discarded,
+      so a multipass frame does not drop it. The "not yet" machinery
+      (`not_yet`, the said-once set) went with its last use. A window
+      test (one key event, one frame) fails on the old code;
+      rmut-egui(1) says what Ctrl+Z does
+
 ## R118: code health, second pass (done, 2.29.0)
 
 Goal: what the same review found that is not a bug yet, but is where

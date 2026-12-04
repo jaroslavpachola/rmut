@@ -148,6 +148,11 @@ SIGTERM, or Ctrl+C in the terminal it was started from), it leaves
 the way q does: mail still waiting out
 .B undo_send
 goes, and so do the flag changes a quit writes.
+.TP
+.B Suspend
+Ctrl+Z, mutt's suspend, minimizes the window: there is no shell to
+drop to. A compositor that does not minimize windows (some Wayland
+ones) leaves it as it is.
 .SH EDITING
 .B [gui] editor
 chooses where a draft is written:

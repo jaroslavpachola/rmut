@@ -202,6 +202,29 @@ fn the_folder_browser_creates_and_browses() {
     );
 }
 
+/// mutt's suspend (Ctrl+Z) in the window: the window minimizes,
+/// rather than saying it is not in the GUI.
+#[test]
+fn ctrl_z_minimizes_the_window() {
+    let (_dir, gui) = fixture(&["one"]);
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.run();
+    // One event, so one frame: its output is the one looked at.
+    harness.event(eframe::egui::Event::Key {
+        key: eframe::egui::Key::Z,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: eframe::egui::Modifiers::CTRL,
+    });
+    harness.step();
+    let minimized = harness.output().viewport_output.values().any(|v| {
+        v.commands
+            .contains(&eframe::egui::ViewportCommand::Minimized(true))
+    });
+    assert!(minimized, "{:?}", harness.state().notice());
+}
+
 #[test]
 fn minus_r_never_writes() {
     let dir = tempfile::tempdir().unwrap();

@@ -192,8 +192,8 @@ pub struct Gui {
     /// mutt's number entry: digits typed in the index, waiting for
     /// Enter.
     number_jump: rmut_front::index::NumberJump,
-    /// The "not in the GUI yet" notices already said once.
-    said: std::collections::HashSet<&'static str>,
+    /// mutt's suspend (Ctrl+Z) was asked for: the window minimizes.
+    minimize: bool,
     /// Keys were handled this frame, so the index recenters on the
     /// cursor; wheel scrolling moves the view without it.
     pub keys_this_frame: bool,
@@ -296,7 +296,7 @@ impl Gui {
             what_key: false,
             esc: rmut_front::EscPrefix::default(),
             number_jump: Default::default(),
-            said: Default::default(),
+            minimize: false,
             keys_this_frame: false,
             scroll_px: 0.0,
             pager_search: None,
@@ -385,14 +385,6 @@ impl Gui {
         }
         self.last_notified = given;
         Some(notice.text())
-    }
-
-    /// A round-boundary: the function exists, this round does not do
-    /// it. Said once per session, mutt's way of refusing quietly.
-    fn not_yet(&mut self, what: &'static str) {
-        if self.said.insert(what) {
-            self.error(format!("{what}: not in the GUI yet (use rmut)"));
-        }
     }
 
     fn history_path(&self) -> Option<std::path::PathBuf> {
@@ -537,7 +529,9 @@ impl Gui {
                 },
                 Request::EditFile(path) => self.start_file_edit(&path),
                 Request::Shell(command) => self.start_shell(&command),
-                Request::Suspend => self.not_yet("suspend (minimize the window)"),
+                // mutt's suspend: a window has no shell to drop to, so
+                // it gets out of the way instead.
+                Request::Suspend => self.minimize = true,
                 Request::Triage(triage) => self.triage_waiting = Some(triage),
             }
         }
@@ -1155,6 +1149,13 @@ impl Gui {
             ctx.request_repaint_after(Duration::from_secs(1));
         }
         crate::paint::draw(self, ui);
+        // mutt's suspend, asked for this frame: sent at its end, and
+        // again until a pass egui keeps carries it (a discarded pass's
+        // viewport commands are dropped with it).
+        if self.minimize {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            self.minimize = ctx.will_discard();
+        }
         self.keys_this_frame = false;
         // Idle by default: wake for the poll interval, or quickly
         // while the connection owes an answer.
