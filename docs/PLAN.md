@@ -4354,6 +4354,19 @@ setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
 
+## 2.28.4 (released 2026-12-04)
+
+The window catches up with the terminal where the two had drifted
+(R118, moving shared code into rmut-front).
+
+- The pager's skip-quoted (`S`) works in the window, and
+  toggle-quoted (`T`) keeps your place instead of jumping to the top.
+- Typing a number in the window's index, then Enter, goes to that
+  message, as in mutt and the terminal.
+- what-key in the window asks in mutt's words and gives each key's
+  octal and decimal code; Ctrl+G ends it quietly.
+- The window's help screen takes `i`, Home and End.
+
 ## 2.28.3 (released 2026-12-04)
 
 Two more fixes from the code-health round (R118).
