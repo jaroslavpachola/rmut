@@ -3680,8 +3680,11 @@ The screen and the config:
       and the folder list, and the URL list's OSC 8 links follow the
       rows shown. An e2e scenario (40 links on a 12-row terminal)
       fails on the old code
-- [ ] `:set sidebar` in the terminal shows it empty until the next
+- [x] `:set sidebar` in the terminal shows it empty until the next
       mailbox change
+      Done: the command line refreshes the sidebar when a setting
+      shows it, as the window did. An e2e scenario fails on the old
+      code
 - [ ] `set notmuch` parses as `no` + `tmuch`; `set X=no` unsets a text
       option; `:set sort` and `sort_aux` refuse values the config and
       importer accept

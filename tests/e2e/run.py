@@ -595,6 +595,31 @@ width = 20
     r.close()
 
 
+def scenario_sidebar_shown_by_set(tmp):
+    """R117: a sidebar that starts hidden and is shown by :set lists the
+    mailboxes at once; it used to stay empty until the next mailbox
+    change, the list only ever built while it was visible."""
+    md = make_maildir(tmp, "md")
+    md2 = make_maildir(tmp, "otherbox")
+    write_msgs(md, ["jane"])
+    cfg = os.path.join(tmp, "sidebar-set-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f"""
+[mail]
+mailboxes = ["{md}", "{md2}"]
+poll_seconds = 600
+[sidebar]
+width = 20
+""")
+    r = Rmut(md, base_env(tmp, {"RMUT_CONFIG": cfg}))
+    r.expect("Lunch on Friday?")
+    r.keys(b":set sidebar_visible\r")
+    r.repaint()
+    r.expect("otherbox")
+    r.keys(b"q")
+    r.close()
+
+
 def scenario_send_via_config_sendmail(tmp):
     md = make_maildir(tmp, "md")
     write_msgs(md, ["jane"])
@@ -6867,6 +6892,7 @@ SCENARIOS = [
     scenario_leaving_waits_for_the_fcc,
     scenario_attachments_wait_for_the_body,
     scenario_long_lists_scroll,
+    scenario_sidebar_shown_by_set,
     scenario_folder_commands_do_not_stop_the_screen,
     scenario_imap_trash_does_not_stop_the_screen,
     scenario_held_send_does_not_wait_for_a_fetch,

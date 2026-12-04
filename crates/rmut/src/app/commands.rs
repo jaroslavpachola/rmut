@@ -23,6 +23,8 @@ impl App {
         reports.extend(self.run_requests());
         if self.session.config.sidebar.visible != sidebar_before {
             self.sidebar_visible = self.session.config.sidebar.visible;
+            // Its entries are only kept while it shows.
+            self.refresh_sidebar();
         }
         if !reports.is_empty() {
             self.note(reports.join("; "));
