@@ -4222,6 +4222,36 @@ setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
 
+## 2.28.0 (released 2026-12-04)
+
+Sending no longer stops the screen, and the rest of the review's
+fixes.
+
+- A message goes out over SMTP (or to sendmail) on a thread of its
+  own, and so does a bounce: the screen answers keys while a slow
+  server takes it, the message line says "sending...", and Ctrl+G
+  gives up on it and puts the draft back in the compose menu. One
+  goes at a time; a message sent meanwhile waits its turn.
+- The attachment menu on an IMAP message not yet fetched fetches it
+  in the background too.
+- The terminal's cursor shows again while another program has the
+  terminal (Ctrl+Z, `!`, the "Press Enter" line).
+- The attachment, query, URL and postponed lists scroll with the
+  cursor instead of letting it walk off the bottom.
+- `:set sidebar_visible` in the terminal shows the mailboxes at once.
+- `:set notmuch` works (it read as "no" + "tmuch"); `set X=no` gives
+  a text option the word "no" instead of unsetting it; `:set sort`
+  takes every order the config does (label, to, date-received,
+  mailbox-order...), and `sort_aux` any of them with `last-`.
+- A config file that is there but cannot be read says so at startup
+  instead of being silently ignored.
+- An IMAP server's keepalives no longer count as mailbox changes, so
+  an idle connection stops re-reading the folder every few minutes.
+- The window notifies each arrival once even when two read alike,
+  releases images it no longer shows, and an nvim resize can no
+  longer crash it.
+- OAUTHBEARER logins work with a user name holding `=` or `,`.
+
 ## 2.27.4 (released 2026-12-04)
 
 Fixes for mail that could be lost or go wrong, from the same review.
