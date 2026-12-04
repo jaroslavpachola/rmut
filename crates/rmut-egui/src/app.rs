@@ -191,6 +191,9 @@ pub struct Gui {
     /// An Esc typed in the index, pager or compose menu, waiting for
     /// the key that makes it mutt's `Esc x`.
     esc: rmut_front::EscPrefix,
+    /// mutt's number entry: digits typed in the index, waiting for
+    /// Enter.
+    number_jump: rmut_front::index::NumberJump,
     /// The "not in the GUI yet" notices already said once.
     said: std::collections::HashSet<&'static str>,
     /// Keys were handled this frame, so the index recenters on the
@@ -294,6 +297,7 @@ impl Gui {
             tag_next: false,
             what_key: false,
             esc: rmut_front::EscPrefix::default(),
+            number_jump: Default::default(),
             said: Default::default(),
             keys_this_frame: false,
             scroll_px: 0.0,
@@ -729,12 +733,15 @@ impl Gui {
             }
             return;
         }
-        // mutt's Esc prefix, in the menus whose keymaps hold Alt keys.
+        // mutt's Esc prefix, in the menus whose keymaps hold Alt keys;
+        // a run of digits in the index still ends on a plain Esc.
         let key = if self.prompt.is_none()
             && matches!(
                 self.mode,
                 Mode::Index | Mode::Pager(_) | Mode::Compose { .. }
-            ) {
+            )
+            && (!self.number_jump.is_typing() || self.esc.is_pending())
+        {
             match self.esc.apply(key) {
                 Some(key) => key,
                 None => return,
@@ -803,6 +810,9 @@ impl Gui {
         if let Some(seq) = self.keymap.lookup_index_macro(&key) {
             let seq: Vec<KeyEvent> = seq.to_vec();
             self.replay(seq);
+            return;
+        }
+        if self.number_jump.key(&key, &mut self.session) {
             return;
         }
         let Some(action) = self.keymap.lookup_index(&key) else {

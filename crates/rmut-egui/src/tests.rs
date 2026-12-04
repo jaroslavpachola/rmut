@@ -113,6 +113,26 @@ fn the_pager_skips_and_folds_quoted_text() {
     assert_eq!(pager.scroll, at, "the place kept");
 }
 
+/// mutt's number entry in the window's index: digits then Enter go
+/// to that message, Esc gives up on them, and a number past the end
+/// says so.
+#[test]
+fn digits_then_enter_jump_to_a_message() {
+    let (_dir, mut gui) = fixture(&["one", "two", "three"]);
+    gui.session.sel = 0;
+    press(&mut gui, "3");
+    assert_eq!(gui.notice().unwrap().text(), "Jump to message: 3");
+    key(&mut gui, KeyCode::Enter);
+    assert_eq!(gui.session.sel, 2);
+    assert!(matches!(gui.mode, Mode::Index), "Enter did not open it");
+    press(&mut gui, "1");
+    key(&mut gui, KeyCode::Esc);
+    assert_eq!(gui.session.sel, 2, "Esc gave the number up");
+    press(&mut gui, "9");
+    key(&mut gui, KeyCode::Enter);
+    assert_eq!(gui.notice().unwrap().text(), "no message 9");
+}
+
 #[test]
 fn minus_r_never_writes() {
     let dir = tempfile::tempdir().unwrap();

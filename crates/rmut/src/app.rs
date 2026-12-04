@@ -193,9 +193,9 @@ pub struct App {
     triage_waiting: Option<Box<rmut_session::Triage>>,
     /// `;` was pressed: the next flag operation applies to tagged messages.
     tag_next: bool,
-    /// mutt's number entry: digits typed in the index accumulate here
-    /// until Enter jumps to that message.
-    jump_buffer: String,
+    /// mutt's number entry: digits typed in the index, waiting for
+    /// Enter.
+    number_jump: rmut_front::index::NumberJump,
     /// An Esc typed in the index, pager or compose menu, waiting for
     /// the key that makes it mutt's `Esc x`.
     esc: EscPrefix,
@@ -267,7 +267,7 @@ impl App {
             pending_suspend: false,
             triage_waiting: None,
             tag_next: false,
-            jump_buffer: String::new(),
+            number_jump: Default::default(),
             esc: EscPrefix::default(),
             last_title: String::new(),
             quit: false,
@@ -447,18 +447,6 @@ impl App {
         self.last_title = title.clone();
         use ratatui::crossterm::{execute, terminal::SetTitle};
         let _ = execute!(std::io::stdout(), SetTitle(title));
-    }
-
-    /// mutt's number entry: jump to the message with this 1-based
-    /// index (as `%C` shows it), if it is in the current limit.
-    fn jump_to_number(&mut self, buf: &str) {
-        match buf.parse::<usize>() {
-            Ok(n) if n >= 1 && n <= self.session.visible.len() => {
-                self.session.select(n - 1);
-                self.note("");
-            }
-            _ => self.error(format!("no message {buf}")),
-        }
     }
 
     /// An error for the message line, said through the session.
@@ -662,7 +650,7 @@ impl App {
                 self.mode,
                 Mode::Index | Mode::Pager(_) | Mode::Compose { .. }
             )
-            && (self.jump_buffer.is_empty() || self.esc.is_pending())
+            && (!self.number_jump.is_typing() || self.esc.is_pending())
         {
             match self.esc.apply(key) {
                 Some(key) => key,
@@ -741,27 +729,8 @@ impl App {
         // mutt's number entry: a run of digits then Enter jumps to
         // that message; any other key ends the run and is handled as
         // usual (Esc just cancels it).
-        if let KeyCode::Char(c) = key.code
-            && c.is_ascii_digit()
-            && key.modifiers.is_empty()
-        {
-            self.jump_buffer.push(c);
-            self.note(format!("Jump to message: {}", self.jump_buffer));
+        if self.number_jump.key(&key, &mut self.session) {
             return;
-        }
-        if !self.jump_buffer.is_empty() {
-            let buf = std::mem::take(&mut self.jump_buffer);
-            match key.code {
-                KeyCode::Enter => {
-                    self.jump_to_number(&buf);
-                    return;
-                }
-                KeyCode::Esc => {
-                    self.note("");
-                    return;
-                }
-                _ => {}
-            }
         }
         let Some(action) = self.keymap.lookup_index(&key) else {
             self.tag_next = false;

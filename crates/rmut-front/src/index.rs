@@ -162,6 +162,55 @@ pub fn row(
     (text, style)
 }
 
+/// mutt's number entry in the index: a run of digits, then Enter
+/// goes to that message. Any other key ends the run and is handled as
+/// usual; Esc just gives it up.
+#[derive(Default)]
+pub struct NumberJump(String);
+
+impl NumberJump {
+    /// Whether digits are being typed (a plain Esc then ends the run
+    /// rather than starting mutt's Esc prefix).
+    pub fn is_typing(&self) -> bool {
+        !self.0.is_empty()
+    }
+
+    /// The key, if it is the number entry's: true when it was taken
+    /// (a digit, or the Enter or Esc that ends a run).
+    pub fn key(&mut self, key: &crate::KeyEvent, session: &mut Session) -> bool {
+        use crate::KeyCode;
+        if let KeyCode::Char(c) = key.code
+            && c.is_ascii_digit()
+            && key.modifiers.is_empty()
+        {
+            self.0.push(c);
+            session.note(format!("Jump to message: {}", self.0));
+            return true;
+        }
+        if self.0.is_empty() {
+            return false;
+        }
+        let typed = std::mem::take(&mut self.0);
+        match key.code {
+            KeyCode::Enter => {
+                match typed.parse::<usize>() {
+                    Ok(n) if n >= 1 && n <= session.visible.len() => {
+                        session.select(n - 1);
+                        session.note("");
+                    }
+                    _ => session.error(format!("no message {typed}")),
+                }
+                true
+            }
+            KeyCode::Esc => {
+                session.note("");
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
