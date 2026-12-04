@@ -202,19 +202,6 @@ impl App {
         }
     }
 
-    /// mutt has no undo; rmut's walks back the last step. A message
-    /// still inside its $undo_send window is the most recent thing
-    /// done, so it is what undo takes back first.
-    pub(super) fn undo_last(&mut self) {
-        // A message still inside its $undo_send window is the most
-        // recent thing done, so it is what undo takes back first.
-        if self.session.cancel_send() {
-            self.run_requests_quietly();
-            return;
-        }
-        self.session.undo_last();
-    }
-
     /// Recall a postponed draft: straight into the editor when there
     /// is one, a picker when there are several.
     pub(super) fn recall_postponed(&mut self) {

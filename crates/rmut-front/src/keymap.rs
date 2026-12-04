@@ -200,6 +200,50 @@ impl PagerAction {
         )
     }
 
+    /// The index function a pager action is, run on the message the
+    /// pager shows (never the tagged set): the session does it, as it
+    /// does from the index, and hands back what is left for a screen.
+    /// None for what only a pager has: its scrolling, its own search
+    /// and layout, the moves and marks [`crate::pager::apply`] makes
+    /// with mutt's pager rules, and copy-body, which copies the part
+    /// on screen rather than the message.
+    pub fn function(self) -> Option<Function> {
+        use PagerAction::*;
+        Some(match self {
+            Compose => Function::Compose,
+            Reply => Function::Reply,
+            GroupReply => Function::GroupReply,
+            ListReply => Function::ListReply,
+            Forward => Function::Forward,
+            Print => Function::Print,
+            Save => Function::Save,
+            Copy => Function::Copy,
+            DecryptSave => Function::DecryptSave,
+            DecryptCopy => Function::DecryptCopy,
+            ExtractKeys => Function::ExtractKeys,
+            MailKey => Function::MailKey,
+            Pipe => Function::Pipe,
+            Bounce => Function::Bounce,
+            Resend => Function::Resend,
+            Edit => Function::Edit,
+            CreateAlias => Function::CreateAlias,
+            EnterCommand => Function::EnterCommand,
+            Help => Function::Help,
+            ListAction => Function::ListAction,
+            ErrorHistory => Function::ErrorHistory,
+            WhatKey => Function::WhatKey,
+            Urls => Function::Urls,
+            Attachments => Function::Attachments,
+            Redraw => Function::Redraw,
+            Suspend => Function::Suspend,
+            Undo => Function::Undo,
+            Back | Down | Up | PageDown | PageUp | HalfDown | HalfUp | Top | Bottom
+            | ToggleQuoted | SkipQuoted | NextMsg | PrevMsg | NextUndeleted | PrevUndeleted
+            | Delete | Undelete | Flag | ToggleNew | Tag | Headers | Search | SearchNext
+            | SearchPrev | SearchToggle | CopyBody => return None,
+        })
+    }
+
     pub fn from_name(name: &str) -> Option<PagerAction> {
         // mutt's pager calls toggle-new "mark-as-new".
         let name = match name {

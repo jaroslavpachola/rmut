@@ -1012,7 +1012,14 @@ impl App {
             FrontOp::Compose(kind) => self.start_compose(kind),
             FrontOp::Recall => self.recall_postponed(),
             FrontOp::Resend => self.resend_current(),
-            FrontOp::RawEdit => self.start_raw_edit(),
+            FrontOp::RawEdit => {
+                // The editor replaces the file a pager is showing, so
+                // the pager stands down first.
+                if matches!(self.mode, Mode::Pager(_)) {
+                    self.mode = Mode::Index;
+                }
+                self.start_raw_edit();
+            }
             FrontOp::Attachments => self.open_attachments(),
             FrontOp::Folders => self.open_folder_browser(),
             FrontOp::CommandPrompt => self.open_command_prompt(),

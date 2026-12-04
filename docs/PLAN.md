@@ -2173,7 +2173,7 @@ where the tests are.
 - [x] The pty suite's version assertion reads the workspace version
       instead of pinning it, so a release bump stops failing a
       scenario about labels
-- [ ] Left for a follow-up: the same for `PagerAction` (44 more
+- [x] Left for a follow-up: the same for `PagerAction` (44 more
       functions, 326 lines), and `$recall` becoming an `Ask` instead
       of the front end's own quadoption branch. `$recall` done after
       2.27.0: `Session::start_compose(New)` decides it, asking with
@@ -2183,7 +2183,17 @@ where the tests are.
       fronts and their `KeyKind::Recall` prompts are gone, and an
       uppercase R or N now answers as the lowercase one does, as in
       every other key question. A session test holds ask, yes and no.
-      `PagerAction` stays open
+      `PagerAction` done after 2.27.1: `PagerAction::function()` names
+      the index function each of 27 pager actions is (the same name,
+      as a muttrc binds it), and both pagers hand those to
+      `run_function` on the message shown, as the index does, instead
+      of a hand copy each. What stays the pager's: its motion, search
+      and layout, the moves and marks `pager::apply` makes by the
+      pager's rules, and copy-body, which copies the part on screen.
+      Found on the way: the window's pager showed the error history
+      with `$error_history` at 0 where the index says it is disabled,
+      and its suspend said less than the index's; both now go the
+      index's way. A front test holds the names, a window test the error history
 ## R89: the envelope odds (done, 2.8.0)
 
 Goal: the send-side options split out of R75 so 2.0 does not wait on

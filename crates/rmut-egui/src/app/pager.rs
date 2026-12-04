@@ -139,12 +139,17 @@ impl Gui {
         }
     }
 
-    /// The pager's own dispatch, and the reason a key can work in the
-    /// index while the pager refuses it: the index reaches the
-    /// session generically through `Function`, this match names every
-    /// action by hand.
+    /// The pager's dispatch: what the index has too goes to the
+    /// session as the index function of that name; what is left is
+    /// the pager's own, its motion, search and layout.
     #[deny(clippy::wildcard_enum_match_arm)]
-    pub(super) fn run_pager_action(&mut self, action: PagerAction) {
+    pub(crate) fn run_pager_action(&mut self, action: PagerAction) {
+        // The session's half: the index function of the same name, on
+        // the message shown.
+        if let Some(function) = action.function() {
+            self.run_index_action(function, false);
+            return;
+        }
         let page = self.pager_page();
         let step = page
             .saturating_sub(self.session.config.pager.context)
@@ -216,19 +221,6 @@ impl Gui {
                     self.follow(effect);
                 }
             }
-            PagerAction::Redraw => {}
-            PagerAction::Help => {
-                self.mode = Mode::Help {
-                    lines: self.keymap.help_lines(),
-                    scroll: 0,
-                }
-            }
-            PagerAction::EnterCommand => self.run_front_op(FrontOp::CommandPrompt),
-            PagerAction::ErrorHistory => {
-                let lines = self.session.error_history();
-                self.mode = Mode::Help { lines, scroll: 0 };
-            }
-            PagerAction::WhatKey => self.run_front_op(FrontOp::WhatKey),
             PagerAction::Search => {
                 self.prompt = Some(Prompt::Line {
                     label: "Search for: ".into(),
@@ -251,77 +243,34 @@ impl Gui {
                 }
             }
             PagerAction::SkipQuoted => self.not_yet("skip-quoted"),
-            PagerAction::Undo => {
-                // A message still inside its $undo_send window is the
-                // most recent thing done, so it is what undo takes
-                // back first.
-                if self.session.cancel_send() {
-                    self.run_requests();
-                } else {
-                    self.session.undo_last();
-                }
-            }
-            PagerAction::Suspend => self.not_yet("suspend"),
-            PagerAction::Attachments => self.open_attachments(),
-            PagerAction::Compose => self.start_compose(ComposeKind::New),
-            PagerAction::Reply => self.start_compose(ComposeKind::Reply),
-            PagerAction::GroupReply => self.start_compose(ComposeKind::GroupReply),
-            PagerAction::ListReply => {
-                let ask = self.session.start_list_reply();
-                self.open_ask(ask);
-            }
-            PagerAction::Forward => self.start_compose(ComposeKind::Forward),
-            PagerAction::Resend => self.resend_current(),
-            PagerAction::Edit => {
-                // The editor replaces the file the pager is showing,
-                // so the pager stands down first, as in the TUI.
-                self.mode = Mode::Index;
-                self.start_raw_edit();
-            }
-            PagerAction::CreateAlias => {
-                let ask = self.session.ask_alias();
-                self.open_ask(ask);
-            }
-            PagerAction::Bounce => {
-                let ask = self.session.ask_bounce(false);
-                self.open_ask(ask);
-            }
-            PagerAction::Print => {
-                let ask = self.session.ask_print(false);
-                self.open_ask(ask);
-            }
-            PagerAction::Pipe => {
-                let ask = self.session.ask_pipe(false);
-                self.open_ask(ask);
-            }
-            PagerAction::Save => {
-                let ask = self.session.ask_copy(rmut_session::CopyOp::Save, false);
-                self.open_ask(ask);
-            }
-            PagerAction::Copy => {
-                let ask = self.session.ask_copy(rmut_session::CopyOp::Copy, false);
-                self.open_ask(ask);
-            }
-            PagerAction::DecryptSave | PagerAction::DecryptCopy => {
-                let op = match action == PagerAction::DecryptSave {
-                    true => rmut_session::CopyOp::Save,
-                    false => rmut_session::CopyOp::Copy,
-                };
-                let ask =
-                    self.session
-                        .ask_copy_decode(op, false, rmut_session::CopyForm::Decrypted);
-                self.open_ask(ask);
-            }
-            PagerAction::ExtractKeys => self.session.extract_keys(false),
-            PagerAction::MailKey => {
-                let ask = self.session.ask_mail_key();
-                self.open_ask(ask);
-            }
-            PagerAction::ListAction => {
-                let ask = self.session.ask_list_action();
-                self.open_ask(ask);
-            }
-            PagerAction::Urls => self.open_urls(),
+            // Handed to the session above.
+            PagerAction::Undo
+            | PagerAction::Redraw
+            | PagerAction::Suspend
+            | PagerAction::Attachments
+            | PagerAction::Compose
+            | PagerAction::Reply
+            | PagerAction::GroupReply
+            | PagerAction::ListReply
+            | PagerAction::Forward
+            | PagerAction::Print
+            | PagerAction::Save
+            | PagerAction::Copy
+            | PagerAction::DecryptSave
+            | PagerAction::DecryptCopy
+            | PagerAction::ExtractKeys
+            | PagerAction::MailKey
+            | PagerAction::Pipe
+            | PagerAction::Bounce
+            | PagerAction::Resend
+            | PagerAction::Edit
+            | PagerAction::CreateAlias
+            | PagerAction::EnterCommand
+            | PagerAction::Help
+            | PagerAction::ListAction
+            | PagerAction::ErrorHistory
+            | PagerAction::WhatKey
+            | PagerAction::Urls => {}
             PagerAction::CopyBody => {
                 let copied = rmut_front::copy::body(&pager.view);
                 self.copy_or_say(copied);

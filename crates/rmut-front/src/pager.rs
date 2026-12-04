@@ -763,6 +763,24 @@ mod tests {
         );
         assert!(flags(&s).0, "read-only: still deleted");
     }
+
+    /// What the pager hands the session is the index function of the
+    /// same name (a muttrc binds it by that name in either menu), and
+    /// never one of the moves and marks apply makes with the pager's
+    /// own rules.
+    #[test]
+    fn the_pagers_functions_are_the_index_ones_of_its_name() {
+        let mut handed = 0;
+        for &action in PagerAction::all() {
+            let Some(function) = action.function() else {
+                continue;
+            };
+            handed += 1;
+            assert_eq!(function.name(), action.name(), "{action:?}");
+            assert!(!action.acts_on_message(), "{action:?} is apply's");
+        }
+        assert_eq!(handed, 27);
+    }
     use rmut_core::message::MessageView;
     use rmut_session::default_quote_re;
 

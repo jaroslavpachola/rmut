@@ -1443,6 +1443,29 @@ fn colon_binds_macros_and_pushes_keys() {
     assert!(text.contains("nosuchfunction"), "{text}");
 }
 
+/// The pager's error-history is the index's: with $error_history at
+/// 0 it says the history is off instead of showing an empty screen,
+/// and otherwise shows what went wrong.
+#[test]
+fn the_pagers_error_history_is_the_index_ones() {
+    use rmut_front::PagerAction;
+    let (_dir, mut gui) = fixture(&["one"]);
+    key(&mut gui, KeyCode::Enter);
+    assert!(matches!(gui.mode, Mode::Pager(_)));
+    gui.session.config.ui.error_history = 0;
+    gui.run_pager_action(PagerAction::ErrorHistory);
+    assert!(matches!(gui.mode, Mode::Pager(_)), "the pager stayed");
+    assert_eq!(
+        gui.notice(),
+        Some(rmut_core::notice::Notice::Error(
+            "Error History is disabled.".into()
+        ))
+    );
+    gui.session.config.ui.error_history = 30;
+    gui.run_pager_action(PagerAction::ErrorHistory);
+    assert!(matches!(gui.mode, Mode::Help { .. }));
+}
+
 #[test]
 fn paging_past_the_end_reads_on() {
     let (_dir, mut gui) = fixture(&["one", "two"]);

@@ -41,6 +41,12 @@ impl App {
             ToggleQuoted,
             SkipQuoted,
         }
+        // The session's half: the index function of the same name, on
+        // the message shown.
+        if let Some(function) = action.function() {
+            self.run_index_action(function, false, page);
+            return;
+        }
         let motion = match action {
             PagerAction::Back => {
                 // A part view returns to its attachment menu.
@@ -70,19 +76,34 @@ impl App {
                 }
                 return;
             }
-            PagerAction::Redraw => {
-                self.redraw = true;
-                return;
-            }
-            PagerAction::Suspend => {
-                self.session.request_suspend();
-                self.run_requests_quietly();
-                return;
-            }
-            PagerAction::Undo => {
-                self.undo_last();
-                return;
-            }
+            // Handed to the session above.
+            PagerAction::Undo
+            | PagerAction::Redraw
+            | PagerAction::Suspend
+            | PagerAction::Attachments
+            | PagerAction::Compose
+            | PagerAction::Reply
+            | PagerAction::GroupReply
+            | PagerAction::ListReply
+            | PagerAction::Forward
+            | PagerAction::Print
+            | PagerAction::Save
+            | PagerAction::Copy
+            | PagerAction::DecryptSave
+            | PagerAction::DecryptCopy
+            | PagerAction::ExtractKeys
+            | PagerAction::MailKey
+            | PagerAction::Pipe
+            | PagerAction::Bounce
+            | PagerAction::Resend
+            | PagerAction::Edit
+            | PagerAction::CreateAlias
+            | PagerAction::EnterCommand
+            | PagerAction::Help
+            | PagerAction::ListAction
+            | PagerAction::ErrorHistory
+            | PagerAction::WhatKey
+            | PagerAction::Urls => return,
             PagerAction::Search => {
                 self.prompt = Some(Prompt::line(
                     "Search for: ",
@@ -112,125 +133,11 @@ impl App {
                 self.pager_search_step(false);
                 return;
             }
-            PagerAction::Attachments => {
-                self.open_attachments();
-                return;
-            }
-            PagerAction::Compose => {
-                self.start_compose(ComposeKind::New);
-                return;
-            }
-            PagerAction::Reply => {
-                self.start_compose(ComposeKind::Reply);
-                return;
-            }
-            PagerAction::GroupReply => {
-                self.start_compose(ComposeKind::GroupReply);
-                return;
-            }
-            PagerAction::ListReply => {
-                let ask = self.session.start_list_reply();
-                self.open_ask(ask);
-                return;
-            }
-            PagerAction::Forward => {
-                self.start_compose(ComposeKind::Forward);
-                return;
-            }
-            PagerAction::Print => {
-                let ask = self.session.ask_print(false);
-                self.open_ask(ask);
-                return;
-            }
-            PagerAction::Save => {
-                let ask = self.session.ask_copy(rmut_session::CopyOp::Save, false);
-                self.open_ask(ask);
-                return;
-            }
-            PagerAction::Copy => {
-                let ask = self.session.ask_copy(rmut_session::CopyOp::Copy, false);
-                self.open_ask(ask);
-                return;
-            }
-            PagerAction::DecryptSave | PagerAction::DecryptCopy => {
-                let op = match action == PagerAction::DecryptSave {
-                    true => rmut_session::CopyOp::Save,
-                    false => rmut_session::CopyOp::Copy,
-                };
-                let ask =
-                    self.session
-                        .ask_copy_decode(op, false, rmut_session::CopyForm::Decrypted);
-                self.open_ask(ask);
-                return;
-            }
-            PagerAction::ExtractKeys => {
-                self.session.extract_keys(false);
-                return;
-            }
-            PagerAction::MailKey => {
-                let ask = self.session.ask_mail_key();
-                self.open_ask(ask);
-                return;
-            }
-            PagerAction::Pipe => {
-                let ask = self.session.ask_pipe(false);
-                self.open_ask(ask);
-                return;
-            }
-            PagerAction::Bounce => {
-                let ask = self.session.ask_bounce(false);
-                self.open_ask(ask);
-                return;
-            }
-            PagerAction::Resend => {
-                self.resend_current();
-                return;
-            }
-            PagerAction::Edit => {
-                self.mode = Mode::Index;
-                self.start_raw_edit();
-                return;
-            }
-            PagerAction::CreateAlias => {
-                let ask = self.session.ask_alias();
-                self.open_ask(ask);
-                return;
-            }
-            PagerAction::EnterCommand => {
-                self.open_command_prompt();
-                return;
-            }
-            PagerAction::Help => {
-                self.open_help();
-                return;
-            }
-            PagerAction::ListAction => {
-                let ask = self.session.ask_list_action();
-                self.open_ask(ask);
-                return;
-            }
-            PagerAction::Urls => {
-                self.open_urls();
-                return;
-            }
             PagerAction::CopyBody => {
                 if let Mode::Pager(pager) = &self.mode {
                     let copied = rmut_front::copy::body(&pager.view);
                     self.copy_or_say(copied);
                 }
-                return;
-            }
-            PagerAction::ErrorHistory => {
-                let outcome = self
-                    .session
-                    .run_function(Function::ErrorHistory, false, page);
-                if let Outcome::Front(FrontOp::ErrorHistory(lines)) = outcome {
-                    self.open_error_history(lines);
-                }
-                return;
-            }
-            PagerAction::WhatKey => {
-                self.start_what_key();
                 return;
             }
             PagerAction::Headers => Motion::Headers,
