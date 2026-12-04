@@ -26,13 +26,24 @@ e2e *NAMES:
 
 check: test lint e2e
 
-# crates.io: in dependency order, core first, the tui last
+# crates.io: in dependency order, core first, the tui last; only from
+# a clean checkout of the version's tag (2.0.1 once went out from one
+# 14 commits behind)
 publish:
-    cargo publish -p rmut-core
-    cargo publish -p rmut-session
-    cargo publish -p rmut-front
-    cargo publish -p rmut
-    cargo publish -p rmut-egui
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+    if [ -n "$(git status --porcelain)" ]; then
+        echo "the checkout has changes: publish from a clean checkout of v$version" >&2
+        exit 1
+    fi
+    if [ "$(git describe --exact-match --tags HEAD 2>/dev/null)" != "v$version" ]; then
+        echo "HEAD is not v$version: publish from a clean checkout of the tag" >&2
+        exit 1
+    fi
+    for crate in rmut-core rmut-session rmut-front rmut rmut-egui; do
+        cargo publish -p "$crate"
+    done
 
 # the window's desktop entry, Exec pinned to the installed binary:
 # a GUI session rarely has ~/.cargo/bin on PATH

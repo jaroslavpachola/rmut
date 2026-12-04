@@ -41,7 +41,11 @@ GPG_STATUS = (
     "prev=$a; done\n"
 )
 
-RMUT = os.path.join(REPO, "target", "debug", "rmut")
+# The binary cargo built, wherever CARGO_TARGET_DIR puts it.
+RMUT = os.path.join(
+    os.path.abspath(os.environ.get("CARGO_TARGET_DIR") or os.path.join(REPO, "target")),
+    "debug", "rmut",
+)
 # What V prints, read from the workspace rather than pinned here, so a
 # release bump does not fail a scenario about labels.
 VERSION = re.search(
@@ -55,6 +59,15 @@ ANSI = re.compile(
 
 def squash(raw: str) -> str:
     return re.sub(r"\s+", "", ANSI.sub("", raw))
+
+
+def script(tmp, name, text):
+    """An executable script `name` in tmp holding `text`; its path."""
+    path = os.path.join(tmp, name)
+    with open(path, "w") as f:
+        f.write(text)
+    os.chmod(path, 0o755)
+    return path
 
 
 def make_maildir(root, name=""):
@@ -379,10 +392,7 @@ def scenario_compose_send_postpone(tmp):
     with open(aliases, "w") as f:
         f.write("alias petr Petr Novak <petr@example.com>\n"
                 "alias pete Pete Example <pete@example.org>\n")
-    query = os.path.join(tmp, "query.sh")
-    with open(query, "w") as f:
-        f.write("#!/bin/sh\nprintf 'Searching...\\nzdenka@example.com\\tZdenka Q\\n'\n")
-    os.chmod(query, 0o755)
+    query = script(tmp, "query.sh", "#!/bin/sh\nprintf 'Searching...\\nzdenka@example.com\\tZdenka Q\\n'\n")
     cfg = os.path.join(tmp, "compose-config.toml")
     with open(cfg, "w") as f:
         # edit_headers: this scenario asserts on the header block the
@@ -624,14 +634,8 @@ def scenario_send_via_config_sendmail(tmp):
     md = make_maildir(tmp, "md")
     write_msgs(md, ["jane"])
     sent_file = os.path.join(tmp, "sent-config.eml")
-    sendmail = os.path.join(tmp, "sendmail-cfg.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "true-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "body\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-cfg.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "true-editor.sh", '#!/bin/sh\nprintf "body\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "config2.toml")
     with open(cfg, "w") as f:
         f.write(
@@ -926,10 +930,7 @@ def scenario_imap(tmp):
     imap.start()
     smtp = FakeSmtp()
     smtp.start()
-    editor = os.path.join(tmp, "editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "smtp body line\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    editor = script(tmp, "editor.sh", '#!/bin/sh\nprintf "smtp body line\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "imap-config.toml")
     with open(cfg, "w") as f:
         f.write(
@@ -1195,15 +1196,9 @@ def scenario_pgp(tmp):
         f.write(f'[pgp]\ncommand = "{gpg}"\n'
                 '[[crypt_hooks]]\naddress = "boss@example.com"\n'
                 'key = "0xDEADBEEF"\n')
-    editor = os.path.join(tmp, "editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "signed body line\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    editor = script(tmp, "editor.sh", '#!/bin/sh\nprintf "signed body line\\n" >> "$1"\n')
     sent_file = os.path.join(tmp, "sent.eml")
-    sendmail = os.path.join(tmp, "sendmail.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
+    sendmail = script(tmp, "sendmail.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
     env = base_env(tmp, {
         "RMUT_CONFIG": config,
         "EDITOR": editor,
@@ -1302,15 +1297,9 @@ def scenario_pgp_unreadable_copy(tmp):
     with open(config, "w") as f:
         f.write('[identity]\nname = "Me"\nemail = "me@example.com"\n'
                 f'[pgp]\ncommand = "{gpg}"\n')
-    editor = os.path.join(tmp, "editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "for my eyes\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    editor = script(tmp, "editor.sh", '#!/bin/sh\nprintf "for my eyes\\n" >> "$1"\n')
     sent_file = os.path.join(tmp, "sent.eml")
-    sendmail = os.path.join(tmp, "sendmail.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
+    sendmail = script(tmp, "sendmail.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
     env = base_env(tmp, {
         "RMUT_CONFIG": config,
         "EDITOR": editor,
@@ -1428,10 +1417,7 @@ def scenario_pgp_opened_everywhere(tmp):
     config = os.path.join(tmp, "config.toml")
     with open(config, "w") as f:
         f.write(f'[pgp]\ncommand = "{gpg}"\n')
-    editor = os.path.join(tmp, "editor.sh")
-    with open(editor, "w") as f:
-        f.write(f'#!/bin/sh\ncp "$1" {tmp}/draft-copy-$$.txt\n')
-    os.chmod(editor, 0o755)
+    editor = script(tmp, "editor.sh", f'#!/bin/sh\ncp "$1" {tmp}/draft-copy-$$.txt\n')
     r = Rmut(md, base_env(tmp, {"RMUT_CONFIG": config, "EDITOR": editor}))
     r.expect("Msgs:2", "sealed orders")
     r.keys(b"\r")
@@ -1630,15 +1616,9 @@ def scenario_pgp_keys_and_copies(tmp):
     config = os.path.join(tmp, "config.toml")
     with open(config, "w") as f:
         f.write(f'[pgp]\ncommand = "{gpg}"\n[keys.index]\n"decrypt-copy" = "Y"\n')
-    editor = os.path.join(tmp, "editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "my key, attached\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    editor = script(tmp, "editor.sh", '#!/bin/sh\nprintf "my key, attached\\n" >> "$1"\n')
     sent_file = os.path.join(tmp, "sent.eml")
-    sendmail = os.path.join(tmp, "sendmail.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
+    sendmail = script(tmp, "sendmail.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
     r = Rmut(md, base_env(tmp, {
         "RMUT_CONFIG": config,
         "EDITOR": editor,
@@ -1727,14 +1707,8 @@ def scenario_identities(tmp):
                 "Subject: Tab landed here\r\nDate: Mon, 6 Jul 2026 11:00:00 +0200\r\n"
                 "Message-ID: <tab1@example.com>\r\n\r\nvia completion\r\n")
     sent_file = os.path.join(tmp, "sent-ids.eml")
-    sendmail = os.path.join(tmp, "sendmail-ids.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "body-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "body\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-ids.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "body-editor.sh", '#!/bin/sh\nprintf "body\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "ids-config.toml")
     with open(cfg, "w") as f:
         f.write(
@@ -1811,15 +1785,9 @@ def scenario_edit_headers(tmp):
     md = make_maildir(tmp, "md")
     write_msgs(md, ["jane"])
     sent_file = os.path.join(tmp, "sent-eh.eml")
-    sendmail = os.path.join(tmp, "sendmail-eh.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
+    sendmail = script(tmp, "sendmail-eh.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
     seen = os.path.join(tmp, "editor-saw.txt")
-    editor = os.path.join(tmp, "eh-editor.sh")
-    with open(editor, "w") as f:
-        f.write(f'#!/bin/sh\ncp "$1" {seen}\nprintf "only the body\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    editor = script(tmp, "eh-editor.sh", f'#!/bin/sh\ncp "$1" {seen}\nprintf "only the body\\n" >> "$1"\n')
     attachment = os.path.join(tmp, "note.txt")
     with open(attachment, "w") as f:
         f.write("attach me\n")
@@ -1861,14 +1829,8 @@ def scenario_line_editor(tmp):
     md = make_maildir(tmp, "md")
     write_msgs(md, ["jane"])
     sent_file = os.path.join(tmp, "sent-le.eml")
-    sendmail = os.path.join(tmp, "sendmail-le.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "le-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "le body\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-le.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "le-editor.sh", '#!/bin/sh\nprintf "le body\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "le-config.toml")
     with open(cfg, "w") as f:
         f.write(f'[identity]\nemail = "alex@example.com"\n'
@@ -2060,19 +2022,10 @@ def scenario_odds(tmp):
 
     # Normal pass, with a query_command, a print command, and a
     # right-aligned status line ending in %P.
-    query = os.path.join(tmp, "query.sh")
-    with open(query, "w") as f:
-        f.write('#!/bin/sh\nprintf "found:\\njane.q@example.com\\tJane Query\\n"\n')
-    os.chmod(query, 0o755)
+    query = script(tmp, "query.sh", '#!/bin/sh\nprintf "found:\\njane.q@example.com\\tJane Query\\n"\n')
     sent_file = os.path.join(tmp, "sent-odds.eml")
-    sendmail = os.path.join(tmp, "sendmail-odds.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "odds-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "odds body\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-odds.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "odds-editor.sh", '#!/bin/sh\nprintf "odds body\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "odds-config.toml")
     with open(cfg, "w") as f:
         f.write(
@@ -2285,14 +2238,8 @@ def scenario_compose_round2(tmp):
         f.write("attach body text\n")
     fcc = make_maildir(tmp, "fcc")
     sent_file = os.path.join(tmp, "sent-c2.eml")
-    sendmail = os.path.join(tmp, "sendmail-c2.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "c2-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "reply body here\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-c2.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "c2-editor.sh", '#!/bin/sh\nprintf "reply body here\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "c2-config.toml")
     with open(cfg, "w") as f:
         f.write(
@@ -2356,10 +2303,7 @@ def scenario_compose_round2(tmp):
     # autoedit (with edit_headers): no prompts at all, the editor sets
     # the headers itself.
     sent2 = os.path.join(tmp, "sent-auto.eml")
-    sendmail2 = os.path.join(tmp, "sendmail-auto.sh")
-    with open(sendmail2, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent2}\nexit 0\n")
-    os.chmod(sendmail2, 0o755)
+    sendmail2 = script(tmp, "sendmail-auto.sh", f"#!/bin/sh\ncat >> {sent2}\nexit 0\n")
     editor2 = os.path.join(tmp, "auto-editor.sh")
     with open(editor2, "w") as f:
         f.write(
@@ -2409,14 +2353,8 @@ def scenario_mutt_flow(tmp):
                 "Subject: never read\r\nDate: Wed, 8 Jul 2026 09:00:00 +0200\r\n"
                 "Message-ID: <mf5@example.com>\r\n\r\nnothing to see\r\n")
     sent_file = os.path.join(tmp, "sent-mf.eml")
-    sendmail = os.path.join(tmp, "sendmail-mf.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "mf-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "edited-by-e2e\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-mf.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "mf-editor.sh", '#!/bin/sh\nprintf "edited-by-e2e\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "mf-config.toml")
     with open(cfg, "w") as f:
         f.write(f'[identity]\nemail = "alex@example.com"\n'
@@ -2470,18 +2408,12 @@ def scenario_message_commands(tmp):
     write_msgs(md, ["jane"])
     sent_file = os.path.join(tmp, "sent-cmds.eml")
     args_file = os.path.join(tmp, "sendmail-args")
-    sendmail = os.path.join(tmp, "sendmail-cmds.sh")
-    with open(sendmail, "w") as f:
-        f.write(f'#!/bin/sh\necho "$@" >> {args_file}\ncat >> {sent_file}\nexit 0\n')
-    os.chmod(sendmail, 0o755)
+    sendmail = script(tmp, "sendmail-cmds.sh", f'#!/bin/sh\necho "$@" >> {args_file}\ncat >> {sent_file}\nexit 0\n')
     blob = bytes(range(256))
     with open(os.path.join(tmp, "blob.bin"), "wb") as f:
         f.write(blob)
-    editor = os.path.join(tmp, "attach-editor.sh")
-    with open(editor, "w") as f:
-        f.write(f'#!/bin/sh\nprintf "hello attach\\n" >> "$1"\n'
-                f'sed -i "1a Attach: {tmp}/blob.bin raw bytes" "$1"\n')
-    os.chmod(editor, 0o755)
+    editor = script(tmp, "attach-editor.sh", f'#!/bin/sh\nprintf "hello attach\\n" >> "$1"\n'
+            f'sed -i "1a Attach: {tmp}/blob.bin raw bytes" "$1"\n')
     cfg = os.path.join(tmp, "cmds-config.toml")
     with open(cfg, "w") as f:
         # the editor script writes an Attach: pseudo-header into the
@@ -2881,14 +2813,8 @@ def scenario_batch_cli(tmp):
     md = make_maildir(tmp, "md-cli")
     write_msgs(md, ["jane"])
     sent_file = os.path.join(tmp, "sent-cli.eml")
-    sendmail = os.path.join(tmp, "sendmail-cli.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "cli-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "mailto body\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-cli.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "cli-editor.sh", '#!/bin/sh\nprintf "mailto body\\n" >> "$1"\n')
     fcc = make_maildir(tmp, "sent-cli-box")
     att = os.path.join(tmp, "cli-att.txt")
     with open(att, "w") as f:
@@ -3009,14 +2935,8 @@ def scenario_mailing_lists(tmp):
                 "Mail-Followup-To: followup@example.com\r\n\r\n"
                 "use the followup address\r\n")
     sent_file = os.path.join(tmp, "sent-lists.eml")
-    sendmail = os.path.join(tmp, "sendmail-lists.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "lists-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "reply body\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-lists.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "lists-editor.sh", '#!/bin/sh\nprintf "reply body\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "lists-config.toml")
     with open(cfg, "w") as f:
         f.write(f'[identity]\nemail = "alex@example.com"\n'
@@ -3123,14 +3043,8 @@ def scenario_alternates_my_hdr(tmp):
         with open(os.path.join(md, "cur", rel), "w") as f:
             f.write(content)
     sent_file = os.path.join(tmp, "sent-alt.eml")
-    sendmail = os.path.join(tmp, "sendmail-alt.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "alt-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "reply body\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-alt.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "alt-editor.sh", '#!/bin/sh\nprintf "reply body\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "alt-config.toml")
     with open(cfg, "w") as f:
         f.write('[identity]\nemail = "alex@example.com"\nreverse_name = true\n'
@@ -3245,14 +3159,8 @@ def scenario_hooks(tmp):
                 "Date: Mon, 6 Jul 2026 19:00:00 +0200\r\n"
                 "Message-ID: <work1@example.com>\r\n\r\nnotes\r\n")
     sent_file = os.path.join(tmp, "sent-hooks.eml")
-    sendmail = os.path.join(tmp, "sendmail-hooks.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "hooks-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "body\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-hooks.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "hooks-editor.sh", '#!/bin/sh\nprintf "body\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "hooks-config.toml")
     with open(cfg, "w") as f:
         f.write('[identity]\nemail = "alex@example.com"\n'
@@ -3354,10 +3262,7 @@ def scenario_format_flowed(tmp):
                 "-- \r\n"
                 "Flow\r\n")
     sent_file = os.path.join(tmp, "sent-flowed.eml")
-    sendmail = os.path.join(tmp, "sendmail-flowed.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
+    sendmail = script(tmp, "sendmail-flowed.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
     editor = os.path.join(tmp, "flowed-editor.sh")
     # A body whose lines need space-stuffing on the way out.
     with open(editor, "w") as f:
@@ -3440,10 +3345,7 @@ def scenario_mime_polish(tmp):
                 "--m\r\nContent-Type: video/mpeg\r\n\r\n"
                 "not really a film\r\n"
                 "--m--\r\n")
-    htmlfilter = os.path.join(tmp, "htmlfilter.sh")
-    with open(htmlfilter, "w") as f:
-        f.write("#!/bin/sh\nprintf 'FILTEREDHTML '\nsed -e 's/<[^>]*>//g'\n")
-    os.chmod(htmlfilter, 0o755)
+    htmlfilter = script(tmp, "htmlfilter.sh", "#!/bin/sh\nprintf 'FILTEREDHTML '\nsed -e 's/<[^>]*>//g'\n")
     mailcap = os.path.join(tmp, "test-mailcap")
     with open(mailcap, "w") as f:
         f.write("# a test mailcap\n"
@@ -3610,14 +3512,8 @@ def scenario_undo_send(tmp):
     md = make_maildir(tmp, "md-undosend")
     write_msgs(md, ["jane"])
     sent_file = os.path.join(tmp, "sent-undosend.eml")
-    sendmail = os.path.join(tmp, "sendmail-undosend.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "undosend-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "body of the held message\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-undosend.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "undosend-editor.sh", '#!/bin/sh\nprintf "body of the held message\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "undosend-config.toml")
     with open(cfg, "w") as f:
         f.write('[identity]\nemail = "alex@example.com"\n'
@@ -4625,20 +4521,14 @@ def scenario_file_picker(tmp):
     md = make_maildir(tmp, "md-picker")
     write_msgs(md, ["jane"])
     sent_file = os.path.join(tmp, "sent-picker.eml")
-    sendmail = os.path.join(tmp, "sendmail-picker.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
+    sendmail = script(tmp, "sendmail-picker.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
     pick = os.path.join(tmp, "pick")
     os.makedirs(os.path.join(pick, "docs"))
     os.makedirs(os.path.join(pick, "downloads"))
     for name in ["notes.txt", "report.pdf", "zebra.txt"]:
         with open(os.path.join(pick, "docs", name), "w") as f:
             f.write(name + "\n")
-    editor = os.path.join(tmp, "picker-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\necho "Files below." >> "$1"\n')
-    os.chmod(editor, 0o755)
+    editor = script(tmp, "picker-editor.sh", '#!/bin/sh\necho "Files below." >> "$1"\n')
     cfg = os.path.join(tmp, "picker-config.toml")
     with open(cfg, "w") as f:
         f.write('[identity]\nemail = "alex@example.com"\n'
@@ -4857,17 +4747,11 @@ def scenario_attach_reminder(tmp):
     md = make_maildir(tmp, "md-attach")
     write_msgs(md, ["jane"])
     sent_file = os.path.join(tmp, "sent-attach.eml")
-    sendmail = os.path.join(tmp, "sendmail-attach.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
+    sendmail = script(tmp, "sendmail-attach.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
     # The body comes from a file the editor appends, so each draft can
     # say something different.
     body = os.path.join(tmp, "attach-body.txt")
-    editor = os.path.join(tmp, "attach-editor.sh")
-    with open(editor, "w") as f:
-        f.write(f'#!/bin/sh\ncat {body} >> "$1"\n')
-    os.chmod(editor, 0o755)
+    editor = script(tmp, "attach-editor.sh", f'#!/bin/sh\ncat {body} >> "$1"\n')
     attachment = os.path.join(tmp, "the-file.txt")
     with open(attachment, "w") as f:
         f.write("the actual file\n")
@@ -5533,14 +5417,8 @@ def scenario_fcc_to_another_imap_folder(tmp):
         sender="sam@remote.example", subject="one",
         date="Mon, 6 Jul 2026 10:00:00 +0200", mid="a1", body="a body"))
     imap.start()
-    sendmail = os.path.join(tmp, "sendmail-fcc.sh")
-    with open(sendmail, "w") as f:
-        f.write("#!/bin/sh\ncat >/dev/null\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "fcc-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "kept in the archive\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-fcc.sh", "#!/bin/sh\ncat >/dev/null\nexit 0\n")
+    editor = script(tmp, "fcc-editor.sh", '#!/bin/sh\nprintf "kept in the archive\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "fcc-config.toml")
     with open(cfg, "w") as f:
         f.write(f"""
@@ -5593,14 +5471,8 @@ def scenario_leaving_waits_for_the_fcc(tmp):
     imap.start()
     local = make_maildir(tmp, "local")
     write_msgs(local, ["jane"])
-    sendmail = os.path.join(tmp, "sendmail-wait.sh")
-    with open(sendmail, "w") as f:
-        f.write("#!/bin/sh\ncat >/dev/null\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "wait-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "the copy must stay\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-wait.sh", "#!/bin/sh\ncat >/dev/null\nexit 0\n")
+    editor = script(tmp, "wait-editor.sh", '#!/bin/sh\nprintf "the copy must stay\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "wait-config.toml")
     with open(cfg, "w") as f:
         f.write(f"""
@@ -5656,10 +5528,7 @@ def scenario_a_slow_send_does_not_stop_the_screen(tmp):
     smtp = FakeSmtp()
     smtp.data_delay = 6
     smtp.start()
-    editor = os.path.join(tmp, "slow-send-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "takes a while\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    editor = script(tmp, "slow-send-editor.sh", '#!/bin/sh\nprintf "takes a while\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "slow-send-config.toml")
     with open(cfg, "w") as f:
         f.write(f"""
@@ -5712,10 +5581,7 @@ def scenario_ctrl_g_gives_up_on_a_send(tmp):
     smtp = FakeSmtp()
     smtp.data_delay = 20
     smtp.start()
-    editor = os.path.join(tmp, "abort-send-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "never mind\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    editor = script(tmp, "abort-send-editor.sh", '#!/bin/sh\nprintf "never mind\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "abort-send-config.toml")
     with open(cfg, "w") as f:
         f.write(f"""
@@ -5758,14 +5624,8 @@ def scenario_held_send_does_not_wait_for_a_fetch(tmp):
         date="Mon, 6 Jul 2026 10:00:00 +0200", mid="h1", body="a body"))
     imap.start()
     sent_file = os.path.join(tmp, "sent-held.eml")
-    sendmail = os.path.join(tmp, "sendmail-held.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "held-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "body of the held message\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-held.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "held-editor.sh", '#!/bin/sh\nprintf "body of the held message\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "held-config.toml")
     with open(cfg, "w") as f:
         f.write(f"""
@@ -5956,14 +5816,8 @@ def scenario_reply_text(tmp):
     md = make_maildir(tmp, "md-reply-text")
     write_msgs(md, ["jane"])
     sent_file = os.path.join(tmp, "sent-reply-text.eml")
-    sendmail = os.path.join(tmp, "sendmail-reply-text.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "reply-text-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "my answer\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-reply-text.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "reply-text-editor.sh", '#!/bin/sh\nprintf "my answer\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "reply-text-config.toml")
     with open(cfg, "w") as f:
         f.write(
@@ -6409,10 +6263,7 @@ def scenario_urls(tmp):
             f"and the long one {long_url}\r\n"
         )
     opened = os.path.join(tmp, "opened")
-    opener = os.path.join(tmp, "opener.sh")
-    with open(opener, "w") as f:
-        f.write(f'#!/bin/sh\necho "$1" > {opened}\n')
-    os.chmod(opener, 0o755)
+    opener = script(tmp, "opener.sh", f'#!/bin/sh\necho "$1" > {opened}\n')
     cfg = os.path.join(tmp, "urls-config.toml")
     with open(cfg, "w") as f:
         f.write(f'[ui]\nurl_command = "{opener}"\n')
@@ -6680,10 +6531,7 @@ def scenario_postpone_from_mirror(tmp):
         sender="one@remote.example", subject="mirror one",
         date="Mon, 6 Jul 2026 10:00:00 +0200", mid="m1", body="body one"))
     imap.start()
-    editor = os.path.join(tmp, "mirror-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "for later\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    editor = script(tmp, "mirror-editor.sh", '#!/bin/sh\nprintf "for later\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "mirror-config.toml")
     with open(cfg, "w") as f:
         f.write(f"""
@@ -6768,14 +6616,8 @@ def scenario_signals_leave_cleanly(tmp):
     md = make_maildir(tmp, "md-signals")
     write_msgs(md, ["jane"])
     sent_file = os.path.join(tmp, "sent-signals.eml")
-    sendmail = os.path.join(tmp, "sendmail-signals.sh")
-    with open(sendmail, "w") as f:
-        f.write(f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
-    os.chmod(sendmail, 0o755)
-    editor = os.path.join(tmp, "signals-editor.sh")
-    with open(editor, "w") as f:
-        f.write('#!/bin/sh\nprintf "held when the signal came\\n" >> "$1"\n')
-    os.chmod(editor, 0o755)
+    sendmail = script(tmp, "sendmail-signals.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "signals-editor.sh", '#!/bin/sh\nprintf "held when the signal came\\n" >> "$1"\n')
     cfg = os.path.join(tmp, "signals-config.toml")
     with open(cfg, "w") as f:
         f.write('[identity]\nemail = "alex@example.com"\n'
@@ -7050,12 +6892,20 @@ def run_one(scenario):
     """One scenario in a temp dir of its own: (passed, report line).
     Whatever rmut it started is closed and reaped however it ended."""
     tmp = tempfile.mkdtemp(prefix="rmut-e2e-")
+    # A stuck scenario fails rather than holding the run, -j 1 too
+    # (under -j its process is also given up on from outside).
+    def stuck(_signum, _frame):
+        raise TimeoutError(f"stuck for {SCENARIO_TIMEOUT}s")
+    old = signal.signal(signal.SIGALRM, stuck)
+    signal.alarm(SCENARIO_TIMEOUT)
     try:
         scenario(tmp)
         return True, f"PASS {scenario.__name__}"
     except Exception as exc:  # noqa: BLE001 - report and continue
         return False, f"FAIL {scenario.__name__}: {exc}"
     finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
         while Rmut.live:
             Rmut.live.pop().close()
         shutil.rmtree(tmp, ignore_errors=True)

@@ -3797,12 +3797,22 @@ put, no new dependencies, mechanical before semantic.
       `Pending::holds` ends in `_ => false`
 - [ ] The window repaints with work it could cache: body regexes per
       visible row, image-marker walks, `id_counts`, the nvim grid
-- [ ] Tooling: CI without `--locked` (the release build has it), no
+- [x] Tooling: CI without `--locked` (the release build has it), no
       MSRV job, clippy floating with stable, `just publish` without a
       clean-tag guard, the release workflow not checking the tag
       against the version; run.py ignores `CARGO_TARGET_DIR`, has no
       timeout under `-j 1`, and repeats its config and sendmail setup
       by hand
+      Done: CI fetches `--locked` before `just check`, pins its
+      toolchain (1.100.1), and has an MSRV job, `cargo check
+      --all-targets --locked` on 1.95 (it builds there today); the
+      release workflow stops when the tag is not `v` and Cargo.toml's
+      version; `just publish` refuses a checkout with changes or a
+      HEAD that is not that tag. run.py finds the binary under
+      `CARGO_TARGET_DIR`, fails a scenario stuck past 300 s under
+      `-j 1` too (SIGALRM), and writes its 57 helper scripts through
+      `script()`. The configs stay written out per scenario: each is
+      what the scenario is about
 - [ ] Tests: rmut-front's `status.rs`, `index.rs` and `compose.rs`
       have none; the session's sync, outbox and Fcc paths only have
       e2e cover

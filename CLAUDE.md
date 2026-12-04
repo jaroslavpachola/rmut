@@ -56,8 +56,10 @@ just publish               # the five crates to crates.io, core first
 own (the CPU count by default). Under that load a check made after a
 fixed wait fails now and then: wait for the screen with
 `r.expect("...")` (it forces a repaint when text is missing) or for
-a condition with `wait_for(...)`, rather than a fixed sleep. CI's clippy may be newer than the local
-one and flag what the local one did not.
+a condition with `wait_for(...)`, rather than a fixed sleep. CI pins its toolchain (the check job's
+clippy, and an MSRV job on the workspace's rust-version); moving
+the pin is a commit of its own. `just publish` refuses anything but
+a clean checkout of the version's tag.
 
 ## How a change is made
 
