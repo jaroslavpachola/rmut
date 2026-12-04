@@ -3746,6 +3746,83 @@ The screen and the config:
       names the kind configured rather than "oauth". The test's new
       case fails on the old code
 
+## The window, modernized (decided 2026-12-04)
+
+Goal: the window stops being a terminal drawn in egui. It keeps every
+key, `$index_format`, the muttrc and the session contract; what
+changes is how it looks and what the mouse and eye get. The GUI
+decisions above still hold: the window adds what a terminal cannot do,
+and nothing it does is reachable only by mouse.
+
+Decisions, made going in:
+
+- **`[gui] look = "modern" | "classic"`, modern by default.** Classic
+  is today's window, kept as it is, so nothing is lost for anyone
+  who wants the terminal look.
+- **`[gui] layout = "split" | "classic"`, split by default:** sidebar,
+  index and message side by side, resizable; classic is the index
+  replaced by the pager, mutt's way.
+- **Fonts bundled: Inter (UI) and JetBrains Mono (index, quotes,
+  code),** both SIL OFL 1.1, which allows bundling in MIT software:
+  the font files ship unmodified apart from subsetting, with
+  `OFL.txt` beside them and in the crate; egui's own fonts stay as
+  the fallback for scripts outside the subset.
+- **Icons: Phosphor (MIT), vendored as a subset font file,** not the
+  egui-phosphor crate: no new dependency, no lock-step with egui
+  versions, a few dozen glyphs rather than the whole set. Adding an
+  icon means re-cutting the subset; the command is kept in
+  `crates/rmut-egui/fonts/README`.
+- **The structured index is for the default `$index_format` only:**
+  real columns (unread dot, sender, drawn thread lines, subject,
+  icons, relative date) built from the same envelope, flags and
+  thread data. A format the user set is rendered as written, as
+  today; classic renders the default as text too.
+- **One `Look`:** spacing, radius, surfaces and semantic colors in one
+  place, derived from `[colors]` / `[gui.colors]` so configs keep
+  working; presets dark, light, and following the system theme.
+
+## R120: the look and the chrome
+
+- [ ] `Look`: surfaces (canvas, raised, sunken), spacing scale, radius,
+      hairline, an accent, semantic roles; dark / light / system
+      presets; `[gui] look`; a contrast test (WCAG AA) per preset
+- [ ] Fonts: Inter and JetBrains Mono subset and bundled, OFL.txt,
+      egui's fonts as fallback; Phosphor subset as an icon family
+- [ ] The help bar as key-hint chips (keycap style, clickable), from
+      the same tables
+- [ ] The status bar as a slim footer: mailbox, then chips for counts,
+      sort, limit, read-only, from the `$status_format` fields
+- [ ] Network work as a thin progress bar at the top edge with a
+      Cancel (Ctrl+G) button, instead of a text line
+- [ ] Notes as toasts (bottom right, fading); errors stay until a key
+- [ ] Prompts as a floating command bar: label, the line editor, and
+      Tab's candidates shown as a list
+
+## R121: the index and the reading view
+
+- [ ] The structured index for the default `$index_format`
+- [ ] The reading view: a centered column (about 72 characters), a
+      header card (initials, sender, recipients folded, date, subject
+      large), quote depth as left bars, attachments as chips, rounded
+      inline images
+
+## R122: layout and finding things
+
+- [ ] `[gui] layout = "split"`: sidebar, index, message, resizable and
+      remembered; Enter opens to the right, q returns to the index
+- [ ] The sidebar: special-folder icons, unread badges, account
+      groups, dropping messages on a folder saves them there
+- [ ] A command palette (Ctrl+K): every function by name, with its
+      description and key; picking runs it
+- [ ] Help as a searchable cheat sheet, grouped as the menus are
+
+## R123: compose and settings
+
+- [ ] The compose menu as a form: header rows edited in place (the
+      same prompts underneath), attachments as cards, Send primary
+- [ ] Preferences as a settings window with a sidebar and a live
+      preview
+
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
 Goal: the leftovers R117 and R118 named open, and anything found on
