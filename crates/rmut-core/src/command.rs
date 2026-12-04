@@ -867,6 +867,11 @@ fn flag_text(name: &str, on: bool) -> String {
 /// its own and drops the name from the other (mutt's unignore is the
 /// same undo, expressed against one list).
 fn edit_header_list(cfg: &mut Config, headers: &[String], ignoring: bool) {
+    // No names, no change: an empty list would replace the default
+    // five-header view rather than leave it.
+    if headers.is_empty() {
+        return;
+    }
     let clean: Vec<String> = headers
         .iter()
         .map(|h| h.trim_end_matches(':').to_lowercase())

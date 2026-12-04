@@ -3773,6 +3773,18 @@ the way. No round was queued after R118; this one collects them.
       command's answer no longer re-opens the terminal's browser
       once you have left it; everything moved was otherwise checked
       line by line against what it replaced
+- [x] A review of rmut-core and rmut-session since 2.28.0 found one
+      regression: a muttrc `ignore` (or `unignore`) with no names,
+      now going through `command::apply`, imported an empty list,
+      which replaced the default five-header view with every header
+      Done: `edit_header_list` changes nothing without names; a test
+      fails on the old code. Also found: 2.28.1's bytes-end-to-end
+      work fixed an older bug in passing. `smtp_envelope` split at
+      the first `\n\n`, which a MIME or signed message's head (its
+      CRLF entity after an LF header) does not have, so the whole
+      message was read as header: every line went out rewritten to
+      LF and a body line starting `Bcc:` was dropped. `split_raw`
+      finds that blank line
 
 ## R118: code health, second pass (done, 2.29.0)
 

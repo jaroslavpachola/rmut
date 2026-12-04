@@ -2360,6 +2360,15 @@ mod tests {
         assert!(toml.contains("color body red default"), "{toml}");
     }
 
+    /// A bare `ignore` or `unignore` names no header: nothing changes,
+    /// rather than an empty list taking the place of the default view.
+    #[test]
+    fn a_bare_ignore_changes_nothing() {
+        let (cfg, _) = to_config("ignore\nunignore\n");
+        assert_eq!(cfg.pager.ignore, None);
+        assert_eq!(cfg.pager.unignore, None);
+    }
+
     #[test]
     fn colors_map_to_rmut_slots() {
         let (cfg, toml) = to_config(concat!(
