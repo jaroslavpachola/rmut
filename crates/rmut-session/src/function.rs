@@ -360,7 +360,7 @@ impl Session {
             // What reads the selected message waits for its body, and
             // runs again when it lands; an edit the mailbox refuses is
             // refused first.
-            ListAction | Urls | CopyBody | Resend | Edit
+            ListAction | Urls | CopyBody | Resend | Edit | Attachments
                 if !(function == Edit && self.writable().is_err())
                     && !self.selected_body_here(function) =>
             {

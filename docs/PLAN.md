@@ -3666,6 +3666,9 @@ The screen and the config:
 - [ ] SMTP sends and bounces still run on the UI thread with no
       Ctrl+G; the attachments menu fetches with the screen stopped (no
       `selected_body_here` guard on `Function::Attachments`)
+      The attachments half done: `Function::Attachments` waits for
+      its body like urls and the rest, keys held (an e2e scenario
+      fails on the old code). Left: the SMTP half
 - [ ] The terminal's cursor stays hidden after Ctrl+Z, `!` and
       $wait_key (`released` does not show it)
 - [ ] The attachment, query, URL and postponed lists never scroll: the

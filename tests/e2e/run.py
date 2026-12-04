@@ -5336,6 +5336,45 @@ imap_tls = false
     r.keys(b"qy")
     r.close()
 
+def scenario_attachments_wait_for_the_body(tmp):
+    """R117: the attachment menu (v) on a message whose body is not
+    cached fetches it without stopping the screen, as urls and the
+    rest do since R116, and the menu comes up when it lands."""
+    imap = FakeImap()
+    imap.add(1, {"\\Seen"}, IMAP_MSG.format(
+        sender="sam@remote.example", subject="slow parts",
+        date="Mon, 6 Jul 2026 10:00:00 +0200", mid="v1", body="the only part"))
+    imap.start()
+    cfg = os.path.join(tmp, "parts-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f"""
+[identity]
+email = "alex@example.com"
+[mail]
+poll_seconds = 600
+[[accounts]]
+name = "slow"
+user = "jane"
+password = "x"
+imap_host = "127.0.0.1"
+imap_port = {imap.port}
+imap_tls = false
+""")
+    env = base_env(tmp, {
+        "RMUT_CONFIG": cfg,
+        "XDG_CACHE_HOME": os.path.join(tmp, "cache"),
+    })
+    imap.body_delay = 3
+    r = Rmut("imap:slow", env)
+    r.expect("imap:slow/INBOX", "Msgs:1", "slow parts")
+    r.keys(b"v")
+    r.expect("fetching", "Ctrl+G aborts")
+    r.expect("text/plain", timeout=8)
+    imap.body_delay = 0
+    r.keys(b"q")
+    r.keys(b"qy")
+    r.close()
+
 def scenario_folder_commands_do_not_stop_the_screen(tmp):
     """R116: creating a folder on a slow server goes on in the
     background: the message line says so, Ctrl+G is offered, and the
@@ -6797,6 +6836,7 @@ SCENARIOS = [
     scenario_a_deferred_copy_keeps_its_message,
     scenario_fcc_to_another_imap_folder,
     scenario_leaving_waits_for_the_fcc,
+    scenario_attachments_wait_for_the_body,
     scenario_folder_commands_do_not_stop_the_screen,
     scenario_imap_trash_does_not_stop_the_screen,
     scenario_held_send_does_not_wait_for_a_fetch,
