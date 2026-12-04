@@ -230,6 +230,9 @@ impl Session {
     /// mutt's Ctrl+G: give up on the connection's work when there is
     /// any, else on a triage command still out.
     pub fn abort(&mut self) {
+        // A send already done is collected first, so the key goes to
+        // what is still going on rather than to it.
+        self.poll_sending();
         match self.busy() {
             Some(_) => self.abort_network(),
             None => self.abort_triage(),
@@ -556,7 +559,6 @@ impl Session {
         ));
     }
 
-    /// Apply `f` to every tagged message, marking them dirty.
     /// mutt's error-history: what has gone wrong lately, oldest
     /// first. Empty when $error_history is 0.
     pub fn error_history(&self) -> Vec<String> {

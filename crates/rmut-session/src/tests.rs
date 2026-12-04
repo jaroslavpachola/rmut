@@ -3518,6 +3518,29 @@ fn a_gone_connection_does_not_pass_off_a_partial_body() {
     f.session.backend = crate::Backend::Maildir;
 }
 
+/// Ctrl+G is for what is still going on: a send that has finished,
+/// its answer not yet collected, is collected rather than "aborted",
+/// so the key is not spent on it.
+#[test]
+fn ctrl_g_does_not_abort_a_send_already_done() {
+    let (mut f, out) = sending_fixture(Config::default());
+    assert!(f.session.send_draft().is_none());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !out.path().join("sent").exists() {
+        assert!(std::time::Instant::now() < deadline, "never sent");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    // sendmail has exited; give its thread the moment to answer.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    f.session.abort();
+    assert!(f.session.sending.is_none(), "the send was collected");
+    assert!(
+        f.log.last_text().starts_with("message sent"),
+        "{}",
+        f.log.last_text()
+    );
+}
+
 /// A message forwarded as an attachment goes out as it came, byte
 /// for byte: an 8bit Latin-1 original is not repaired into UTF-8 on
 /// the wire or in the sent copy.
