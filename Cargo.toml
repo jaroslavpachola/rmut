@@ -46,9 +46,11 @@ unicode-width = "0.2"
 rmpv = "1"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 libc = "0.2"
-# the window's file chooser portal; eframe's accesskit carries it already
+# the window's file chooser portal (the XDG FileChooser over D-Bus);
+# kept at 5: zbus 6 dropped the blocking API, and with it the way to
+# use it without an async runtime of rmut's own
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 serde = { version = "1", features = ["derive"] }
-toml = "0.8"
+toml = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging", "tls12"] }
 webpki-roots = "1"

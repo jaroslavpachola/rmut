@@ -3821,6 +3821,16 @@ Decisions, made going in:
       Tab's candidates shown as a list
       Done: `Complete::candidates` gives the list; up to eight show
       above the line, the current one in the accent
+- [x] Dependencies brought up to date along the way (asked for
+      2026-12-04): every compatible update, then egui/eframe 0.38,
+      ratatui 0.30 with crossterm 0.29, mailparse 0.19 and toml 1,
+      each its own commit. ratatui's `Terminal::clear` now asks the
+      terminal for its cursor and waits, which ended the program at
+      Ctrl+L where nothing answers (scenario_paper_cuts caught it):
+      the full repaint clears through the backend instead. Kept back:
+      zbus at 5, since zbus 6 dropped the blocking API the file
+      chooser is written against, and moving means an async runtime
+      of rmut's own
 
 ## R121: the index and the reading view
 
