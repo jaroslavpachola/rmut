@@ -3439,12 +3439,17 @@ Each fix starts with a test that fails on the old code. Ordered by
 harm: hostile input first, then lost or wrong mail, then the screen.
 
 Hostile input:
-- [ ] mailto: `to`, `cc` and `bcc` keep CR/LF after decoding (only
+- [x] mailto: `to`, `cc` and `bcc` keep CR/LF after decoding (only
       the subject goes through `one_line`, mailto.rs), and list-action
       parses a received message's List-* mailto, so a crafted header
       can add a hidden Bcc to the draft. Also: `+` turns into a space
       in the address part (`jane+lists@` breaks), and `Mailto:` in
       any other case is refused
+      Done: every address field (the path, `to`, `cc`, `bcc`) goes
+      through `one_line` as the subject did, a CRLF folding to one
+      space; addresses decode `+` as itself and only subject and body
+      keep it as a space; the scheme matches in any case. Two tests
+      fail on the old code
 - [ ] html.rs: a stray `<` with no `>` makes `tag_end` scan to the
       end each time, so `<<<<...` renders in quadratic time when the
       message is opened; quote and list depth are not capped, and the

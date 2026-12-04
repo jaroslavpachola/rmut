@@ -18,14 +18,15 @@ pub struct Mailto {
 /// than refusing to open.
 pub fn parse(url: &str) -> Option<Mailto> {
     let rest = url
-        .strip_prefix("mailto:")
-        .or_else(|| url.strip_prefix("MAILTO:"))?;
+        .get(..7)
+        .filter(|scheme| scheme.eq_ignore_ascii_case("mailto:"))
+        .map(|_| &url[7..])?;
     let (path, query) = match rest.split_once('?') {
         Some((path, query)) => (path, Some(query)),
         None => (rest, None),
     };
     let mut out = Mailto {
-        to: decode(path).trim().to_string(),
+        to: address(path),
         ..Default::default()
     };
     let mut extra_to: Vec<String> = Vec::new();
@@ -33,14 +34,18 @@ pub fn parse(url: &str) -> Option<Mailto> {
         let Some((name, value)) = pair.split_once('=') else {
             continue;
         };
-        let value = decode(value);
         // Header names are case-insensitive in a mailto URL.
-        match decode(name).to_ascii_lowercase().as_str() {
-            "to" if !value.trim().is_empty() => extra_to.push(value),
-            "cc" => out.cc = non_empty(value),
-            "bcc" => out.bcc = non_empty(value),
-            "subject" => out.subject = one_line(&value),
-            "body" => out.body = value,
+        match decode(name, Plus::Space).to_ascii_lowercase().as_str() {
+            "to" => {
+                let value = address(value);
+                if !value.is_empty() {
+                    extra_to.push(value);
+                }
+            }
+            "cc" => out.cc = non_empty(address(value)),
+            "bcc" => out.bcc = non_empty(address(value)),
+            "subject" => out.subject = one_line(&decode(value, Plus::Space)),
+            "body" => out.body = decode(value, Plus::Space),
             _ => {}
         }
     }
@@ -54,6 +59,12 @@ pub fn parse(url: &str) -> Option<Mailto> {
     Some(out)
 }
 
+/// An address field: `+` is part of a name, and a header is one
+/// line whatever the URL encoded into it.
+fn address(value: &str) -> String {
+    one_line(&decode(value, Plus::Literal))
+}
+
 fn non_empty(value: String) -> Option<String> {
     (!value.trim().is_empty()).then_some(value)
 }
@@ -61,18 +72,30 @@ fn non_empty(value: String) -> Option<String> {
 /// A header value cannot carry newlines: folding them away keeps a
 /// crafted URL from injecting extra headers into the draft.
 fn one_line(value: &str) -> String {
-    value.replace(['\r', '\n'], " ").trim().to_string()
+    value
+        .replace("\r\n", " ")
+        .replace(['\r', '\n'], " ")
+        .trim()
+        .to_string()
 }
 
-/// Percent-decoding, with `+` for a space as browsers write it.
-/// Invalid escapes stay literal instead of being dropped.
-fn decode(input: &str) -> String {
+/// What a `+` means: a space in free text, as browsers write it, and
+/// itself in an address.
+#[derive(Clone, Copy, PartialEq)]
+enum Plus {
+    Space,
+    Literal,
+}
+
+/// Percent-decoding. Invalid escapes stay literal instead of being
+/// dropped.
+fn decode(input: &str, plus: Plus) -> String {
     let bytes = input.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
-            b'+' => {
+            b'+' if plus == Plus::Space => {
                 out.push(b' ');
                 i += 1;
             }
@@ -144,6 +167,35 @@ mod tests {
         assert!(!m.subject.contains('\n'), "{:?}", m.subject);
         assert_eq!(m.subject, "hi Bcc: evil@x");
         assert_eq!(m.bcc, None);
+    }
+
+    /// Every header a URL fills is one line: a list's List-* mailto
+    /// comes from a received message, so a crafted one must not add
+    /// a Bcc through to, cc or bcc any more than through the subject.
+    #[test]
+    fn no_crafted_address_field_can_add_headers() {
+        let m = parse(
+            "mailto:a@x%0ABcc:%20p@x?to=b@x%0D%0ABcc:%20q@x\
+             &cc=c@x%0ABcc:%20r@x&bcc=d@x%0AX-Evil:%201",
+        )
+        .unwrap();
+        for field in [&m.to, m.cc.as_ref().unwrap(), m.bcc.as_ref().unwrap()] {
+            assert!(!field.contains(['\r', '\n']), "{field:?}");
+        }
+        assert_eq!(m.to, "a@x Bcc: p@x, b@x Bcc: q@x");
+    }
+
+    /// RFC 6068 gives `+` no meaning, and in an address it is part of
+    /// the name (`jane+lists@`); only the free text keeps the browser
+    /// habit of `+` for a space. The scheme is case-insensitive.
+    #[test]
+    fn a_plus_in_an_address_stays_and_any_case_of_scheme_works() {
+        let m = parse("mailto:jane+lists@example.com?cc=sam+x@example.com&subject=a+b").unwrap();
+        assert_eq!(m.to, "jane+lists@example.com");
+        assert_eq!(m.cc.as_deref(), Some("sam+x@example.com"));
+        assert_eq!(m.subject, "a b");
+        let m = parse("Mailto:jane@example.com").unwrap();
+        assert_eq!(m.to, "jane@example.com");
     }
 
     #[test]
