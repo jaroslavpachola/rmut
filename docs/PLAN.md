@@ -3713,6 +3713,17 @@ The screen and the config:
       is never sent; image textures are never released; chooser
       threads blocked on D-Bus leak on retry; nvim `grid_scroll` can
       slice with `left > right`
+      Done but the chooser: notices are counted, and
+      `new_mail_to_notify` notifies each new-mail notice once, however
+      it reads (a window test); the pager's images and the attachment
+      viewer's are let go with `forget_image` when they leave the
+      screen (no test: egui's loaders do not run headless); the scroll
+      moved onto `Grid::scroll`, which clips to the grid and does
+      nothing for an empty region (a test). Left: a retry after the
+      chooser's 30 s patience leaves the old thread blocked on D-Bus;
+      the way out is to have the thread hand back its connection and
+      request path, and close the old request (the portal's
+      Request.Close) before asking again
 - [ ] OAUTHBEARER's GS2 header does not escape `,` and `=` in the
       user name
 

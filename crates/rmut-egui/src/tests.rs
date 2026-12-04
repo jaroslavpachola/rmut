@@ -1558,6 +1558,30 @@ fn a_click_under_a_running_editor_waits_for_nothing() {
     }
 }
 
+/// Two arrivals that read alike ("+1" each time) are two desktop
+/// notifications: what counts is the notice, not its words. Focused,
+/// the window tells nobody.
+#[test]
+fn each_arrival_is_notified_once() {
+    let (_dir, mut gui) = fixture(&["one"]);
+    let arrive = |gui: &mut Gui| {
+        use rmut_core::notice::NoticeSink as _;
+        gui.notices.notice(rmut_core::notice::Notice::NewMail(
+            "new mail in INBOX (+1)".into(),
+        ));
+    };
+    arrive(&mut gui);
+    assert!(gui.new_mail_to_notify(false).is_some());
+    assert!(gui.new_mail_to_notify(false).is_none(), "once per notice");
+    arrive(&mut gui);
+    assert!(
+        gui.new_mail_to_notify(false).is_some(),
+        "the same words, a new arrival"
+    );
+    arrive(&mut gui);
+    assert!(gui.new_mail_to_notify(true).is_none(), "focused: nothing");
+}
+
 #[test]
 fn paging_past_the_end_reads_on() {
     let (_dir, mut gui) = fixture(&["one", "two"]);

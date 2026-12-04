@@ -56,6 +56,33 @@ impl Grid {
             cursor: (0, 0),
         }
     }
+
+    /// nvim's grid_scroll: the region `top..bot` x `left..right` moves
+    /// `rows` up (down when negative). The numbers are nvim's, so a
+    /// region past the grid is clipped to it and an empty one (after
+    /// a resize the grid has not caught up with) does nothing, where
+    /// a slice from `left` to a smaller `right` would panic.
+    fn scroll(&mut self, top: usize, bot: usize, left: usize, right: usize, rows: i64) {
+        let bot = bot.min(self.rows);
+        let right = right.min(self.cols);
+        if left >= right || top >= bot {
+            return;
+        }
+        let by = usize::try_from(rows.unsigned_abs()).unwrap_or(usize::MAX);
+        if rows > 0 {
+            for dst in top..bot.saturating_sub(by) {
+                let src = dst + by;
+                let (a, b) = self.cells.split_at_mut(src);
+                a[dst][left..right].clone_from_slice(&b[0][left..right]);
+            }
+        } else if rows < 0 {
+            for dst in (top.saturating_add(by)..bot).rev() {
+                let src = dst - by;
+                let (a, b) = self.cells.split_at_mut(dst);
+                b[0][left..right].clone_from_slice(&a[src][left..right]);
+            }
+        }
+    }
 }
 
 /// The embedded instance: the child, its stdin for our requests, and
@@ -338,23 +365,7 @@ impl Embedded {
             v(3).max(0) as usize,
             v(4).max(0) as usize,
         );
-        let rows = v(5);
-        let bot = bot.min(self.grid.rows);
-        let right = right.min(self.grid.cols);
-        if rows > 0 {
-            for dst in top..bot.saturating_sub(rows as usize) {
-                let src = dst + rows as usize;
-                let (a, b) = self.grid.cells.split_at_mut(src);
-                a[dst][left..right].clone_from_slice(&b[0][left..right]);
-            }
-        } else if rows < 0 {
-            let up = (-rows) as usize;
-            for dst in (top + up..bot).rev() {
-                let src = dst - up;
-                let (a, b) = self.grid.cells.split_at_mut(dst);
-                b[0][left..right].clone_from_slice(&a[src][left..right]);
-            }
-        }
+        self.grid.scroll(top, bot, left, right, v(5));
     }
 }
 
@@ -426,6 +437,24 @@ fn rgb(c: eframe::egui::Color32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// nvim's numbers can name a region the grid has not got (a resize
+    /// on the way): clipped, or nothing, never a panic. Inside it, the
+    /// region moves.
+    #[test]
+    fn a_scroll_outside_the_grid_does_nothing() {
+        let mut grid = Grid::new(3, 3);
+        for (r, row) in grid.cells.iter_mut().enumerate() {
+            row[0].text = r.to_string();
+        }
+        grid.scroll(0, 3, 5, 9, 1);
+        grid.scroll(2, 1, 0, 3, 1);
+        grid.scroll(0, 3, 0, 3, i64::MIN);
+        assert_eq!(grid.cells[0][0].text, "0");
+        grid.scroll(0, 3, 0, 3, 1);
+        assert_eq!(grid.cells[0][0].text, "1");
+        assert_eq!(grid.cells[1][0].text, "2");
+    }
 
     /// An instance around a stand-in child, for feeding it events.
     fn stand_in(command: &str) -> Embedded {

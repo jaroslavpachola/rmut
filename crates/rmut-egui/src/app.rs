@@ -255,14 +255,19 @@ pub enum Prompt {
 #[derive(Default)]
 struct LineState {
     latest: Option<Notice>,
+    /// How many notices have been given, so a repeat of the same words
+    /// still reads as a new one.
+    given: u64,
 }
 
 #[derive(Clone, Default)]
-struct MessageLine(std::sync::Arc<std::sync::Mutex<LineState>>);
+pub(crate) struct MessageLine(std::sync::Arc<std::sync::Mutex<LineState>>);
 
 impl NoticeSink for MessageLine {
     fn notice(&mut self, notice: Notice) {
-        self.0.lock().unwrap().latest = Some(notice);
+        let mut line = self.0.lock().unwrap();
+        line.latest = Some(notice);
+        line.given += 1;
     }
 
     fn latest(&self) -> Option<Notice> {
@@ -278,7 +283,7 @@ pub struct Gui {
     pub session: Session,
     pub mode: Mode,
     pub prompt: Option<Prompt>,
-    notices: MessageLine,
+    pub(crate) notices: MessageLine,
     pub theme: Theme,
     pub keymap: Keymap,
     pub index_rules: Vec<(Vec<Pattern>, Style)>,
@@ -332,7 +337,8 @@ pub struct Gui {
     /// The zoom factor as last saved, so a change is written once.
     last_zoom: f32,
     /// The last new-mail text sent as a desktop notification.
-    last_notified: String,
+    /// Which notice the last desktop notification was for (its count).
+    last_notified: u64,
     /// How long the visible list was at the last draw, so an arrival
     /// below a view already showing the tail scrolls into sight.
     pub index_len: usize,
@@ -431,7 +437,7 @@ impl Gui {
             last_zoom: saved_zoom().unwrap_or(1.0),
             editor: None,
             viewers: Vec::new(),
-            last_notified: String::new(),
+            last_notified: 0,
             index_len: 0,
             about: false,
             prefs: None,
@@ -489,6 +495,26 @@ impl Gui {
 
     pub fn notice(&self) -> Option<Notice> {
         self.notices.0.lock().unwrap().latest.clone()
+    }
+
+    /// The new-mail notice to put on the desktop, once each: while
+    /// the window is unfocused, and only when no $new_mail_command
+    /// runs instead. Each notice counts, not its words: two arrivals
+    /// of one message each read "+1" alike.
+    pub(crate) fn new_mail_to_notify(&mut self, focused: bool) -> Option<String> {
+        let (notice, given) = {
+            let line = self.notices.0.lock().unwrap();
+            (line.latest.clone()?, line.given)
+        };
+        if focused
+            || !notice.is_new_mail()
+            || self.session.config.mail.new_mail_command.is_some()
+            || given == self.last_notified
+        {
+            return None;
+        }
+        self.last_notified = given;
+        Some(notice.text())
     }
 
     /// A round-boundary: the function exists, this round does not do
@@ -897,12 +923,23 @@ impl Gui {
                 if matches!(
                     key.code,
                     KeyCode::Char('q') | KeyCode::Char('i') | KeyCode::Esc
-                ) && let Mode::Image { back, .. } =
+                ) && let Mode::Image { back, uri, .. } =
                     std::mem::replace(&mut self.mode, Mode::Index)
                 {
+                    self.forget_image(&uri);
                     self.mode = *back;
                 }
             }
+        }
+    }
+
+    /// Let egui drop the decoded texture of an image no longer shown:
+    /// it keeps every one it was handed until told, and a maildir path
+    /// changes with the flags, so the same image comes back under a
+    /// new name.
+    pub(crate) fn forget_image(&self, uri: &str) {
+        if let Some(ctx) = &self.ctx {
+            ctx.forget_image(uri);
         }
     }
 
@@ -1210,26 +1247,18 @@ impl Gui {
         // unfocused becomes a desktop notice - only as the fallback,
         // when no $new_mail_command is configured (the session runs
         // that one itself, whatever the front end).
-        if let Some(n) = self.notice()
-            && n.is_new_mail()
-            && self.session.config.mail.new_mail_command.is_none()
-            && !ctx.input(|i| i.focused)
-        {
-            let text = n.text();
-            if self.last_notified != text {
-                self.last_notified = text.clone();
-                // Waited for on a thread of its own: a dropped `Child`
-                // is neither waited for nor killed, and would stay a
-                // zombie until the window closed.
-                if let Ok(mut child) = std::process::Command::new("notify-send")
-                    .arg("rmut")
-                    .arg(&text)
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn()
-                {
-                    std::thread::spawn(move || child.wait());
-                }
+        if let Some(text) = self.new_mail_to_notify(ctx.input(|i| i.focused)) {
+            // Waited for on a thread of its own: a dropped `Child` is
+            // neither waited for nor killed, and would stay a zombie
+            // until the window closed.
+            if let Ok(mut child) = std::process::Command::new("notify-send")
+                .arg("rmut")
+                .arg(&text)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+            {
+                std::thread::spawn(move || child.wait());
             }
         }
         // While the keymap owns the keyboard, egui must not run its

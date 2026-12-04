@@ -48,7 +48,13 @@ impl Gui {
                     }
                 }
             }
-            self.pager_images = Some((path, list));
+            // The last message's images, decoded and kept by egui,
+            // are let go.
+            if let Some((_, old)) = self.pager_images.replace((path, list)) {
+                for (uri, _) in old.into_iter().flatten() {
+                    self.forget_image(&uri);
+                }
+            }
         }
         self.pager_images.as_ref()?.1.get(k)?.clone()
     }
