@@ -12,8 +12,9 @@ jobs:
       - uses: actions/checkout@v4
       # Pinned, so a new clippy's lints arrive with a deliberate bump
       # here rather than failing an unrelated push.
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - uses: extractions/setup-just@v3
@@ -25,6 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # The workspace's rust-version.
-      - uses: dtolnay/rust-toolchain@1.95
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.95"
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --all-targets --locked
