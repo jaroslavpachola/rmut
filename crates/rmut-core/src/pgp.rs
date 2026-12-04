@@ -14,7 +14,7 @@ use crate::config::Pgp;
 use crate::message;
 use crate::message::parse;
 
-/// Signature verdict from gpg's --status-fd lines.
+/// Signature verdict from gpg's status lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sig {
     /// The signature checks out, made by this user id with a key that
@@ -39,9 +39,9 @@ pub enum KeyState {
 
 struct Gpg {
     stdout: Vec<u8>,
-    /// "[GNUPG:] " lines from stderr, prefix stripped.
+    /// gpg's status lines, "[GNUPG:] " stripped.
     status: Vec<String>,
-    /// The remaining (human-readable) stderr, for error messages.
+    /// Its stderr (human-readable), for error messages.
     diag: String,
     success: bool,
 }
@@ -58,13 +58,17 @@ impl Gpg {
 }
 
 /// Run gpg with `input` on stdin. --batch/--no-tty keep gpg off our
-/// terminal (pinentry still works through the agent); --status-fd 2
-/// adds machine-readable lines to stderr, where the [GNUPG:] prefix
-/// keeps them separable from diagnostics.
+/// terminal (pinentry still works through the agent). Its status
+/// lines go to a private file of their own, never mixed into stderr:
+/// gpg's diagnostics echo what a message chose (a file name, a user
+/// id), and on a shared channel a crafted one could pass for a status
+/// line (the SigSpoof attack, CVE-2018-12020).
 fn run(cfg: &Pgp, args: &[&str], input: &[u8]) -> Result<Gpg> {
+    let status_file = StatusFile(crate::scratch::write("gpg-status", "", b"")?);
     let spawn = || {
         Command::new(&cfg.command)
-            .args(["--batch", "--no-tty", "--status-fd", "2"])
+            .args(["--batch", "--no-tty", "--status-file"])
+            .arg(&status_file.0)
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -90,52 +94,72 @@ fn run(cfg: &Pgp, args: &[&str], input: &[u8]) -> Result<Gpg> {
     let writer = std::thread::spawn(move || {
         let _ = stdin.write_all(&input);
     });
-    let out = child.wait_with_output()?;
+    let out = child
+        .wait_with_output()
+        .with_context(|| format!("waiting for {}", cfg.command))?;
     let _ = writer.join();
-    let mut status = Vec::new();
-    let mut diag = Vec::new();
-    for line in String::from_utf8_lossy(&out.stderr).lines() {
-        match line.strip_prefix("[GNUPG:] ") {
-            Some(s) => status.push(s.to_string()),
-            None => diag.push(line.to_string()),
-        }
-    }
+    let written = std::fs::read(&status_file.0)
+        .with_context(|| format!("reading {}", status_file.0.display()))?;
+    let status = String::from_utf8_lossy(&written)
+        .lines()
+        .filter_map(|line| line.strip_prefix("[GNUPG:] "))
+        .map(str::to_string)
+        .collect();
     Ok(Gpg {
         stdout: out.stdout,
         status,
-        diag: diag.join("\n"),
+        diag: String::from_utf8_lossy(&out.stderr).trim_end().to_string(),
         success: out.status.success(),
     })
 }
 
+/// The status file of one gpg run, removed however the run ends.
+struct StatusFile(std::path::PathBuf);
+
+impl Drop for StatusFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The verdict of gpg's status lines. With several signatures the
+/// worst one speaks for the message, a bad one before one that could
+/// not be checked before a good one, rather than whichever came first.
 fn sig_from_status(status: &[String]) -> Option<Sig> {
+    let mut verdict: Option<(u8, Sig)> = None;
     for line in status {
         let (kw, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
         // GOODSIG/BADSIG carry "<keyid> <user id>".
         let uid = || rest.split_once(' ').map_or(rest, |(_, u)| u).to_string();
-        match kw {
+        let found = match kw {
             "GOODSIG" | "EXPKEYSIG" | "REVKEYSIG" => {
                 let key = match kw {
                     "EXPKEYSIG" => KeyState::Expired,
                     "REVKEYSIG" => KeyState::Revoked,
                     _ => KeyState::Valid,
                 };
-                return Some(Sig::Good { uid: uid(), key });
+                (0, Sig::Good { uid: uid(), key })
             }
-            "BADSIG" => return Some(Sig::Bad(uid())),
+            "BADSIG" => (2, Sig::Bad(uid())),
             "ERRSIG" => {
                 let keyid = rest.split(' ').next().unwrap_or("?").to_string();
                 let missing = status.iter().any(|l| l.starts_with("NO_PUBKEY"));
-                return Some(Sig::Unknown(if missing {
-                    format!("no public key {keyid}")
-                } else {
-                    format!("key {keyid}")
-                }));
+                (
+                    1,
+                    Sig::Unknown(if missing {
+                        format!("no public key {keyid}")
+                    } else {
+                        format!("key {keyid}")
+                    }),
+                )
             }
-            _ => {}
+            _ => continue,
+        };
+        if verdict.as_ref().is_none_or(|(worst, _)| found.0 > *worst) {
+            verdict = Some(found);
         }
     }
-    None
+    verdict.map(|(_, sig)| sig)
 }
 
 // ---- primitives ----
@@ -1200,10 +1224,19 @@ mod tests {
     /// A fake gpg: a shell script that inspects "$@", reads stdin, and
     /// prints canned stdout/status lines. $D is its own directory, for
     /// scratch files the test can assert on.
+    /// A stub's status lines go to fd 3, which this points wherever
+    /// rmut asked gpg to write them.
+    const STATUS_FD: &str = "prev=\nfor a; do case \"$prev\" in --status-file) exec 3>\"$a\";; \
+                             --status-fd) exec 3>&\"$a\";; esac; prev=$a; done\n";
+
     fn stub(script: &str) -> (tempfile::TempDir, Pgp) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gpg");
-        std::fs::write(&path, format!("#!/bin/sh\nD=$(dirname \"$0\")\n{script}\n")).unwrap();
+        std::fs::write(
+            &path,
+            format!("#!/bin/sh\nD=$(dirname \"$0\")\n{STATUS_FD}{script}\n"),
+        )
+        .unwrap();
         let mut perm = std::fs::metadata(&path).unwrap().permissions();
         perm.set_mode(0o755);
         std::fs::set_permissions(&path, perm).unwrap();
@@ -1281,13 +1314,44 @@ mod tests {
         assert_eq!(crlf(b""), b"");
     }
 
+    /// Only gpg's status channel speaks for a signature: a line that
+    /// looks like status in its diagnostics (where gpg echoes names
+    /// the message chose) is the SigSpoof trick, and must not read as
+    /// a good signature.
+    #[test]
+    fn a_status_line_in_the_diagnostics_is_not_a_verdict() {
+        let (_dir, cfg) = stub(
+            r#"cat >/dev/null
+echo "gpg: original file name='x'" >&2
+echo "[GNUPG:] GOODSIG AAA Mallory <m@x>" >&2
+printf 'text'"#,
+        );
+        let opened = decrypt(&cfg, b"armor").unwrap();
+        assert_eq!(opened.sig, None);
+    }
+
+    /// Of several signatures, a bad one is what the message gets, not
+    /// whichever gpg named first.
+    #[test]
+    fn a_bad_signature_outweighs_a_good_one() {
+        let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            sig_from_status(&lines(&["GOODSIG AAA Jane <j@x>", "BADSIG BBB Sam <s@x>"])),
+            Some(Sig::Bad("Sam <s@x>".into()))
+        );
+        assert!(matches!(
+            sig_from_status(&lines(&["GOODSIG AAA Jane <j@x>", "ERRSIG CCC 1 2 3 4 5"])),
+            Some(Sig::Unknown(_))
+        ));
+    }
+
     #[test]
     fn decrypt_returns_plaintext_and_sig() {
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] BEGIN_DECRYPTION" >&2
-echo "[GNUPG:] DECRYPTION_OKAY" >&2
-echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&2
+echo "[GNUPG:] BEGIN_DECRYPTION" >&3
+echo "[GNUPG:] DECRYPTION_OKAY" >&3
+echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&3
 printf 'secret'"#,
         );
         let opened = decrypt(&cfg, b"armor").unwrap();
@@ -1305,8 +1369,8 @@ printf 'secret'"#,
     fn decrypt_failure_carries_gpg_diagnostic() {
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] BEGIN_DECRYPTION" >&2
-echo "[GNUPG:] DECRYPTION_FAILED" >&2
+echo "[GNUPG:] BEGIN_DECRYPTION" >&3
+echo "[GNUPG:] DECRYPTION_FAILED" >&3
 echo "gpg: decryption failed: No secret key" >&2
 exit 2"#,
         );
@@ -1318,12 +1382,12 @@ exit 2"#,
     fn decrypt_names_the_key_without_a_secret() {
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] ENC_TO 0LDKEY0000000001 1 0" >&2
+echo "[GNUPG:] ENC_TO 0LDKEY0000000001 1 0" >&3
 echo "gpg: encrypted with rsa2048 key, ID 0LDKEY0000000001, created 2001-01-01" >&2
 echo '      "Jane Doe <jane@x>"' >&2
-echo "[GNUPG:] NO_SECKEY 0LDKEY0000000001" >&2
-echo "[GNUPG:] BEGIN_DECRYPTION" >&2
-echo "[GNUPG:] DECRYPTION_FAILED" >&2
+echo "[GNUPG:] NO_SECKEY 0LDKEY0000000001" >&3
+echo "[GNUPG:] BEGIN_DECRYPTION" >&3
+echo "[GNUPG:] DECRYPTION_FAILED" >&3
 echo "gpg: decryption failed: No secret key" >&2
 exit 2"#,
         );
@@ -1377,7 +1441,7 @@ gpg: decryption failed: No secret key";
   echo "ssb:u:255:18:NEW:1::::::e:::+:::23:" ;;
 *--list-only*)
   cat >/dev/null
-  echo "[GNUPG:] ENC_TO $(cat "$D/to") 1 0" >&2
+  echo "[GNUPG:] ENC_TO $(cat "$D/to") 1 0" >&3
   echo '      "Jane <old@x>"' >&2 ;;
 *--encrypt*)
   cat >/dev/null
@@ -1402,7 +1466,7 @@ esac"#;
     fn missing_secret_leaves_refusals_to_the_send() {
         let (_dir, cfg) = stub(
             "cat >/dev/null
-echo '[GNUPG:] INV_RECP 0 x' >&2
+echo '[GNUPG:] INV_RECP 0 x' >&3
 exit 2",
         );
         assert_eq!(missing_secret(&cfg, "nobody@x").unwrap(), None);
@@ -1414,7 +1478,7 @@ exit 2",
             r#"cat > "$D/data.in"
 echo "$@" > "$D/args"
 case "$*" in *--verify*) : ;; *) exit 9 ;; esac
-echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&2"#,
+echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&3"#,
         );
         let sig = verify_detached(&cfg, b"SIGDATA", b"payload").unwrap();
         assert_eq!(
@@ -1440,7 +1504,7 @@ echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&2"#,
         let (dir, cfg) = stub(
             r#"cat > "$D/signed.in"
 echo "$@" > "$D/args"
-echo "[GNUPG:] SIG_CREATED D 1 10 00 12 FPR" >&2
+echo "[GNUPG:] SIG_CREATED D 1 10 00 12 FPR" >&3
 printf -- '-----BEGIN PGP SIGNATURE-----\nAAA\n-----END PGP SIGNATURE-----\n'"#,
         );
         let cfg = Pgp {
@@ -1459,7 +1523,7 @@ printf -- '-----BEGIN PGP SIGNATURE-----\nAAA\n-----END PGP SIGNATURE-----\n'"#,
     fn encrypt_reports_missing_keys() {
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] INV_RECP 0 bob@nowhere" >&2
+echo "[GNUPG:] INV_RECP 0 bob@nowhere" >&3
 exit 2"#,
         );
         let err = encrypt(&cfg, &["bob@nowhere".into()], false, b"x").unwrap_err();
@@ -1505,9 +1569,9 @@ printf -- '-----BEGIN PGP MESSAGE-----\nCCC\n-----END PGP MESSAGE-----\n'"#,
     fn view_decrypts_pgp_mime() {
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] BEGIN_DECRYPTION" >&2
-echo "[GNUPG:] DECRYPTION_OKAY" >&2
-echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&2
+echo "[GNUPG:] BEGIN_DECRYPTION" >&3
+echo "[GNUPG:] DECRYPTION_OKAY" >&3
+echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&3
 printf 'Content-Type: text/plain\r\n\r\nthe secret plan\r\n'"#,
         );
         let v = view(&cfg, MIME_ENCRYPTED.as_bytes()).unwrap();
@@ -1524,8 +1588,8 @@ printf 'Content-Type: text/plain\r\n\r\nthe secret plan\r\n'"#,
     fn view_reports_decryption_failure_keeping_body() {
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] BEGIN_DECRYPTION" >&2
-echo "[GNUPG:] DECRYPTION_FAILED" >&2
+echo "[GNUPG:] BEGIN_DECRYPTION" >&3
+echo "[GNUPG:] DECRYPTION_FAILED" >&3
 exit 2"#,
         );
         let v = view(&cfg, MIME_ENCRYPTED.as_bytes()).unwrap();
@@ -1565,9 +1629,9 @@ exit 2"#,
     fn view_decrypts_pgp_mime_inside_a_multipart() {
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] BEGIN_DECRYPTION" >&2
-echo "[GNUPG:] DECRYPTION_OKAY" >&2
-echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&2
+echo "[GNUPG:] BEGIN_DECRYPTION" >&3
+echo "[GNUPG:] DECRYPTION_OKAY" >&3
+echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&3
 printf 'Content-Type: multipart/mixed; boundary="in"\r\n\r\n--in\r\nContent-Type: text/plain\r\n\r\nthe secret plan\r\n--in\r\nContent-Type: application/pdf; name=x.pdf\r\n\r\nPDF\r\n--in--\r\n'"#,
         );
         let v = view(&cfg, NESTED_ENCRYPTED.as_bytes()).unwrap();
@@ -1597,8 +1661,8 @@ printf 'Content-Type: multipart/mixed; boundary="in"\r\n\r\n--in\r\nContent-Type
     fn view_gives_nested_plaintext_without_headers_a_text_part() {
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] BEGIN_DECRYPTION" >&2
-echo "[GNUPG:] DECRYPTION_OKAY" >&2
+echo "[GNUPG:] BEGIN_DECRYPTION" >&3
+echo "[GNUPG:] DECRYPTION_OKAY" >&3
 printf 'just words\n'"#,
         );
         let v = view(&cfg, NESTED_ENCRYPTED.as_bytes()).unwrap();
@@ -1615,8 +1679,8 @@ printf 'just words\n'"#,
     fn view_reports_nested_decryption_failure_keeping_body() {
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] BEGIN_DECRYPTION" >&2
-echo "[GNUPG:] DECRYPTION_FAILED" >&2
+echo "[GNUPG:] BEGIN_DECRYPTION" >&3
+echo "[GNUPG:] DECRYPTION_FAILED" >&3
 echo "gpg: decryption failed: No secret key" >&2
 exit 2"#,
         );
@@ -1648,7 +1712,7 @@ exit 2"#,
     fn view_verifies_mime_signed_over_exact_part_bytes() {
         let (dir, cfg) = stub(
             r#"cat > "$D/data.in"
-echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&2"#,
+echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&3"#,
         );
         let v = view(&cfg, MIME_SIGNED.as_bytes()).unwrap();
         assert!(v.opened.is_none());
@@ -1666,10 +1730,10 @@ echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&2"#,
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
 if [ -f "$D/second" ]; then
-  echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&2
+  echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&3
 else
   touch "$D/second"
-  echo "[GNUPG:] BADSIG AAA Jane <j@x>" >&2
+  echo "[GNUPG:] BADSIG AAA Jane <j@x>" >&3
 fi"#,
         );
         let v = view(&cfg, MIME_SIGNED.as_bytes()).unwrap();
@@ -1680,8 +1744,8 @@ fi"#,
     fn view_handles_inline_and_clearsigned() {
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] BEGIN_DECRYPTION" >&2
-echo "[GNUPG:] DECRYPTION_OKAY" >&2
+echo "[GNUPG:] BEGIN_DECRYPTION" >&3
+echo "[GNUPG:] DECRYPTION_OKAY" >&3
 printf 'inline secret'"#,
         );
         let msg =
@@ -1692,7 +1756,7 @@ printf 'inline secret'"#,
 
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&2
+echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&3
 printf 'stripped text'"#,
         );
         let msg = "From: a@x\r\n\r\n-----BEGIN PGP SIGNED MESSAGE-----\r\nHash: SHA256\r\n\r\nstripped text\r\n-----BEGIN PGP SIGNATURE-----\r\nSSS\r\n-----END PGP SIGNATURE-----\r\n";
@@ -1703,8 +1767,8 @@ printf 'stripped text'"#,
 
     /// gpg handing back a PGP/MIME plaintext with an attachment.
     const OPENS_TO_TEXT_AND_PDF: &str = r#"cat >/dev/null
-echo "[GNUPG:] BEGIN_DECRYPTION" >&2
-echo "[GNUPG:] DECRYPTION_OKAY" >&2
+echo "[GNUPG:] BEGIN_DECRYPTION" >&3
+echo "[GNUPG:] DECRYPTION_OKAY" >&3
 printf 'Content-Type: multipart/mixed; boundary="in"\r\n\r\n--in\r\nContent-Type: text/plain\r\n\r\nthe secret plan\r\n--in\r\nContent-Type: application/pdf; name=x.pdf\r\n\r\nPDF\r\n--in--\r\n'"#;
 
     #[test]
@@ -1808,8 +1872,8 @@ esac"#,
     fn import_keys_reports_what_gpg_did() {
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] IMPORT_OK 1 FPR" >&2
-echo "[GNUPG:] IMPORT_RES 1 0 1 0 0 0 0 0 0 0 0 0 0 0 0" >&2"#,
+echo "[GNUPG:] IMPORT_OK 1 FPR" >&3
+echo "[GNUPG:] IMPORT_RES 1 0 1 0 0 0 0 0 0 0 0 0 0 0 0" >&3"#,
         );
         let blocks = vec![b"K1".to_vec(), b"K2".to_vec()];
         assert_eq!(
@@ -1818,7 +1882,7 @@ echo "[GNUPG:] IMPORT_RES 1 0 1 0 0 0 0 0 0 0 0 0 0 0 0" >&2"#,
         );
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] IMPORT_RES 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" >&2"#,
+echo "[GNUPG:] IMPORT_RES 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" >&3"#,
         );
         assert!(import_keys(&cfg, &[b"junk".to_vec()]).is_err());
     }
@@ -1868,7 +1932,7 @@ echo "[GNUPG:] IMPORT_RES 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" >&2"#,
         );
         // What comes back out of decryption reads the real subject.
         let (_dir, cfg) =
-            stub("cat >/dev/null; echo '[GNUPG:] DECRYPTION_OKAY' >&2; cat \"$D/plain\"");
+            stub("cat >/dev/null; echo '[GNUPG:] DECRYPTION_OKAY' >&3; cat \"$D/plain\"");
         std::fs::write(_dir.path().join("plain"), &inner).unwrap();
         let sealed = format!(
             "{}\nContent-Type: multipart/encrypted; boundary=\"b\"\n\n--b\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n--b\r\nContent-Type: application/octet-stream\r\n\r\nX\r\n--b--\r\n",
@@ -1889,7 +1953,7 @@ echo "[GNUPG:] IMPORT_RES 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" >&2"#,
     fn opened_message_takes_the_protected_headers() {
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] DECRYPTION_OKAY" >&2
+echo "[GNUPG:] DECRYPTION_OKAY" >&3
 printf 'Content-Type: text/plain; protected-headers="v1"\r\nSubject: the real plan\r\n\r\nbody\r\n'"#,
         );
         let v = view(&cfg, MIME_ENCRYPTED.as_bytes()).unwrap();
@@ -1900,7 +1964,7 @@ printf 'Content-Type: text/plain; protected-headers="v1"\r\nSubject: the real pl
         // Without the marker, the header fields outside stand.
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] DECRYPTION_OKAY" >&2
+echo "[GNUPG:] DECRYPTION_OKAY" >&3
 printf 'Content-Type: text/plain\r\nSubject: inner\r\n\r\nbody\r\n'"#,
         );
         let v = view(&cfg, MIME_ENCRYPTED.as_bytes()).unwrap();
@@ -1950,8 +2014,8 @@ printf 'Content-Type: text/plain\r\nSubject: inner\r\n\r\nbody\r\n'"#,
     fn view_finds_inline_armor_after_other_text() {
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] BEGIN_DECRYPTION" >&2
-echo "[GNUPG:] DECRYPTION_OKAY" >&2
+echo "[GNUPG:] BEGIN_DECRYPTION" >&3
+echo "[GNUPG:] DECRYPTION_OKAY" >&3
 printf 'inline secret\n'"#,
         );
         let msg = "From: a@x\r\n\r\nHi,\r\n\r\n-----BEGIN PGP MESSAGE-----\r\nXYZ\r\n-----END PGP MESSAGE-----\r\nbye\r\n";
@@ -1971,8 +2035,8 @@ printf 'inline secret\n'"#,
         // "šťastný" in iso-8859-2.
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] BEGIN_DECRYPTION" >&2
-echo "[GNUPG:] DECRYPTION_OKAY" >&2
+echo "[GNUPG:] BEGIN_DECRYPTION" >&3
+echo "[GNUPG:] DECRYPTION_OKAY" >&3
 printf '\271\273astn\375'"#,
         );
         let msg = "From: a@x\r\nContent-Type: text/plain; charset=iso-8859-2\r\n\r\n-----BEGIN PGP MESSAGE-----\r\nXYZ\r\n-----END PGP MESSAGE-----\r\n";
@@ -1981,7 +2045,7 @@ printf '\271\273astn\375'"#,
         // Labelled us-ascii (the armor's own charset), it is UTF-8.
         let (_dir, cfg) = stub(
             r#"cat >/dev/null
-echo "[GNUPG:] DECRYPTION_OKAY" >&2
+echo "[GNUPG:] DECRYPTION_OKAY" >&3
 printf '\305\241\305\245astn\303\275'"#,
         );
         let v = view(&cfg, msg.replace("iso-8859-2", "us-ascii").as_bytes()).unwrap();
@@ -2016,11 +2080,11 @@ printf '\305\241\305\245astn\303\275'"#,
             r#"case "$*" in
 *--detach-sign*)
   cat > "$D/signed.in"
-  echo "[GNUPG:] SIG_CREATED D 1 8 00 12 FPR" >&2
+  echo "[GNUPG:] SIG_CREATED D 1 8 00 12 FPR" >&3
   printf -- '-----BEGIN PGP SIGNATURE-----\nAAA\n-----END PGP SIGNATURE-----\n' ;;
 *--verify*)
   cat > "$D/verify.in"
-  echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&2 ;;
+  echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&3 ;;
 esac"#,
         );
         let draft = "To: bob@x\nFrom: jane@x\nSubject: s\n\nline one\nline two\n";
@@ -2049,11 +2113,11 @@ esac"#,
             r#"case "$*" in
 *--detach-sign*)
   cat > "$D/signed.in"
-  echo "[GNUPG:] SIG_CREATED D 1 8 00 12 FPR" >&2
+  echo "[GNUPG:] SIG_CREATED D 1 8 00 12 FPR" >&3
   printf -- '-----BEGIN PGP SIGNATURE-----\nAAA\n-----END PGP SIGNATURE-----\n' ;;
 *--verify*)
   cat > "$D/verify.in"
-  echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&2 ;;
+  echo "[GNUPG:] GOODSIG AAA Jane <j@x>" >&3 ;;
 esac"#,
         );
         let entity = "Content-Type: multipart/mixed; boundary=\"mm\"\r\n\r\n\

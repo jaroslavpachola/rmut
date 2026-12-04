@@ -3591,6 +3591,8 @@ fn rot13_gpg(dir: &Path) -> String {
     fs::write(
         &script,
         r#"#!/bin/sh
+prev=
+for a; do case "$prev" in --status-file) exec 3>"$a";; esac; prev=$a; done
 case "$*" in
 *--list-keys*"<jane@example.com>"*)
   echo "pub:u:255:22:AAAA1111BBBB2222:1:::u:::scESC::::::23::0:"
@@ -3598,7 +3600,7 @@ case "$*" in
   echo "uid:u::::1::H::Jane <jane@example.com>::::::::::0:" ;;
 *--list-keys*) exit 2 ;;
 *--decrypt*)
-  echo "[GNUPG:] DECRYPTION_OKAY" >&2
+  echo "[GNUPG:] DECRYPTION_OKAY" >&3
   grep -v -e '^-----BEGIN PGP MESSAGE-----' -e '^-----END PGP MESSAGE-----' \
     | tr 'A-Za-z' 'N-ZA-Mn-za-m' ;;
 *--encrypt*)

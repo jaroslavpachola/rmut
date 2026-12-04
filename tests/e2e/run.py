@@ -32,6 +32,15 @@ import fcntl
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# A gpg stub writes its status lines to fd 3, which this points at the
+# file rmut names with --status-file: gpg keeps status apart from its
+# diagnostics, which is what makes a spoofed status line on stderr
+# harmless.
+GPG_STATUS = (
+    "prev=\nfor a; do case \"$prev\" in --status-file) exec 3>\"$a\";; esac; "
+    "prev=$a; done\n"
+)
+
 RMUT = os.path.join(REPO, "target", "debug", "rmut")
 # What V prints, read from the workspace rather than pinned here, so a
 # release bump does not fail a scenario about labels.
@@ -1125,12 +1134,12 @@ def scenario_pgp(tmp):
     recip_log = os.path.join(tmp, "gpg-recipients.txt")
     with open(gpg, "w") as f:
         f.write(
-            '#!/bin/sh\ncase "$*" in\n'
+            '#!/bin/sh\n' + GPG_STATUS + 'case "$*" in\n'
             "*--decrypt*)\n"
             "  cat >/dev/null\n"
-            '  echo "[GNUPG:] BEGIN_DECRYPTION" >&2\n'
-            '  echo "[GNUPG:] DECRYPTION_OKAY" >&2\n'
-            '  echo "[GNUPG:] GOODSIG AAA Jane <jane@example.com>" >&2\n'
+            '  echo "[GNUPG:] BEGIN_DECRYPTION" >&3\n'
+            '  echo "[GNUPG:] DECRYPTION_OKAY" >&3\n'
+            '  echo "[GNUPG:] GOODSIG AAA Jane <jane@example.com>" >&3\n'
             # The plaintext is a MIME tree of its own: text plus an
             # attachment, which the pager announces like any other.
             "  printf 'Content-Type: multipart/mixed; boundary=\"m\"\\r\\n\\r\\n"
@@ -1140,7 +1149,7 @@ def scenario_pgp(tmp):
             "PDFBYTES\\r\\n--m--\\r\\n' ;;\n"
             "*--detach-sign*)\n"
             "  cat >/dev/null\n"
-            '  echo "[GNUPG:] SIG_CREATED D 1 8 00 12 FPR" >&2\n'
+            '  echo "[GNUPG:] SIG_CREATED D 1 8 00 12 FPR" >&3\n'
             "  printf -- '-----BEGIN PGP SIGNATURE-----\\nAAAA\\n"
             "-----END PGP SIGNATURE-----\\n' ;;\n"
             "*--encrypt*)\n"
@@ -1235,21 +1244,21 @@ def scenario_pgp_unreadable_copy(tmp):
     gpg = os.path.join(tmp, "gpg.sh")
     with open(gpg, "w") as f:
         f.write(
-            '#!/bin/sh\ncase "$*" in\n'
+            '#!/bin/sh\n' + GPG_STATUS + 'case "$*" in\n'
             "*--list-secret-keys*)\n"
             '  echo "sec:u:255:22:NEWKEY:1:::u:::scESC:::+:::23::0:" ;;\n'
             "*--list-only*)\n"
             "  cat >/dev/null\n"
-            '  echo "[GNUPG:] ENC_TO OLDKEY 1 0" >&2\n'
+            '  echo "[GNUPG:] ENC_TO OLDKEY 1 0" >&3\n'
             "  echo '      \"Me <me@example.com>\"' >&2 ;;\n"
             "*--decrypt*)\n"
             "  cat >/dev/null\n"
-            '  echo "[GNUPG:] ENC_TO OLDKEY 1 0" >&2\n'
+            '  echo "[GNUPG:] ENC_TO OLDKEY 1 0" >&3\n'
             '  echo "gpg: encrypted with rsa2048 key, ID OLDKEY, created 2001-01-01" >&2\n'
             "  echo '      \"Me <me@example.com>\"' >&2\n"
-            '  echo "[GNUPG:] NO_SECKEY OLDKEY" >&2\n'
-            '  echo "[GNUPG:] BEGIN_DECRYPTION" >&2\n'
-            '  echo "[GNUPG:] DECRYPTION_FAILED" >&2\n'
+            '  echo "[GNUPG:] NO_SECKEY OLDKEY" >&3\n'
+            '  echo "[GNUPG:] BEGIN_DECRYPTION" >&3\n'
+            '  echo "[GNUPG:] DECRYPTION_FAILED" >&3\n'
             '  echo "gpg: decryption failed: No secret key" >&2\n'
             "  exit 2 ;;\n"
             "*--encrypt*)\n"
@@ -1328,11 +1337,11 @@ def scenario_pgp_nested(tmp):
     gpg = os.path.join(tmp, "gpg.sh")
     with open(gpg, "w") as f:
         f.write(
-            '#!/bin/sh\ncase "$*" in\n'
+            '#!/bin/sh\n' + GPG_STATUS + 'case "$*" in\n'
             "*--decrypt*)\n"
             "  cat >/dev/null\n"
-            '  echo "[GNUPG:] BEGIN_DECRYPTION" >&2\n'
-            '  echo "[GNUPG:] DECRYPTION_OKAY" >&2\n'
+            '  echo "[GNUPG:] BEGIN_DECRYPTION" >&3\n'
+            '  echo "[GNUPG:] DECRYPTION_OKAY" >&3\n'
             "  printf 'Content-Type: multipart/mixed; boundary=\"m\"\\r\\n\\r\\n"
             "--m\\r\\nContent-Type: text/plain\\r\\n\\r\\nthe listed secret\\r\\n"
             "--m\\r\\nContent-Type: application/pdf\\r\\n"
@@ -1373,11 +1382,11 @@ def scenario_pgp_opened_everywhere(tmp):
     gpg = os.path.join(tmp, "gpg.sh")
     with open(gpg, "w") as f:
         f.write(
-            '#!/bin/sh\ncase "$*" in\n'
+            '#!/bin/sh\n' + GPG_STATUS + 'case "$*" in\n'
             "*--decrypt*)\n"
             "  cat >/dev/null\n"
-            '  echo "[GNUPG:] BEGIN_DECRYPTION" >&2\n'
-            '  echo "[GNUPG:] DECRYPTION_OKAY" >&2\n'
+            '  echo "[GNUPG:] BEGIN_DECRYPTION" >&3\n'
+            '  echo "[GNUPG:] DECRYPTION_OKAY" >&3\n'
             "  printf 'Content-Type: multipart/mixed; boundary=\"m\"\\r\\n\\r\\n"
             "--m\\r\\nContent-Type: text/plain\\r\\n\\r\\nthe secret plan\\r\\n"
             "--m\\r\\nContent-Type: application/pdf\\r\\n"
@@ -1456,11 +1465,11 @@ def scenario_pgp_shapes(tmp):
     with open(gpg, "w") as f:
         # "šťastný žák" in iso-8859-2 for the inline one.
         f.write(
-            '#!/bin/sh\ncase "$*" in\n'
+            '#!/bin/sh\n' + GPG_STATUS + 'case "$*" in\n'
             "*--decrypt*)\n"
             '  in=$(cat)\n'
-            '  echo "[GNUPG:] BEGIN_DECRYPTION" >&2\n'
-            '  echo "[GNUPG:] DECRYPTION_OKAY" >&2\n'
+            '  echo "[GNUPG:] BEGIN_DECRYPTION" >&3\n'
+            '  echo "[GNUPG:] DECRYPTION_OKAY" >&3\n'
             '  case "$in" in\n'
             "  *INLINE*) printf '\\271\\273astn\\375 \\276\\341k\\n' ;;\n"
             "  *) printf 'Content-Type: text/plain\\r\\n\\r\\nexchange secret\\r\\n' ;;\n"
@@ -1504,11 +1513,11 @@ def scenario_pgp_protected_subject(tmp):
     gpg = os.path.join(tmp, "gpg.sh")
     with open(gpg, "w") as f:
         f.write(
-            '#!/bin/sh\ncase "$*" in\n'
+            '#!/bin/sh\n' + GPG_STATUS + 'case "$*" in\n'
             "*--decrypt*)\n"
             "  cat >/dev/null\n"
-            '  echo "[GNUPG:] BEGIN_DECRYPTION" >&2\n'
-            '  echo "[GNUPG:] DECRYPTION_OKAY" >&2\n'
+            '  echo "[GNUPG:] BEGIN_DECRYPTION" >&3\n'
+            '  echo "[GNUPG:] DECRYPTION_OKAY" >&3\n'
             "  printf 'Content-Type: text/plain; protected-headers=\"v1\"\\r\\n"
             "Subject: the real plan\\r\\n\\r\\nmeet at the quarry\\r\\n' ;;\n"
             "esac\nexit 0\n"
@@ -1570,10 +1579,10 @@ def scenario_pgp_keys_and_copies(tmp):
     gpg = os.path.join(tmp, "gpg.sh")
     with open(gpg, "w") as f:
         f.write(
-            '#!/bin/sh\ncase "$*" in\n'
+            '#!/bin/sh\n' + GPG_STATUS + 'case "$*" in\n'
             "*--import*)\n"
             f"  cat > {imported}\n"
-            '  echo "[GNUPG:] IMPORT_RES 1 0 1 0 0 0 0 0 0 0 0 0 0 0 0" >&2 ;;\n'
+            '  echo "[GNUPG:] IMPORT_RES 1 0 1 0 0 0 0 0 0 0 0 0 0 0 0" >&3 ;;\n'
             "*--export*)\n"
             "  printf -- '-----BEGIN PGP PUBLIC KEY BLOCK-----\\nMYKEY\\n"
             "-----END PGP PUBLIC KEY BLOCK-----\\n' ;;\n"
@@ -1583,7 +1592,7 @@ def scenario_pgp_keys_and_copies(tmp):
             '  echo "uid:u::::1::H::Alex <alex@example.com>::::::::::0:" ;;\n'
             "*--decrypt*)\n"
             "  cat >/dev/null\n"
-            '  echo "[GNUPG:] DECRYPTION_OKAY" >&2\n'
+            '  echo "[GNUPG:] DECRYPTION_OKAY" >&3\n'
             "  printf 'Content-Type: text/plain\\r\\n\\r\\nthe secret plan\\r\\n' ;;\n"
             "esac\nexit 0\n"
         )
@@ -5888,8 +5897,8 @@ def scenario_send_odds(tmp):
     gpg = os.path.join(tmp, "odds-gpg.sh")
     with open(gpg, "w") as f:
         f.write(
-            '#!/bin/sh\ncat >/dev/null\n'
-            'echo "[GNUPG:] SIG_CREATED D 1 8 00 12 FPR" >&2\n'
+            '#!/bin/sh\n' + GPG_STATUS + 'cat >/dev/null\n'
+            'echo "[GNUPG:] SIG_CREATED D 1 8 00 12 FPR" >&3\n'
             "printf -- '-----BEGIN PGP SIGNATURE-----\\nAAAA\\n"
             "-----END PGP SIGNATURE-----\\n'\n"
         )
@@ -6084,8 +6093,8 @@ def scenario_markdown(tmp):
     gpg = os.path.join(tmp, "md-gpg.sh")
     with open(gpg, "w") as f:
         f.write(
-            '#!/bin/sh\ncat >/dev/null\n'
-            'echo "[GNUPG:] SIG_CREATED D 1 8 00 12 FPR" >&2\n'
+            '#!/bin/sh\n' + GPG_STATUS + 'cat >/dev/null\n'
+            'echo "[GNUPG:] SIG_CREATED D 1 8 00 12 FPR" >&3\n'
             "printf -- '-----BEGIN PGP SIGNATURE-----\\nAAAA\\n"
             "-----END PGP SIGNATURE-----\\n'\n"
         )

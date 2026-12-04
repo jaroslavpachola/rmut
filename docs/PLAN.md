@@ -3480,9 +3480,16 @@ Hostile input:
       stack: 20,000 levels of either nesting, a 20,000-message reply
       chain and a 100,000-id References; the old code aborted at
       about 1,000 levels
-- [ ] gpg's status lines share stderr with its diagnostics
+- [x] gpg's status lines share stderr with its diagnostics
       (`--status-fd 2`), the SigSpoof pattern; the first verdict line
       wins when there are several signatures
+      Done: gpg writes its status lines to a private scratch file of
+      their own (`--status-file`, removed however the run ends), so a
+      status-looking line among the diagnostics is only a diagnostic;
+      of several signatures the worst speaks (bad, then unchecked,
+      then good). The fake gpg scripts of the core, session and e2e
+      tests write status to fd 3, which a short prelude points at the
+      file. Two tests fail on the old code
 - [ ] Server numbers: UIDVALIDITY, UNSEEN and UID are cast from u64
       with `as` (imap.rs), and `last + 1` on UID 4294967295 overflows
       (remote.rs); SMTP `250-` continuations and IMAP untagged lines
