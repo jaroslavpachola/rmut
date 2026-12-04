@@ -811,12 +811,16 @@ pub fn mixed_entity(
 }
 
 /// Message text for a bounce: the original with a fresh Resent-* block
-/// prepended, per RFC 5322 (the newest resend goes first).
-pub fn bounce_text(original: &[u8], from: &str, to: &str, date: &str, msg_id: &str) -> String {
-    format!(
-        "Resent-From: {from}\r\nResent-Date: {date}\r\nResent-Message-ID: {msg_id}\r\nResent-To: {to}\r\n{}",
-        String::from_utf8_lossy(original),
+/// prepended, per RFC 5322 (the newest resend goes first). Bytes, not
+/// text: the original goes out exactly as it came, whatever charset
+/// its 8bit parts are in.
+pub fn bounce_text(original: &[u8], from: &str, to: &str, date: &str, msg_id: &str) -> Vec<u8> {
+    let mut out = format!(
+        "Resent-From: {from}\r\nResent-Date: {date}\r\nResent-Message-ID: {msg_id}\r\nResent-To: {to}\r\n"
     )
+    .into_bytes();
+    out.extend_from_slice(original);
+    out
 }
 
 /// First address in an RFC 5322 address field, without display name,
@@ -1704,10 +1708,22 @@ mod tests {
     fn bounce_text_prepends_resent_headers() {
         let orig = b"From: jane@x\nSubject: hi\n\nbody\n";
         let out = bounce_text(orig, "Me <me@x>", "bob@y", "DATE", "<id@x>");
+        let out = String::from_utf8(out).unwrap();
         assert!(out.starts_with("Resent-From: Me <me@x>\r\n"));
         assert!(out.contains("Resent-Date: DATE\r\n"));
         assert!(out.contains("Resent-To: bob@y\r\n"));
         assert!(out.ends_with("From: jane@x\nSubject: hi\n\nbody\n"));
+    }
+
+    /// A bounce resends the message as it is, byte for byte: an 8bit
+    /// Latin-1 body is not mail to repair into UTF-8 on the way.
+    #[test]
+    fn a_bounce_keeps_every_byte() {
+        let orig = b"From: jane@x\nContent-Type: text/plain; charset=iso-8859-1\n\
+                     Content-Transfer-Encoding: 8bit\n\nna shledanou, J\xe1ra\n";
+        let out = bounce_text(orig, "Me <me@x>", "bob@y", "DATE", "<id@x>");
+        let out: &[u8] = out.as_ref();
+        assert!(out.ends_with(orig), "{}", String::from_utf8_lossy(out));
     }
 
     #[test]

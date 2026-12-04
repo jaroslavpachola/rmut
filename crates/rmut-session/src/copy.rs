@@ -360,17 +360,10 @@ impl Session {
         let envelope = self.config.mail.envelope(&envelope_from);
         match self.smtp_account() {
             Some(account) => account_password(&account).and_then(|password| {
-                smtp::send(
-                    &account,
-                    &password,
-                    &envelope_from,
-                    rcpts,
-                    text.as_bytes(),
-                    &envelope,
-                )
+                smtp::send(&account, &password, &envelope_from, rcpts, &text, &envelope)
             }),
             None => run_sendmail(
-                text.as_bytes(),
+                &text,
                 self.config.mail.sendmail.as_deref(),
                 Some(rcpts),
                 &envelope,

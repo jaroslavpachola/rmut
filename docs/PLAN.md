@@ -3520,6 +3520,13 @@ Mail lost or wrong:
 - [ ] Bounce and forward-as-attachment pass the original through
       `from_utf8_lossy` (compose.rs), so an 8bit non-UTF-8 message
       goes out with U+FFFD in place of its bytes
+      Bounce done: `bounce_text` builds bytes and both senders take
+      them, so a bounce goes out byte for byte (a test with a Latin-1
+      8bit body fails on the old code). Left: forward-as-attachment
+      and attach-message, whose part is assembled in `mixed_entity`
+      as a `String` and carried as one through `secure_message`,
+      `Held` and the Fcc copy; the outgoing message has to become
+      bytes end to end first
 - [ ] `Again::Copy`, `Pipe`, `Bounce`, `Print`, `View` and
       `ExtractKeys` carry only `tagged`, and on replay act on whatever
       is selected when the body lands: `j` during a slow fetch saves
