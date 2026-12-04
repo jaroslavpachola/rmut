@@ -237,6 +237,50 @@ pub fn tab(
     note.map_or(Tab::Nothing, Tab::Note)
 }
 
+/// Tab at a file prompt, mutt's way: the path before the cursor
+/// grows to what its directory's names agree on (`last` is what the
+/// previous Tab filled in, so a second one can list them). Some(dir,
+/// prefix) when the browser should open there instead.
+pub fn file_tab(
+    prompt: &mut Option<Prompt>,
+    last: &mut Option<String>,
+    buf: &str,
+    cursor: usize,
+) -> FileTab {
+    let (head, tail) = buf.split_at(crate::editor::byte_at(buf, cursor));
+    match crate::files::tab(head, last.as_deref()) {
+        crate::files::Tab::Fill(line, n) => {
+            if let Some(Prompt::Line { edit, .. }) = prompt {
+                edit.set(&format!("{line}{tail}"));
+                edit.cursor = line.chars().count();
+            }
+            *last = Some(line);
+            match n > 1 {
+                true => FileTab::Note(format!("{n} matches; Tab again lists them")),
+                false => FileTab::Done,
+            }
+        }
+        crate::files::Tab::NoMatch => {
+            *last = None;
+            FileTab::Error(format!("no matches for {head}"))
+        }
+        crate::files::Tab::Browse { dir, prefix } => FileTab::Browse { dir, prefix },
+    }
+}
+
+/// What [`file_tab`] comes to.
+pub enum FileTab {
+    Done,
+    Note(String),
+    Error(String),
+    /// Open the file browser here, the names starting with `prefix`
+    /// first.
+    Browse {
+        dir: Option<std::path::PathBuf>,
+        prefix: String,
+    },
+}
+
 /// Aliases, then $query_command's answers, for a word at an address
 /// prompt.
 fn address_candidates(session: &Session, word: &str) -> Vec<String> {

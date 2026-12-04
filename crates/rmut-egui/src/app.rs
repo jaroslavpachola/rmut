@@ -20,7 +20,7 @@ use eframe::egui;
 use rmut_core::notice::{Notice, NoticeSink};
 use rmut_core::pattern::Pattern;
 use rmut_front::compose::{Shown, View, run_file_filter};
-use rmut_front::editor::{Complete, Edit, History, LineEdit, byte_at};
+use rmut_front::editor::{Complete, Edit, History, LineEdit};
 use rmut_front::files;
 use rmut_front::pager::PagerStyle;
 use rmut_front::status;

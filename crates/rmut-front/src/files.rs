@@ -178,6 +178,13 @@ pub enum Picked {
     Files(Vec<PathBuf>),
 }
 
+/// What a key in the file browser came to.
+pub enum OnKey {
+    Picked(Picked),
+    /// `c`: ask for a directory to browse, this the prefill.
+    Chdir(String),
+}
+
 /// mutt's file browser over one directory at a time: everything but
 /// hidden names ($mask's default `!^\.[^.]`), `..` on top, sorted by
 /// name (mutt's $sort_browser alpha).
@@ -314,6 +321,28 @@ impl Browser {
 
     /// `t`: tag or untag the selected file, then move down, as mutt's
     /// tag-entry does with $resolve. Directories cannot be attached.
+    /// One key in the browser, `page` rows to a screen: moves and
+    /// tags here; what the key picked, or the `c` prompt to open, goes
+    /// back to the front end.
+    pub fn on_key(&mut self, code: crate::KeyCode, page: usize) -> Result<OnKey, String> {
+        use crate::KeyCode;
+        let last = self.entries.len().saturating_sub(1);
+        match code {
+            KeyCode::Char('j') | KeyCode::Down => self.sel = (self.sel + 1).min(last),
+            KeyCode::Char('k') | KeyCode::Up => self.sel = self.sel.saturating_sub(1),
+            KeyCode::Char(' ') | KeyCode::PageDown => self.sel = (self.sel + page).min(last),
+            KeyCode::Char('-') | KeyCode::PageUp => self.sel = self.sel.saturating_sub(page),
+            KeyCode::Home => self.sel = 0,
+            KeyCode::End => self.sel = last,
+            KeyCode::Char('t') => self.toggle_tag()?,
+            KeyCode::Enter => return self.select().map(OnKey::Picked),
+            KeyCode::Char('q') | KeyCode::Esc => return Ok(OnKey::Picked(self.exit())),
+            KeyCode::Char('c') => return Ok(OnKey::Chdir(format!("{}/", self.title()))),
+            _ => {}
+        }
+        Ok(OnKey::Picked(Picked::Nothing))
+    }
+
     pub fn toggle_tag(&mut self) -> Result<(), String> {
         if !self.multiple {
             return Err("only one file can be picked here".into());

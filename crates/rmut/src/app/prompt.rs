@@ -228,23 +228,12 @@ impl App {
     /// grows to what its directory's names agree on, and a Tab that
     /// changes nothing opens the file browser where it points.
     pub(super) fn file_tab_complete(&mut self, buf: &str, cursor: usize, multiple: bool) {
-        let (head, tail) = buf.split_at(byte_at(buf, cursor));
-        match files::tab(head, self.file_tab.as_deref()) {
-            files::Tab::Fill(line, n) => {
-                if let Some(Prompt::Line { edit, .. }) = &mut self.prompt {
-                    edit.set(&format!("{line}{tail}"));
-                    edit.cursor = line.chars().count();
-                }
-                if n > 1 {
-                    self.note(format!("{n} matches; Tab again lists them"));
-                }
-                self.file_tab = Some(line);
-            }
-            files::Tab::NoMatch => {
-                self.file_tab = None;
-                self.error(format!("no matches for {head}"));
-            }
-            files::Tab::Browse { dir, prefix } => self.open_file_browser(dir, &prefix, multiple),
+        use rmut_front::prompt::FileTab;
+        match rmut_front::prompt::file_tab(&mut self.prompt, &mut self.file_tab, buf, cursor) {
+            FileTab::Done => {}
+            FileTab::Note(note) => self.note(note),
+            FileTab::Error(err) => self.error(err),
+            FileTab::Browse { dir, prefix } => self.open_file_browser(dir, &prefix, multiple),
         }
     }
 
@@ -281,45 +270,12 @@ impl App {
         let Mode::Files { browser, .. } = &mut self.mode else {
             return;
         };
-        let last = browser.entries.len().saturating_sub(1);
-        let picked = match key.code {
-            KeyCode::Char('j') | KeyCode::Down => {
-                browser.sel = (browser.sel + 1).min(last);
-                Ok(None)
-            }
-            KeyCode::Char('k') | KeyCode::Up => {
-                browser.sel = browser.sel.saturating_sub(1);
-                Ok(None)
-            }
-            KeyCode::Char(' ') | KeyCode::PageDown => {
-                browser.sel = (browser.sel + page).min(last);
-                Ok(None)
-            }
-            KeyCode::Char('-') | KeyCode::PageUp => {
-                browser.sel = browser.sel.saturating_sub(page);
-                Ok(None)
-            }
-            KeyCode::Home => {
-                browser.sel = 0;
-                Ok(None)
-            }
-            KeyCode::End => {
-                browser.sel = last;
-                Ok(None)
-            }
-            KeyCode::Char('t') => browser.toggle_tag().map(|()| None),
-            KeyCode::Enter => browser.select().map(Some),
-            KeyCode::Char('q') | KeyCode::Esc => Ok(Some(browser.exit())),
-            KeyCode::Char('c') => {
-                let here = format!("{}/", browser.title());
+        match browser.on_key(key.code, page) {
+            Ok(files::OnKey::Picked(files::Picked::Files(paths))) => self.close_file_browser(paths),
+            Ok(files::OnKey::Picked(files::Picked::Nothing)) => {}
+            Ok(files::OnKey::Chdir(here)) => {
                 self.prompt = Some(Prompt::line("Chdir to: ", here, LineKind::FileChdir));
-                Ok(None)
             }
-            _ => Ok(None),
-        };
-        match picked {
-            Ok(Some(files::Picked::Files(paths))) => self.close_file_browser(paths),
-            Ok(_) => {}
             Err(err) => self.error(err),
         }
     }

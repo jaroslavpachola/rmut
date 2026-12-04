@@ -27,7 +27,7 @@ use rmut_session::{
     Session, SidebarOp, expand_tilde, pipe_to, write_draft,
 };
 
-use rmut_front::editor::{Complete, Edit, History, byte_at};
+use rmut_front::editor::{Complete, Edit, History};
 use rmut_front::files;
 use rmut_front::style::rule_style;
 use rmut_front::theme::Theme;
