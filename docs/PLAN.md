@@ -3703,8 +3703,12 @@ The screen and the config:
       broken one already did. A core test holds the three cases
       (`load_default` read the environment, so the old one had no
       test to fail)
-- [ ] IDLE treats keepalives (`* OK Still here`) as changes, and
+- [x] IDLE treats keepalives (`* OK Still here`) as changes, and
       NOOP's `* OK` triggers a full `UID FETCH 1:*`
+      Done: `reports_change` picks the untagged lines that say the
+      mailbox changed (EXISTS, RECENT, EXPUNGE, VANISHED, FETCH, and
+      BYE); IDLE ends only for one, and NOOP classifies only those.
+      The NOOP test's keepalive case fails on the old code
 - [ ] The window: a second desktop notification with the same text
       is never sent; image textures are never released; chooser
       threads blocked on D-Bus leak on retry; nvim `grid_scroll` can

@@ -301,7 +301,10 @@ impl Client {
     /// new arrivals (EXISTS/RECENT), or anything else (flag changes,
     /// expunges, unknown lines) that needs a full reconciliation.
     pub fn noop_changes(&mut self) -> Result<Changes> {
-        let lines = self.command("NOOP")?;
+        let mut lines = self.command("NOOP")?;
+        // A keepalive, an alert or a capability list is no change to
+        // the mailbox, and must not cost a full reconciliation.
+        lines.retain(|l| reports_change(&l.text));
         if lines.is_empty() {
             return Ok(Changes::None);
         }
@@ -354,7 +357,10 @@ impl Client {
         let budget = idle_waits(net::io_timeout());
         while !stop.load(Ordering::Relaxed) && waits < budget {
             match read_line(&mut self.conn) {
-                Ok(line) if line.text.starts_with('*') => {
+                // A keepalive (Dovecot's `* OK Still here` every few
+                // minutes) is not an event; ending the IDLE for it
+                // cost a NOOP and a fetch each time.
+                Ok(line) if reports_change(&line.text) => {
                     event = true;
                     break;
                 }
@@ -430,6 +436,28 @@ impl Client {
 const MAX_RESPONSE: usize = 1 << 30;
 #[cfg(test)]
 const MAX_RESPONSE: usize = 4 << 20;
+
+/// Whether an untagged line says the mailbox changed: a count of
+/// messages (EXISTS, RECENT), one gone (EXPUNGE, VANISHED), flags
+/// moved (FETCH), or the server leaving (BYE), which ends the session
+/// the change would come through. `* OK ...` keepalives and alerts,
+/// FLAGS and CAPABILITY lists say nothing of the kind.
+fn reports_change(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix("* ") else {
+        return false;
+    };
+    let mut words = rest.split_whitespace();
+    let first = words.next().unwrap_or("");
+    if first.eq_ignore_ascii_case("BYE") || first.eq_ignore_ascii_case("VANISHED") {
+        return true;
+    }
+    first.bytes().all(|b| b.is_ascii_digit())
+        && words.next().is_some_and(|kind| {
+            ["EXISTS", "RECENT", "EXPUNGE", "FETCH"]
+                .iter()
+                .any(|k| kind.eq_ignore_ascii_case(k))
+        })
+}
 
 fn read_line(conn: &mut Conn) -> Result<Line> {
     read_line_within(conn, &mut MAX_RESPONSE.clone())
@@ -1038,6 +1066,12 @@ mod tests {
                 "* 1 FETCH (FLAGS (\\Seen))\r\n* 5 EXISTS\r\n".into(),
             ),
             testserver::Expect::new("NOOP", "* 0 RECENT\r\n".into()),
+            // A keepalive or an alert is no change to the mailbox.
+            testserver::Expect::new("NOOP", "* OK Still here\r\n".into()),
+            testserver::Expect::new(
+                "NOOP",
+                "* OK [ALERT] maintenance tonight\r\n* 6 EXISTS\r\n".into(),
+            ),
         ]);
         let mut client = Client::connect("127.0.0.1", port, false).unwrap();
         assert_eq!(client.noop_changes().unwrap(), Changes::None);
@@ -1046,6 +1080,8 @@ mod tests {
         assert_eq!(client.noop_changes().unwrap(), Changes::Full);
         // RECENT without EXISTS says nothing certain: reconcile.
         assert_eq!(client.noop_changes().unwrap(), Changes::Full);
+        assert_eq!(client.noop_changes().unwrap(), Changes::None);
+        assert_eq!(client.noop_changes().unwrap(), Changes::NewOnly);
         handle.join().unwrap();
     }
 
@@ -1098,6 +1134,28 @@ mod tests {
         assert_eq!(idle_waits(std::time::Duration::from_secs(30)), 50);
         assert_eq!(idle_waits(std::time::Duration::from_secs(5)), 300);
         assert_eq!(idle_waits(std::time::Duration::from_secs(0)), 1500);
+    }
+
+    #[test]
+    fn only_a_change_counts_as_one() {
+        for change in [
+            "* 3 EXISTS",
+            "* 1 RECENT",
+            "* 2 EXPUNGE",
+            "* 4 FETCH (FLAGS ())",
+            "* BYE",
+        ] {
+            assert!(reports_change(change), "{change}");
+        }
+        for quiet in [
+            "* OK Still here",
+            "* OK [ALERT] x",
+            "* FLAGS (\\Seen)",
+            "* CAPABILITY IMAP4rev1",
+            "+ idling",
+        ] {
+            assert!(!reports_change(quiet), "{quiet}");
+        }
     }
 
     #[test]
