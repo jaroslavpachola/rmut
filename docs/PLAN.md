@@ -3915,11 +3915,27 @@ Decisions, made going in:
 
 ## R124: what the modernization left out (found 2026-12-04)
 
-- [ ] The screens still drawn the classic way inside the modern look:
+- [x] The screens still drawn the classic way inside the modern look:
       the attachment menu, the postponed / query / URL lists, the
       folder and file browsers, the triage review, the About box,
       the boot screen, and the built-in editor's frame (reversed
       rows, monospace text lines)
+      Done: `lists.rs` draws their rows as the index draws its own
+      (an icon, a title, a detail, a mark, a right-hand column, the
+      cursor in the accent, a tag as a bar) under a heading row: parts
+      by type with the delete mark, query answers as name and
+      address, folders with the sidebar's icons and their new counts,
+      files and directories, triage proposals with a tick box and
+      their action in bold. The About box and the boot screen are
+      cards (the boot screen computes the look from `[gui]`, so it
+      wears it before the session, and installs the bundled fonts
+      itself outside a host; `Boot`'s `canvas` became `gui`), the
+      built-in editor a sheet under a toolbar whose title names the
+      text box for assistive tech (it had no name). Found on the way:
+      the postponed, query, URL, attachment and folder lists drew their
+      first screenful only, so the cursor could move off the screen;
+      they scroll to it now, in both looks (a window test fails on the
+      old code). Checked by rendering each screen offscreen
 - [x] The structured index drops what the default format showed:
       the recipient mark (+ T C F L, "to me", "a list"), the size and
       line count; and there is no attachment mark (an envelope does

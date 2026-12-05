@@ -300,6 +300,49 @@ fn the_modern_index_rows_name_sender_subject_and_date() {
     );
 }
 
+/// A list longer than the window keeps its cursor in view: the URL
+/// menu, and the folder browser, used to show their first screenful
+/// only, so moving past it moved the cursor off the screen. In both
+/// looks.
+#[test]
+fn a_long_list_scrolls_to_its_cursor() {
+    use egui_kittest::kittest::Queryable as _;
+    for look in ["modern", "classic"] {
+        let (_dir, mut gui) = fixture(&["one"]);
+        gui.session.config.gui.look = Some(look.into());
+        let urls: Vec<String> = (0..120)
+            .map(|i| format!("https://example.com/page/{i}"))
+            .collect();
+        gui.mode = Mode::Urls {
+            urls,
+            sel: 100,
+            back: None,
+        };
+        let mut harness =
+            egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+        harness.set_size(eframe::egui::Vec2::new(800.0, 400.0));
+        harness.run();
+        assert!(
+            harness
+                .query_by_label_contains("https://example.com/page/100")
+                .is_some(),
+            "{look}: the URL under the cursor is on screen"
+        );
+        let dirs: Vec<(String, usize)> = (0..120).map(|i| (format!("/mail/box{i}"), 0)).collect();
+        harness.state_mut().mode = Mode::Folders(rmut_front::folders::Browser {
+            dirs,
+            sel: 110,
+            root: None,
+            read_only: false,
+        });
+        harness.run();
+        assert!(
+            harness.query_by_label_contains("box110").is_some(),
+            "{look}: the folder under the cursor is on screen"
+        );
+    }
+}
+
 /// The structured row keeps what the default format's columns said:
 /// how the mail is addressed to me (mutt's + T C F L) and whether
 /// files ride along, both in its name as well as painted.
@@ -1696,7 +1739,7 @@ fn the_window_opens_before_the_session() {
             config_warning: None,
         },
         failed: Default::default(),
-        canvas: (eframe::egui::Color32::BLACK, eframe::egui::Color32::WHITE),
+        gui: Default::default(),
     };
     let mut harness =
         egui_kittest::Harness::new_ui_state(|ui, boot: &mut crate::Boot| boot.frame(ui), boot);
@@ -2462,8 +2505,17 @@ fn the_menus_follow_the_message_and_the_sort() {
 /// the index, a click ticks or unticks a proposal, Enter applies.
 #[test]
 fn the_triage_review_ticks_by_click_and_applies() {
+    // A proposal's row reads "flag, m1 …, ticked" in the modern look
+    // and mutt's "[x] flag m1 …" in the classic one.
+    for (look, row) in [("modern", "flag, m1"), ("classic", "[x] flag")] {
+        triage_review_ticks_by_click_and_applies(look, row);
+    }
+}
+
+fn triage_review_ticks_by_click_and_applies(look: &str, row: &str) {
     use egui_kittest::kittest::Queryable as _;
     let (dir, mut gui) = fixture(&["one", "two"]);
+    gui.session.config.gui.look = Some(look.into());
     let answer = dir.path().join("answer.txt");
     fs::write(&answer, "Read m2 first.\n@flag m1 -- asks\n@flag m2\n").unwrap();
     gui.session.config.mail.triage_command =
@@ -2480,7 +2532,7 @@ fn the_triage_review_ticks_by_click_and_applies() {
     harness.set_size(eframe::egui::Vec2::new(900.0, 400.0));
     harness.run();
     let first = harness
-        .query_all_by_label_contains("[x] flag")
+        .query_all_by_label_contains(row)
         .next()
         .expect("a proposal row");
     first.click();

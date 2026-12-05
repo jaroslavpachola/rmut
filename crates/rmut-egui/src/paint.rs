@@ -467,12 +467,31 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
             }
             // The index's rows are taller in the modern look: the page
             // is counted in them.
-            let page_row =
-                match matches!(gui.mode, Mode::Index) && crate::rows::structured(gui, &look) {
-                    true => crate::rows::row_height(size),
-                    false => row_h,
-                };
+            // So are the other lists', and they have a heading row.
+            let list_screen = look.modern
+                && matches!(
+                    gui.mode,
+                    Mode::Postponed { .. }
+                        | Mode::Query { .. }
+                        | Mode::Urls { .. }
+                        | Mode::Attach { .. }
+                        | Mode::Files { .. }
+                        | Mode::Folders(_)
+                        | Mode::Triage { .. }
+                );
+            let page_row = match (
+                matches!(gui.mode, Mode::Index) && crate::rows::structured(gui, &look),
+                list_screen,
+            ) {
+                (true, _) => crate::rows::row_height(size),
+                (_, true) => crate::lists::row_height(size),
+                _ => row_h,
+            };
             let rows = (ui.available_height() / page_row).max(1.0) as usize;
+            let rows = match list_screen {
+                true => rows.saturating_sub(1).max(1),
+                false => rows,
+            };
             let mut width = ((ui.available_width() / char_w) as usize).max(20);
             // The modern look reads a message in a column: lines no
             // longer than a book's, centered in the window.
@@ -649,9 +668,59 @@ fn draw_prefs(gui: &mut Gui, root: &mut egui::Ui) {
 
 /// The About box.
 fn draw_about(gui: &mut Gui, root: &mut egui::Ui) {
+    let look = LOOK.with(|l| l.get());
     let response = egui::Modal::new(egui::Id::unique("about")).show(root.ctx(), |ui| {
         ui.set_width(360.0);
         ui.vertical_centered(|ui| {
+            if look.modern {
+                ui.add_space(look.space[1]);
+                if look.faces {
+                    ui.label(
+                        RichText::new(crate::look::icon::ENVELOPE_OPEN)
+                            .font(FontId::new(
+                                36.0,
+                                egui::FontFamily::Name(crate::look::ICONS.into()),
+                            ))
+                            .color(look.accent),
+                    );
+                }
+                ui.label(
+                    RichText::new("rmut")
+                        .font(FontId::new(
+                            24.0,
+                            match look.faces {
+                                true => egui::FontFamily::Name(crate::look::BOLD.into()),
+                                false => egui::FontFamily::Proportional,
+                            },
+                        ))
+                        .color(look.text),
+                );
+                ui.label(
+                    RichText::new(format!("rmut-egui {}", env!("CARGO_PKG_VERSION")))
+                        .color(look.weak),
+                );
+                ui.add_space(look.space[2]);
+                ui.label(
+                    RichText::new("mutt's engine in a window: the rmut-session").color(look.text),
+                );
+                ui.label(RichText::new("mail library under an egui front end.").color(look.text));
+                ui.add_space(look.space[2]);
+                ui.hyperlink("https://github.com/jaroslavpachola/rmut");
+                ui.label(RichText::new("MIT license").color(look.weak).size(12.5));
+                ui.add_space(look.space[2]);
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("Close").color(look.on_accent))
+                            .fill(look.accent)
+                            .min_size(egui::vec2(96.0, 0.0)),
+                    )
+                    .clicked()
+                {
+                    gui.about = false;
+                }
+                ui.add_space(look.space[0]);
+                return;
+            }
             ui.heading("rmut");
             ui.label(format!("rmut-egui {}", env!("CARGO_PKG_VERSION")));
             ui.add_space(6.0);
@@ -853,11 +922,60 @@ fn draw_builtin_editor(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32)
     let abandon = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     let mut button_done = false;
     let mut button_abandon = false;
-    ui.horizontal(|ui| {
-        button_done = ui.button("Done (Ctrl+Enter)").clicked();
-        button_abandon = ui.button("Abandon (Esc)").clicked();
-    });
-    ui.separator();
+    // What names the text box for assistive tech.
+    let mut title = None;
+    let look = LOOK.with(|l| l.get());
+    match look.modern {
+        // A toolbar: what is being written, the keys, and the two ways
+        // out, finishing the primary one.
+        true => {
+            ui.add_space(look.space[1]);
+            ui.horizontal(|ui| {
+                ui.add_space(look.space[2]);
+                if look.faces {
+                    ui.label(
+                        RichText::new(crate::look::icon::PENCIL)
+                            .font(FontId::new(
+                                size * 1.1,
+                                egui::FontFamily::Name(crate::look::ICONS.into()),
+                            ))
+                            .color(look.accent),
+                    );
+                }
+                title = Some(
+                    ui.label(
+                        RichText::new("Writing the draft")
+                            .size(size * 1.05)
+                            .color(look.text),
+                    )
+                    .id,
+                );
+                ui.label(
+                    RichText::new("Ctrl+Enter finishes, Esc abandons")
+                        .size(size * 0.85)
+                        .color(look.weak),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(look.space[2]);
+                    button_done = ui
+                        .add(
+                            egui::Button::new(RichText::new("Done").color(look.on_accent))
+                                .fill(look.accent),
+                        )
+                        .clicked();
+                    button_abandon = ui.button("Abandon").clicked();
+                });
+            });
+            ui.add_space(look.space[1]);
+        }
+        false => {
+            ui.horizontal(|ui| {
+                button_done = ui.button("Done (Ctrl+Enter)").clicked();
+                button_abandon = ui.button("Abandon (Esc)").clicked();
+            });
+            ui.separator();
+        }
+    }
     let proportional = gui.session.config.gui.proportional.unwrap_or(false);
     let Mode::Edit { text, .. } = &mut gui.mode else {
         return;
@@ -867,16 +985,37 @@ fn draw_builtin_editor(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32)
     } else {
         FontId::monospace(size)
     };
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        let edit = egui::TextEdit::multiline(text)
-            .font(font)
-            .desired_width(f32::INFINITY)
-            .desired_rows(rows.saturating_sub(2));
-        let response = ui.add(edit);
-        if ui.memory(|m| m.focused().is_none()) {
-            response.request_focus();
+    let editor = |ui: &mut egui::Ui| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            let mut edit = egui::TextEdit::multiline(text)
+                .font(font)
+                .desired_width(f32::INFINITY)
+                .desired_rows(rows.saturating_sub(2));
+            if look.modern {
+                edit = edit.frame(egui::Frame::NONE);
+            }
+            let mut response = ui.add(edit);
+            if let Some(id) = title {
+                response = response.labelled_by(id);
+            }
+            if ui.memory(|m| m.focused().is_none()) {
+                response.request_focus();
+            }
+        });
+    };
+    match look.modern {
+        // The text on a sheet of its own, set into the canvas.
+        true => {
+            egui::Frame::new()
+                .fill(look.sunken)
+                .stroke(egui::Stroke::new(1.0, look.border))
+                .corner_radius(egui::CornerRadius::same(look.radius as u8))
+                .inner_margin(egui::Margin::same(12))
+                .outer_margin(egui::Margin::symmetric(12, 0))
+                .show(ui, editor);
         }
-    });
+        false => editor(ui),
+    }
     if done || button_done {
         gui.finish_edit(true);
     } else if abandon || button_abandon {
@@ -936,9 +1075,43 @@ fn draw_compose(gui: &mut Gui, ui: &mut egui::Ui, size: f32) {
     }
 }
 
+/// A classic row: mutt's text, reversed under the cursor, bold where
+/// `bold`; its response says what the pointer did.
+fn text_row(
+    ui: &mut egui::Ui,
+    text: &str,
+    selected: bool,
+    bold: bool,
+    size: f32,
+) -> egui::Response {
+    let mut style = Style::new();
+    if bold {
+        style = style.bold();
+    }
+    if selected {
+        style = style.reversed();
+    }
+    let mut job = LayoutJob::default();
+    job.append(
+        if text.is_empty() { " " } else { text },
+        0.0,
+        format(style, size),
+    );
+    let response = ui.add(
+        egui::Label::new(job)
+            .extend()
+            .selectable(false)
+            .sense(egui::Sense::click()),
+    );
+    hover(ui, &response);
+    response
+}
+
 /// The postponed, query and URL menus: one list with a cursor.
 fn draw_list(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
+    use crate::look::icon;
     ui.spacing_mut().item_spacing.y = 0.0;
+    let look = LOOK.with(|l| l.get());
     let (rows_text, sel) = match &gui.mode {
         Mode::Postponed { drafts, sel } => {
             (drafts.iter().map(|d| d.1.clone()).collect::<Vec<_>>(), *sel)
@@ -947,22 +1120,51 @@ fn draw_list(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
         Mode::Urls { urls, sel, .. } => (urls.clone(), *sel),
         _ => return,
     };
+    let n = rows_text.len();
+    let (glyph, title, note, row_icon) = match &gui.mode {
+        Mode::Postponed { .. } => (icon::DRAFT, "Postponed", format!("{n} drafts"), icon::DRAFT),
+        Mode::Query { .. } => (icon::USERS, "Addresses", format!("{n} found"), icon::USER),
+        _ => (
+            icon::LINK,
+            "Links",
+            format!("{n} in the message"),
+            icon::LINK,
+        ),
+    };
+    if look.modern {
+        crate::lists::heading(ui, &look, size, glyph, title, &note);
+    }
     let mut clicked = None;
-    for (i, text) in rows_text.iter().enumerate().take(rows) {
-        let style = if i == sel {
-            Style::new().reversed()
-        } else {
-            Style::new()
+    for (i, text) in rows_text
+        .iter()
+        .enumerate()
+        .skip(crate::lists::first_shown(sel, rows))
+        .take(rows)
+    {
+        let response = match look.modern {
+            true => {
+                // A query answer reads "name <address>": the name first.
+                let (name, address) = match text.rsplit_once(" <") {
+                    Some((name, rest)) if !name.trim().is_empty() => {
+                        (name.trim(), rest.trim_end_matches('>'))
+                    }
+                    _ => (text.as_str(), ""),
+                };
+                crate::lists::item(
+                    ui,
+                    &look,
+                    size,
+                    &crate::lists::Item {
+                        icon: Some((row_icon, look.weak)),
+                        title: name,
+                        detail: address,
+                        selected: i == sel,
+                        ..Default::default()
+                    },
+                )
+            }
+            false => text_row(ui, text, i == sel, false, size),
         };
-        let mut job = LayoutJob::default();
-        job.append(text, 0.0, format(style, size));
-        let response = ui.add(
-            egui::Label::new(job)
-                .extend()
-                .selectable(false)
-                .sense(egui::Sense::click()),
-        );
-        hover(ui, &response);
         if response.clicked() {
             clicked = Some((i, response.double_clicked()));
         }
@@ -982,7 +1184,9 @@ fn draw_list(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
 
 /// mutt's attachment menu: the parts, a cursor, and their marks.
 fn draw_attach(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
+    use crate::look::icon;
     ui.spacing_mut().item_spacing.y = 0.0;
+    let look = LOOK.with(|l| l.get());
     let Mode::Attach {
         msg_path,
         parts,
@@ -993,37 +1197,52 @@ fn draw_attach(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
         return;
     };
     let sel = *sel;
-    let mut rowinfo = Vec::new();
-    for (i, part) in parts.iter().enumerate().take(rows) {
-        rowinfo.push(format!(
-            "{:>3} {} [{:<24}] {:>6}  {}",
-            i + 1,
-            if gui.session.part_marked(msg_path, i) {
-                'D'
-            } else {
-                ' '
-            },
-            part.mimetype,
-            rmut_front::pager::humanize_size(part.size as u64),
-            part.filename.as_deref().unwrap_or("(inline)"),
-        ));
+    if look.modern {
+        crate::lists::heading(
+            ui,
+            &look,
+            size,
+            icon::PAPERCLIP,
+            "Attachments",
+            &format!("{} parts", parts.len()),
+        );
     }
     let mut clicked = None;
-    for (i, text) in rowinfo.iter().enumerate() {
-        let style = if i == sel {
-            Style::new().reversed()
-        } else {
-            Style::new()
+    for (i, part) in parts
+        .iter()
+        .enumerate()
+        .skip(crate::lists::first_shown(sel, rows))
+        .take(rows)
+    {
+        let marked = gui.session.part_marked(msg_path, i);
+        let size_text = rmut_front::pager::humanize_size(part.size as u64);
+        let response = match look.modern {
+            true => crate::lists::item(
+                ui,
+                &look,
+                size,
+                &crate::lists::Item {
+                    icon: Some((crate::lists::mime_icon(&part.mimetype), look.accent)),
+                    title: part.filename.as_deref().unwrap_or("(inline)"),
+                    detail: &part.mimetype,
+                    trailing: &size_text,
+                    mark: marked.then_some((icon::TRASH, look.error, "to delete")),
+                    selected: i == sel,
+                    ..Default::default()
+                },
+            ),
+            false => {
+                let text = format!(
+                    "{:>3} {} [{:<24}] {:>6}  {}",
+                    i + 1,
+                    if marked { 'D' } else { ' ' },
+                    part.mimetype,
+                    size_text,
+                    part.filename.as_deref().unwrap_or("(inline)"),
+                );
+                text_row(ui, &text, i == sel, false, size)
+            }
         };
-        let mut job = LayoutJob::default();
-        job.append(text, 0.0, format(style, size));
-        let response = ui.add(
-            egui::Label::new(job)
-                .extend()
-                .selectable(false)
-                .sense(egui::Sense::click()),
-        );
-        hover(ui, &response);
         if response.clicked() {
             clicked = Some((i, response.double_clicked()));
         }
@@ -1040,11 +1259,23 @@ fn draw_attach(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
 
 /// The triage review: the digest, then the proposals to tick.
 fn draw_triage(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size: f32) {
+    use crate::look::icon;
     let Mode::Triage { review } = &gui.mode else {
         return;
     };
     use rmut_front::triage::Line as Row;
     ui.spacing_mut().item_spacing.y = 0.0;
+    let look = LOOK.with(|l| l.get());
+    if look.modern {
+        crate::lists::heading(
+            ui,
+            &look,
+            size,
+            icon::CHECK_SQUARE,
+            "Triage",
+            &format!("{} marks proposed", review.triage.proposals.len()),
+        );
+    }
     let shown: Vec<Row> = review
         .lines()
         .into_iter()
@@ -1054,6 +1285,54 @@ fn draw_triage(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size
     // A click on a proposal ticks or unticks it.
     let mut clicked = None;
     for row in shown {
+        if look.modern {
+            match row {
+                Row::Text(text) | Row::Heading(text) if text.is_empty() => {
+                    ui.add_space(crate::lists::row_height(size));
+                }
+                Row::Text(text) => {
+                    text_line(ui, size, RichText::new(text).color(look.text));
+                }
+                Row::Heading(text) => {
+                    text_line(ui, size, RichText::new(text).color(look.accent).strong());
+                }
+                Row::Item {
+                    index, selected, ..
+                } => {
+                    let Some(p) = review.triage.proposals.get(index) else {
+                        continue;
+                    };
+                    let mut detail = format!("{}  {}: {}", p.reference, p.from, p.subject);
+                    if !p.reason.is_empty() {
+                        detail.push_str(" - ");
+                        detail.push_str(&p.reason);
+                    }
+                    let action = p.action.name();
+                    let tick = match p.accepted {
+                        true => (icon::CHECK_SQUARE, look.accent),
+                        false => (icon::SQUARE, look.weak),
+                    };
+                    let response = crate::lists::item(
+                        ui,
+                        &look,
+                        size,
+                        &crate::lists::Item {
+                            icon: Some(tick),
+                            title: &action,
+                            strong: p.accepted,
+                            detail: &detail,
+                            trailing: if p.accepted { "ticked" } else { "" },
+                            selected,
+                            ..Default::default()
+                        },
+                    );
+                    if response.clicked() {
+                        clicked = Some(index);
+                    }
+                }
+            }
+            continue;
+        }
         let (text, style, item) = match row {
             Row::Text(text) => (text, Style::new(), None),
             Row::Heading(text) => (text, Style::new().bold(), None),
@@ -1096,40 +1375,73 @@ fn draw_triage(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size
     }
 }
 
+/// One line of the triage digest, a list row tall, from the left.
+fn text_line(ui: &mut egui::Ui, size: f32, text: RichText) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), crate::lists::row_height(size)),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_height(crate::lists::row_height(size));
+            ui.add_space(16.0);
+            ui.add(egui::Label::new(text.size(size)).truncate());
+        },
+    );
+}
+
 /// The file browser a prompt opens.
 fn draw_files(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
+    use crate::look::icon;
     let Mode::Files { browser, .. } = &gui.mode else {
         return;
     };
     ui.spacing_mut().item_spacing.y = 0.0;
-    let top = browser.sel.saturating_sub(rows.saturating_sub(1));
+    let look = LOOK.with(|l| l.get());
+    if look.modern {
+        let note = match browser.tagged_count() {
+            0 => browser.title(),
+            n => format!("{}  ({n} tagged)", browser.title()),
+        };
+        crate::lists::heading(ui, &look, size, icon::FOLDER_OPEN, "Files", &note);
+    }
+    let top = crate::lists::first_shown(browser.sel, rows);
     let sel = browser.sel;
-    let shown: Vec<(usize, String, bool)> = browser
-        .entries
-        .iter()
-        .enumerate()
-        .skip(top)
-        .take(rows)
-        .map(|(i, e)| (i, format!("{:>3} {}", i + 1, e.row()), e.tagged))
-        .collect();
     let mut clicked = None;
-    for (i, text, tagged) in shown {
-        let mut style = Style::new();
-        if tagged {
-            style = style.bold();
-        }
-        if i == sel {
-            style = style.reversed();
-        }
-        let mut job = LayoutJob::default();
-        job.append(&text, 0.0, format(style, size));
-        let response = ui.add(
-            egui::Label::new(job)
-                .extend()
-                .selectable(false)
-                .sense(egui::Sense::click()),
-        );
-        hover(ui, &response);
+    for (i, e) in browser.entries.iter().enumerate().skip(top).take(rows) {
+        let response = match look.modern {
+            true => {
+                let (glyph, color) = match (e.name.as_str(), e.is_dir) {
+                    ("..", _) => (icon::ARROW_UP, look.weak),
+                    (_, true) => (icon::FOLDER, look.accent),
+                    (_, false) => (icon::FILE, look.weak),
+                };
+                let size_text = match e.is_dir {
+                    true => String::new(),
+                    false => rmut_front::pager::humanize_size(e.size),
+                };
+                crate::lists::item(
+                    ui,
+                    &look,
+                    size,
+                    &crate::lists::Item {
+                        icon: Some((glyph, color)),
+                        title: &e.name,
+                        strong: e.tagged,
+                        trailing: &size_text,
+                        mark: e.tagged.then_some((icon::TAG, look.tagged, "tagged")),
+                        selected: i == sel,
+                        tagged: e.tagged,
+                        ..Default::default()
+                    },
+                )
+            }
+            false => text_row(
+                ui,
+                &format!("{:>3} {}", i + 1, e.row()),
+                i == sel,
+                e.tagged,
+                size,
+            ),
+        };
         if response.clicked() {
             clicked = Some((i, response.double_clicked()));
         }
@@ -1147,35 +1459,63 @@ fn draw_files(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
 
 /// The folder browser: mailboxes with their counts.
 fn draw_folders(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
+    use crate::look::icon;
     ui.spacing_mut().item_spacing.y = 0.0;
+    let look = LOOK.with(|l| l.get());
     let Mode::Folders(browser) = &gui.mode else {
         return;
     };
     let (dirs, sel) = (browser.dirs.clone(), browser.sel);
+    let where_ = browser
+        .root
+        .as_deref()
+        .map(rmut_front::files::tilde)
+        .unwrap_or_default();
     let several = gui.session.config.accounts.len() > 1;
+    if look.modern {
+        crate::lists::heading(ui, &look, size, icon::FOLDER, "Mailboxes", &where_);
+    }
     let mut open = None;
-    for (i, (spec, count)) in dirs.iter().enumerate().take(rows) {
-        let style = if i == sel {
-            Style::new().reversed()
-        } else {
-            Style::new()
-        };
-        let mut job = LayoutJob::default();
-        job.append(
-            &format!(
-                "{:<40} {count:>5} new",
-                rmut_core::remote::display_spec(spec, several)
+    for (i, (spec, count)) in dirs
+        .iter()
+        .enumerate()
+        .skip(crate::lists::first_shown(sel, rows))
+        .take(rows)
+    {
+        let shown = rmut_core::remote::display_spec(spec, several);
+        let response = match look.modern {
+            true => {
+                let (glyph, color) = match spec.as_str() {
+                    ".." => (icon::ARROW_UP, look.weak),
+                    s if s.ends_with('/') => (icon::FOLDER, look.weak),
+                    s => (crate::chrome::folder_icon(s), look.accent),
+                };
+                let new = match count {
+                    0 => String::new(),
+                    n => format!("{n} new"),
+                };
+                crate::lists::item(
+                    ui,
+                    &look,
+                    size,
+                    &crate::lists::Item {
+                        icon: Some((glyph, color)),
+                        title: shown,
+                        strong: *count > 0,
+                        trailing: &new,
+                        selected: i == sel,
+                        ..Default::default()
+                    },
+                )
+            }
+            false => text_row(
+                ui,
+                &format!("{shown:<40} {count:>5} new"),
+                i == sel,
+                false,
+                size,
             ),
-            0.0,
-            format(style, size),
-        );
-        let response = ui.add(
-            egui::Label::new(job)
-                .extend()
-                .selectable(false)
-                .sense(egui::Sense::click()),
-        );
-        hover(ui, &response);
+        };
         if response.clicked() {
             open = Some(i);
         }

@@ -14,6 +14,7 @@ pub mod chooser;
 mod chrome;
 mod compose_view;
 mod input;
+mod lists;
 pub mod look;
 mod nvim;
 mod paint;

@@ -100,7 +100,17 @@ impl Look {
         system_dark: Option<bool>,
         canvas: Option<(Color32, Color32)>,
     ) -> Look {
-        if config.gui.look() == GuiLook::Classic {
+        Look::of_gui(&config.gui, system_dark, canvas)
+    }
+
+    /// [`Look::of`] from the `[gui]` section alone, which is all it
+    /// reads: the boot screen has nothing more before the session.
+    pub fn of_gui(
+        gui: &rmut_core::config::Gui,
+        system_dark: Option<bool>,
+        canvas: Option<(Color32, Color32)>,
+    ) -> Look {
+        if gui.look() == GuiLook::Classic {
             let (bg, fg) = canvas.unwrap_or((crate::paint::BG, crate::paint::FG));
             return Look {
                 modern: false,
@@ -110,7 +120,7 @@ impl Look {
                 ..DARK
             };
         }
-        let dark = match config.gui.appearance() {
+        let dark = match gui.appearance() {
             Appearance::Dark => true,
             Appearance::Light => false,
             Appearance::System => system_dark.unwrap_or(true),
@@ -357,6 +367,13 @@ pub mod icon {
     pub const DOT: &str = "\u{ece0}";
     pub const HELP: &str = "\u{e3e8}";
     pub const USERS: &str = "\u{e4d6}";
+    pub const FILE: &str = "\u{e230}";
+    pub const IMAGE: &str = "\u{e2ca}";
+    pub const LINK: &str = "\u{e2e2}";
+    pub const USER: &str = "\u{e4c2}";
+    pub const CHECK_SQUARE: &str = "\u{e186}";
+    pub const SQUARE: &str = "\u{e45e}";
+    pub const ARROW_UP: &str = "\u{e08e}";
     pub const REFRESH: &str = "\u{e094}";
     pub const LIST: &str = "\u{e2f0}";
 }

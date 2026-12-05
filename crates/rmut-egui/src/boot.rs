@@ -68,14 +68,16 @@ pub enum Boot {
         last: String,
         plan: Plan,
         failed: std::sync::Arc<std::sync::atomic::AtomicBool>,
-        canvas: (egui::Color32, egui::Color32),
+        /// The config's `[gui]` section: the boot screen wears the
+        /// look the window will.
+        gui: rmut_core::config::Gui,
     },
     Ready(Box<Gui>),
     /// The open failed: the error stays on screen until the window
     /// closes, and the exit code says failure.
     Failed {
         error: String,
-        canvas: (egui::Color32, egui::Color32),
+        gui: rmut_core::config::Gui,
     },
 }
 
@@ -90,7 +92,7 @@ impl Boot {
         failed: std::sync::Arc<std::sync::atomic::AtomicBool>,
         ctx: &egui::Context,
     ) -> Boot {
-        let canvas = boot_canvas(&config);
+        let gui = config.gui.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         let progress_tx = tx.clone();
         let wake = ctx.clone();
@@ -111,7 +113,7 @@ impl Boot {
             last: String::new(),
             plan,
             failed,
-            canvas,
+            gui,
         }
     }
 
@@ -200,13 +202,11 @@ impl Boot {
             // Taken out field by field: Boot has a Drop, so it cannot
             // be pulled apart by a move.
             if let Boot::Opening {
-                plan,
-                failed,
-                canvas,
-                ..
+                plan, failed, gui, ..
             } = self
             {
-                let (plan, failed, canvas) = (std::mem::take(plan), failed.clone(), *canvas);
+                let (plan, failed, gui_config) =
+                    (std::mem::take(plan), failed.clone(), std::mem::take(gui));
                 match result {
                     Ok((session, warnings)) => {
                         let mut gui = ready_gui(session, warnings, &plan);
@@ -220,7 +220,7 @@ impl Boot {
                         failed.store(true, std::sync::atomic::Ordering::Relaxed);
                         *self = Boot::Failed {
                             error: format!("{err:#}"),
-                            canvas,
+                            gui: gui_config,
                         };
                     }
                 }
@@ -249,58 +249,110 @@ impl Boot {
                 false
             }
             Boot::Opening {
-                spec,
-                last,
-                canvas: (bg, fg),
-                ..
+                spec, last, gui, ..
             } => {
-                let (bg, fg) = (*bg, *fg);
                 let close = pressed(ui, &[egui::Key::Escape, egui::Key::Q]);
+                let look = boot_look(ui, gui, hosted.is_some());
+                let (spec, last) = (spec.clone(), last.clone());
                 egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE.fill(bg))
-                    .show(ui, |ui| {
-                        ui.vertical_centered(|ui| {
-                            ui.add_space(ui.available_height() * 0.4);
-                            ui.spinner();
-                            ui.add_space(8.0);
+                    .frame(egui::Frame::NONE.fill(look.canvas))
+                    .show(ui, |ui| match look.modern {
+                        true => boot_card(ui, &look, |ui| {
+                            ui.add(egui::Spinner::new().size(22.0).color(look.accent));
+                            ui.add_space(look.space[1]);
                             ui.label(
-                                egui::RichText::new(format!("opening {spec}"))
-                                    .monospace()
-                                    .color(fg),
+                                egui::RichText::new(format!("Opening {spec}"))
+                                    .size(15.0)
+                                    .color(look.text),
                             );
                             if !last.is_empty() {
-                                ui.label(egui::RichText::new(last.as_str()).monospace().color(fg));
+                                ui.label(
+                                    egui::RichText::new(last.as_str())
+                                        .size(13.0)
+                                        .color(look.weak),
+                                );
                             }
-                        });
+                        }),
+                        false => {
+                            ui.vertical_centered(|ui| {
+                                ui.add_space(ui.available_height() * 0.4);
+                                ui.spinner();
+                                ui.add_space(8.0);
+                                ui.label(
+                                    egui::RichText::new(format!("opening {spec}"))
+                                        .monospace()
+                                        .color(look.text),
+                                );
+                                if !last.is_empty() {
+                                    ui.label(
+                                        egui::RichText::new(last.as_str())
+                                            .monospace()
+                                            .color(look.text),
+                                    );
+                                }
+                            });
+                        }
                     });
                 // Keep the spinner turning between the thread's wakes.
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(120));
                 close
             }
-            Boot::Failed {
-                error,
-                canvas: (bg, _),
-            } => {
-                let (bg, error) = (*bg, error.clone());
+            Boot::Failed { error, gui } => {
+                let error = error.clone();
                 let close = pressed(ui, &[egui::Key::Escape, egui::Key::Q, egui::Key::Enter]);
+                let look = boot_look(ui, gui, hosted.is_some());
                 egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE.fill(bg))
-                    .show(ui, |ui| {
-                        ui.vertical_centered(|ui| {
-                            ui.add_space(ui.available_height() * 0.4);
+                    .frame(egui::Frame::NONE.fill(look.canvas))
+                    .show(ui, |ui| match look.modern {
+                        true => boot_card(ui, &look, |ui| {
+                            if look.faces {
+                                ui.label(
+                                    egui::RichText::new(crate::look::icon::WARNING)
+                                        .font(egui::FontId::new(
+                                            28.0,
+                                            egui::FontFamily::Name(crate::look::ICONS.into()),
+                                        ))
+                                        .color(look.error),
+                                );
+                            }
                             ui.label(
-                                egui::RichText::new(format!("rmut-egui: {error}"))
-                                    .monospace()
-                                    .color(egui::Color32::from_rgb(0xff, 0x5c, 0x5c)),
+                                egui::RichText::new("The mailbox did not open")
+                                    .size(16.0)
+                                    .color(look.text),
                             );
-                            ui.add_space(8.0);
+                            ui.add_space(look.space[0]);
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(error.as_str())
+                                        .size(13.0)
+                                        .color(look.error),
+                                )
+                                .wrap(),
+                            );
+                            ui.add_space(look.space[1]);
                             ui.label(
-                                egui::RichText::new("q closes")
-                                    .monospace()
-                                    .color(egui::Color32::from_rgb(0x7f, 0x7f, 0x7f)),
+                                egui::RichText::new("q closes the window")
+                                    .size(12.5)
+                                    .color(look.weak),
                             );
-                        });
+                        }),
+                        false => {
+                            ui.vertical_centered(|ui| {
+                                ui.add_space(ui.available_height() * 0.4);
+                                ui.label(
+                                    egui::RichText::new(format!("rmut-egui: {error}"))
+                                        .monospace()
+                                        .color(egui::Color32::from_rgb(0xff, 0x5c, 0x5c)),
+                                );
+                                ui.add_space(8.0);
+                                ui.label(
+                                    egui::RichText::new("q closes")
+                                        .monospace()
+                                        .color(egui::Color32::from_rgb(0x7f, 0x7f, 0x7f)),
+                                );
+                            });
+                        }
                     });
                 // Nothing else wakes this screen; a signal should.
                 ui.ctx()
@@ -309,6 +361,75 @@ impl Boot {
             }
         }
     }
+}
+
+/// The boot screen's look: the window's, from the `[gui]` section. In
+/// a window of rmut's own the modern look's fonts go in here already,
+/// so the first frames wear them too; a host keeps its own.
+fn boot_look(ui: &egui::Ui, gui: &rmut_core::config::Gui, hosted: bool) -> crate::look::Look {
+    let system_dark = ui.ctx().system_theme().map(|t| t == egui::Theme::Dark);
+    let set = gui.background.is_some() || gui.foreground.is_some();
+    let canvas = set.then(|| boot_canvas_of(gui));
+    let mut look = crate::look::Look::of_gui(gui, system_dark, canvas);
+    let has_faces = |ui: &egui::Ui| {
+        ui.ctx().fonts(|f| {
+            f.definitions()
+                .families
+                .contains_key(&egui::FontFamily::Name(crate::look::BOLD.into()))
+        })
+    };
+    if look.modern && !hosted && !has_faces(ui) {
+        crate::app::install_fonts(ui.ctx(), gui);
+    }
+    look.faces = !hosted && has_faces(ui);
+    look
+}
+
+/// The modern boot screen: a card in the middle of the canvas, the
+/// window's name over what `content` says.
+fn boot_card(ui: &mut egui::Ui, look: &crate::look::Look, content: impl FnOnce(&mut egui::Ui)) {
+    ui.add_space((ui.available_height() * 0.3).max(0.0));
+    ui.vertical_centered(|ui| {
+        egui::Frame::new()
+            .fill(look.raised)
+            .stroke(egui::Stroke::new(1.0, look.border))
+            .corner_radius(egui::CornerRadius::same((look.radius * 2.0) as u8))
+            .inner_margin(egui::Margin::symmetric(32, 24))
+            .shadow(egui::epaint::Shadow {
+                offset: [0, 8],
+                blur: 28,
+                spread: 0,
+                color: egui::Color32::from_black_alpha(if look.dark { 140 } else { 40 }),
+            })
+            .show(ui, |ui| {
+                ui.set_max_width(460.0);
+                ui.vertical_centered(|ui| {
+                    if look.faces {
+                        ui.label(
+                            egui::RichText::new(crate::look::icon::ENVELOPE_OPEN)
+                                .font(egui::FontId::new(
+                                    32.0,
+                                    egui::FontFamily::Name(crate::look::ICONS.into()),
+                                ))
+                                .color(look.accent),
+                        );
+                    }
+                    ui.label(
+                        egui::RichText::new("rmut")
+                            .font(egui::FontId::new(
+                                22.0,
+                                match look.faces {
+                                    true => egui::FontFamily::Name(crate::look::BOLD.into()),
+                                    false => egui::FontFamily::Proportional,
+                                },
+                            ))
+                            .color(look.text),
+                    );
+                    ui.add_space(look.space[2]);
+                    content(ui);
+                });
+            });
+    });
 }
 
 /// However the window goes (q, the title bar's close button, Alt+F4,
@@ -337,6 +458,11 @@ impl eframe::App for Boot {
 /// `#rrggbb`, the built-in dark pair otherwise (named colors wait
 /// for the real theme, seconds away).
 pub fn boot_canvas(config: &rmut_core::config::Config) -> (egui::Color32, egui::Color32) {
+    boot_canvas_of(&config.gui)
+}
+
+/// [`boot_canvas`] from the `[gui]` section alone.
+fn boot_canvas_of(gui: &rmut_core::config::Gui) -> (egui::Color32, egui::Color32) {
     let pick = |name: &Option<String>, fallback| {
         name.as_deref()
             .and_then(rmut_front::style::parse_color)
@@ -347,8 +473,8 @@ pub fn boot_canvas(config: &rmut_core::config::Config) -> (egui::Color32, egui::
             .unwrap_or(fallback)
     };
     (
-        pick(&config.gui.background, crate::paint::BG),
-        pick(&config.gui.foreground, crate::paint::FG),
+        pick(&gui.background, crate::paint::BG),
+        pick(&gui.foreground, crate::paint::FG),
     )
 }
 

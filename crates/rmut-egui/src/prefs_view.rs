@@ -248,9 +248,12 @@ fn keys_section(ui: &mut egui::Ui, look: &Look, filter: &mut String, groups: &[K
         .color(look.weak)
         .size(12.0),
     );
+    // A height of its own: inside the dialog's row it would otherwise
+    // take the row's, a line or two.
     egui::ScrollArea::vertical()
-        .max_height(360.0)
-        .auto_shrink([false, true])
+        .min_scrolled_height(340.0)
+        .max_height(340.0)
+        .auto_shrink([false, false])
         .show(ui, |ui| {
             for group in groups {
                 if group.rows.is_empty() {
@@ -260,13 +263,24 @@ fn keys_section(ui: &mut egui::Ui, look: &Look, filter: &mut String, groups: &[K
                 ui.label(RichText::new(group.heading).color(look.accent).size(14.0));
                 for (keys, name, describe) in &group.rows {
                     ui.horizontal(|ui| {
-                        keycaps(ui, look, keys, 150.0);
-                        ui.add_sized(
-                            [130.0, 18.0],
-                            egui::Label::new(RichText::new(*name).color(look.text).size(12.5))
+                        keycaps(ui, look, keys, 120.0);
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(140.0, 18.0),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.set_min_width(140.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(*name).color(look.text).size(12.5),
+                                    )
+                                    .truncate(),
+                                );
+                            },
+                        );
+                        ui.add(
+                            egui::Label::new(RichText::new(*describe).color(look.weak).size(12.5))
                                 .truncate(),
                         );
-                        ui.label(RichText::new(*describe).color(look.weak).size(12.5));
                     });
                 }
             }
