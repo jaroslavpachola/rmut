@@ -494,12 +494,12 @@ pub fn question_dialog(ctx: &egui::Context, gui: &Gui, look: &Look, size: f32) -
     };
     let choices = kind.choices();
     let mut picked = None;
-    let width = (size * 32.0).clamp(400.0, 620.0);
+    let width = (size * 24.0).clamp(320.0, 480.0);
     let frame = Frame::new()
         .fill(look.raised)
         .stroke(Stroke::new(1.0, look.border))
         .corner_radius(CornerRadius::same((look.radius * 2.0) as u8))
-        .inner_margin(Margin::same((size * 1.8) as i8))
+        .inner_margin(Margin::same((size * 1.3) as i8))
         .shadow(egui::epaint::Shadow {
             offset: [0, 12],
             blur: 40,
@@ -513,18 +513,18 @@ pub fn question_dialog(ctx: &egui::Context, gui: &Gui, look: &Look, size: f32) -
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = look.space[2];
                 if look.faces {
-                    ui.label(icon_text(icon::HELP, size * 2.0, look.accent));
+                    ui.label(icon_text(icon::HELP, size * 1.5, look.accent));
                 }
                 ui.add(
                     egui::Label::new(
                         RichText::new(question.as_str())
-                            .font(FontId::new(size * 1.4, bold_family(look)))
+                            .font(FontId::new(size * 1.2, bold_family(look)))
                             .color(look.text),
                     )
                     .wrap(),
                 );
             });
-            ui.add_space(size * 1.6);
+            ui.add_space(size * 1.1);
             let mut answer = |ui: &mut egui::Ui, choice: &rmut_session::Choice| {
                 if answer_button(ui, look, choice, size).clicked() {
                     // Shift with the click is Shift with the key: the
@@ -546,7 +546,7 @@ pub fn question_dialog(ctx: &egui::Context, gui: &Gui, look: &Look, size: f32) -
                 // all the height the dialog could have.
                 true => {
                     ui.allocate_ui_with_layout(
-                        egui::vec2(ui.available_width(), size * 3.0),
+                        egui::vec2(ui.available_width(), size * 2.6),
                         egui::Layout::right_to_left(egui::Align::Center),
                         |ui| {
                             for choice in choices.iter().rev() {
@@ -603,17 +603,15 @@ fn answer_button(
         FontId::new(size * 0.85, mono_family(look)),
         text,
     );
-    let label = ui.painter().layout_no_wrap(
-        choice.label.clone(),
-        FontId::proportional(size * 1.05),
-        text,
-    );
-    let pad = egui::vec2(size * 1.2, size * 0.75);
+    let label = ui
+        .painter()
+        .layout_no_wrap(choice.label.clone(), FontId::proportional(size), text);
+    let pad = egui::vec2(size * 0.9, size * 0.55);
     let cap_size = cap.size() + egui::vec2(10.0, 4.0);
     let inner_w = cap_size.x + look.space[1] + label.size().x;
     let height = cap_size.y.max(label.size().y) + 2.0 * pad.y;
     // Big enough to hit, and a pair of them alike.
-    let width = (inner_w + 2.0 * pad.x).max(size * 8.0);
+    let width = (inner_w + 2.0 * pad.x).max(size * 6.5);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), Sense::click());
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();

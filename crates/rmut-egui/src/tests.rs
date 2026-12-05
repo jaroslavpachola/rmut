@@ -2722,16 +2722,20 @@ fn a_key_question_is_a_dialog_with_its_answers_as_buttons() {
         harness.query_by_label("Quit rmut?").is_some(),
         "the question"
     );
-    // A dialog of a size to be seen, its buttons of a size to hit.
+    // A dialog of a size to be seen, its buttons of a size to hit, and
+    // neither of them more: a middle size.
     let quit = harness.get_by_label("y: Quit").rect();
     let stay = harness.get_by_label("n: Stay").rect();
-    assert!(quit.height() >= 38.0, "{quit:?}");
+    assert!((30.0..=38.0).contains(&quit.height()), "{quit:?}");
     assert!(
-        quit.width() >= 110.0 && stay.width() >= 110.0,
+        (84.0..=104.0).contains(&quit.width()) && (84.0..=104.0).contains(&stay.width()),
         "{quit:?} {stay:?}"
     );
     let question = harness.get_by_label("Quit rmut?").rect();
-    assert!(question.height() >= 22.0, "a larger face: {question:?}");
+    assert!(
+        (18.0..=22.0).contains(&question.height()),
+        "a face between the text's and a heading's: {question:?}"
+    );
     harness.get_by_label("n: Stay").click();
     harness.run();
     assert!(harness.state().prompt.is_none(), "answered");

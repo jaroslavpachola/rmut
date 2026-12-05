@@ -4063,6 +4063,10 @@ Decisions, made going in:
       question mark and the question in the bold face at 1.4 times
       the text, and buttons of at least eight text sizes wide, a
       yes/no's on the right; the window test holds the sizes
+      And then too big (the same day): the middle of the two, 320 to
+      480 points wide, the question at 1.2 times the text, buttons at
+      least six and a half text sizes wide; the window test now bounds
+      the sizes from both sides
 
 - [x] The split layout's divider would not drag (reported
       2026-12-05): the index rows are drag sources (a drop on the
