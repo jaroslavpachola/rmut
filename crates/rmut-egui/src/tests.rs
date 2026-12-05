@@ -406,6 +406,32 @@ fn a_message_dropped_on_a_mailbox_is_saved_there() {
     assert!(saved[0].contains(&format!("Subject: {subject}")));
 }
 
+/// Over a message the palette runs the pager's own actions (full
+/// headers, which the index has no function for), and everywhere the
+/// window's own (its preferences); on the compose menu it opens too,
+/// with the window's entries.
+#[test]
+fn the_command_palette_runs_pager_and_window_entries() {
+    let (_dir, mut gui) = fixture(&["one"]);
+    let ctrl_shift_p = || KeyEvent::new(KeyCode::Char('P'), KeyModifiers::CONTROL);
+    key(&mut gui, KeyCode::Enter);
+    let Mode::Pager(pager) = &gui.mode else {
+        panic!("Enter opens the message");
+    };
+    assert!(!pager.full_headers);
+    gui.handle_keys(vec![ctrl_shift_p()]);
+    press(&mut gui, "headers");
+    key(&mut gui, KeyCode::Enter);
+    let Mode::Pager(pager) = &gui.mode else {
+        panic!("still reading");
+    };
+    assert!(pager.full_headers, "the pager's headers action ran");
+    gui.handle_keys(vec![ctrl_shift_p()]);
+    press(&mut gui, "preferences");
+    key(&mut gui, KeyCode::Enter);
+    assert!(gui.prefs.is_some(), "the window's preferences opened");
+}
+
 /// The command palette: Ctrl+Shift+P opens it, letters narrow it,
 /// Enter runs the function under the cursor as its key would, and
 /// Esc closes it without running anything.

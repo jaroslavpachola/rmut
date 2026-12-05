@@ -196,6 +196,9 @@ pub struct Gui {
     minimize: bool,
     /// The command palette (Ctrl+Shift+P), while it is open.
     pub(crate) palette: Option<PaletteState>,
+    /// A zoom the palette asked for, made at the next frame (the
+    /// context is the frame's).
+    zoom_step: Option<ZoomStep>,
     /// The look the window's visuals were last set from, so they
     /// are set again only when it changes.
     pub(crate) look_applied: Option<crate::look::Look>,
@@ -308,6 +311,7 @@ impl Gui {
             number_jump: Default::default(),
             minimize: false,
             palette: None,
+            zoom_step: None,
             look_applied: None,
             fonts_for: None,
             toast_seen: None,
@@ -716,7 +720,10 @@ impl Gui {
         }
         if key.code == KeyCode::Char('P')
             && key.modifiers.contains(rmut_front::KeyModifiers::CONTROL)
-            && matches!(self.mode, Mode::Index | Mode::Pager(_))
+            && matches!(
+                self.mode,
+                Mode::Index | Mode::Pager(_) | Mode::Compose { .. }
+            )
             && self.prompt.is_none()
         {
             self.palette = Some(PaletteState::default());
@@ -1105,6 +1112,15 @@ impl Gui {
         // of Ctrl+= / Ctrl+- / Ctrl+0. egui splits the wheel itself:
         // with the zoom modifier held the scroll delta stays zero, so
         // this never fights the row scrolling.
+        if let Some(step) = self.zoom_step.take()
+            && !self.hosted
+        {
+            ctx.set_zoom_factor(match step {
+                ZoomStep::In => (ctx.zoom_factor() * 1.1).min(4.0),
+                ZoomStep::Out => (ctx.zoom_factor() / 1.1).max(0.5),
+                ZoomStep::Reset => 1.0,
+            });
+        }
         let zoom = ctx.input(|i| i.zoom_delta());
         if zoom != 1.0 && !self.hosted {
             ctx.set_zoom_factor((ctx.zoom_factor() * zoom).clamp(0.5, 4.0));
@@ -1203,24 +1219,110 @@ pub(crate) struct PaletteState {
     pub(crate) sel: usize,
 }
 
+/// A zoom step the palette asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ZoomStep {
+    In,
+    Out,
+    Reset,
+}
+
+/// The window's own palette entries: what its menus do that no mail
+/// function does.
+const WINDOW_ENTRIES: [rmut_front::palette::Extra; 6] = [
+    rmut_front::palette::Extra {
+        name: "preferences",
+        describe: "the window's preferences: look, layout, text size, font",
+        keys: "",
+    },
+    rmut_front::palette::Extra {
+        name: "zoom-in",
+        describe: "make everything in the window larger",
+        keys: "Ctrl+=",
+    },
+    rmut_front::palette::Extra {
+        name: "zoom-out",
+        describe: "make everything in the window smaller",
+        keys: "Ctrl+-",
+    },
+    rmut_front::palette::Extra {
+        name: "zoom-reset",
+        describe: "the window back at its usual size",
+        keys: "Ctrl+0",
+    },
+    rmut_front::palette::Extra {
+        name: "choose-files",
+        describe: "attach files with the desktop's file chooser",
+        keys: "",
+    },
+    rmut_front::palette::Extra {
+        name: "about",
+        describe: "about rmut-egui: its version and license",
+        keys: "",
+    },
+];
+
 impl Gui {
+    /// What the palette lists here, and the window's entries that make
+    /// sense: the file chooser only on the compose menu, the zoom only
+    /// in a window of rmut's own.
+    pub(crate) fn palette_entries(&self, query: &str) -> Vec<rmut_front::palette::Entry> {
+        use rmut_front::palette::Scope;
+        let scope = match self.mode {
+            Mode::Index => Scope::Index,
+            Mode::Pager(_) => Scope::Pager,
+            _ => Scope::Other,
+        };
+        let composing = matches!(self.mode, Mode::Compose { .. });
+        let extra: Vec<_> = WINDOW_ENTRIES
+            .into_iter()
+            .filter(|e| match e.name {
+                "choose-files" => composing,
+                n if n.starts_with("zoom-") => !self.hosted,
+                _ => true,
+            })
+            .collect();
+        rmut_front::palette::matches(&self.keymap, query, scope, &extra)
+    }
+
+    /// Run what the palette picked, as its key or menu item would.
+    pub(crate) fn run_pick(&mut self, pick: rmut_front::palette::Pick) {
+        use rmut_front::palette::Pick;
+        match pick {
+            Pick::Index(function) => self.run_index_action(function, false),
+            Pick::Pager(action) => self.run_pager_action(action),
+            Pick::Window("preferences") => {
+                self.prefs = Some(crate::app::Prefs::from_config(&self.session.config))
+            }
+            Pick::Window("zoom-in") => self.zoom_step = Some(ZoomStep::In),
+            Pick::Window("zoom-out") => self.zoom_step = Some(ZoomStep::Out),
+            Pick::Window("zoom-reset") => self.zoom_step = Some(ZoomStep::Reset),
+            Pick::Window("choose-files") => self.choose_files(),
+            Pick::Window("about") => self.about = true,
+            Pick::Window(other) => self.error(format!("{other}: no such palette entry")),
+        }
+    }
+
     /// A key in the open palette: letters search, Up and Down move,
     /// Enter runs, Esc closes.
     fn palette_key(&mut self, key: KeyEvent) {
+        let Some(palette) = &self.palette else {
+            return;
+        };
+        let found = self.palette_entries(&palette.query);
         let Some(palette) = &mut self.palette else {
             return;
         };
-        let found = rmut_front::palette::matches(&self.keymap, &palette.query);
         match key.code {
             KeyCode::Esc => self.palette = None,
             KeyCode::Char('g') if key.modifiers.contains(rmut_front::KeyModifiers::CONTROL) => {
                 self.palette = None
             }
             KeyCode::Enter => {
-                let pick = found.get(palette.sel).map(|e| e.function);
+                let pick = found.get(palette.sel).map(|e| e.pick);
                 self.palette = None;
-                if let Some(function) = pick {
-                    self.run_index_action(function, false);
+                if let Some(pick) = pick {
+                    self.run_pick(pick);
                 }
             }
             KeyCode::Down => palette.sel = (palette.sel + 1).min(found.len().saturating_sub(1)),

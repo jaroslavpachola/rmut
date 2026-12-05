@@ -659,9 +659,9 @@ pub fn palette(
     gui: &Gui,
     look: &Look,
     size: f32,
-) -> Option<rmut_session::Function> {
+) -> Option<rmut_front::palette::Pick> {
     let state = gui.palette.as_ref()?;
-    let found = rmut_front::palette::matches(&gui.keymap, &state.query);
+    let found = gui.palette_entries(&state.query);
     let screen = ctx.content_rect();
     let width = (screen.width() - 2.0 * look.space[3]).min(620.0);
     let mut picked = None;
@@ -706,7 +706,7 @@ pub fn palette(
                             Sense::click(),
                         );
                         if response.clicked() {
-                            picked = Some(entry.function);
+                            picked = Some(entry.pick);
                         }
                         let painter = ui.painter();
                         if i == state.sel {

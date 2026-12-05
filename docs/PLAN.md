@@ -3935,9 +3935,17 @@ Decisions, made going in:
       lines or size in a column where the row is wider than 560
       points; the row's accessible name says both. Tests in core and
       the window fail on the old code
-- [ ] The palette lists index functions only: not the pager's own
+- [x] The palette lists index functions only: not the pager's own
       actions (headers, quoted text, scrolling) nor the window's
       (Preferences, zoom, the file chooser)
+      Done: `palette::matches` takes a `Scope` (index, pager, other)
+      and the front end's own `Extra` entries, and hands back a
+      `Pick`; over a message the pager's actions come first with
+      `Keymap::pager_keys`, an index function of the same name not
+      listed twice. The window adds preferences, zoom in, out and
+      reset (not under a host), about, and on the compose menu, where
+      Ctrl+Shift+P now opens the palette, the file chooser. Tests in
+      rmut-front and the window; the window's fails on the old code
 - [ ] Preferences has no Keys section (the proposal had one)
 - [x] Progress notes ("fetching…") become toasts like any note, which
       may be noisy beside the busy bar and its footer text

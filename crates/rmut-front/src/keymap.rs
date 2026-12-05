@@ -702,6 +702,15 @@ impl Keymap {
             .collect()
     }
 
+    /// The pager keys bound to `action`, as they read.
+    pub fn pager_keys(&self, action: PagerAction) -> Vec<String> {
+        self.pager
+            .iter()
+            .filter(|&&(_, a)| a == action)
+            .map(|(k, _)| k.display())
+            .collect()
+    }
+
     /// Lines for the help screen, grouped and ordered by action.
     pub fn help_lines(&self) -> Vec<String> {
         // What the three %Z characters in an index row mean, first:

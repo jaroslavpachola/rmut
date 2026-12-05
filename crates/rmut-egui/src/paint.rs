@@ -527,9 +527,9 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
     }
     if gui.palette.is_some() {
         let ctx = root.ctx().clone();
-        if let Some(function) = crate::chrome::palette(&ctx, gui, &look, size) {
+        if let Some(pick) = crate::chrome::palette(&ctx, gui, &look, size) {
             gui.palette = None;
-            gui.run_index_action(function, false);
+            gui.run_pick(pick);
         }
     }
 }
