@@ -494,21 +494,38 @@ pub fn question_dialog(ctx: &egui::Context, gui: &Gui, look: &Look, size: f32) -
     };
     let choices = kind.choices();
     let mut picked = None;
-    let response = egui::Modal::new(egui::Id::unique("rmut-question")).show(ctx, |ui| {
-        ui.set_max_width(460.0);
-        ui.add_space(look.space[0]);
-        ui.add(
-            egui::Label::new(
-                RichText::new(question.as_str())
-                    .size(size * 1.1)
-                    .color(look.text),
-            )
-            .wrap(),
-        );
-        ui.add_space(look.space[2]);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(look.space[1], look.space[1]);
-            for choice in &choices {
+    let width = (size * 32.0).clamp(400.0, 620.0);
+    let frame = Frame::new()
+        .fill(look.raised)
+        .stroke(Stroke::new(1.0, look.border))
+        .corner_radius(CornerRadius::same((look.radius * 2.0) as u8))
+        .inner_margin(Margin::same((size * 1.8) as i8))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 12],
+            blur: 40,
+            spread: 0,
+            color: Color32::from_black_alpha(if look.dark { 170 } else { 70 }),
+        });
+    let response = egui::Modal::new(egui::Id::unique("rmut-question"))
+        .frame(frame)
+        .show(ctx, |ui| {
+            ui.set_width(width);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = look.space[2];
+                if look.faces {
+                    ui.label(icon_text(icon::HELP, size * 2.0, look.accent));
+                }
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(question.as_str())
+                            .font(FontId::new(size * 1.4, bold_family(look)))
+                            .color(look.text),
+                    )
+                    .wrap(),
+                );
+            });
+            ui.add_space(size * 1.6);
+            let mut answer = |ui: &mut egui::Ui, choice: &rmut_session::Choice| {
                 if answer_button(ui, look, choice, size).clicked() {
                     // Shift with the click is Shift with the key: the
                     // sort menu reverses on it, the rest fold case.
@@ -520,17 +537,42 @@ pub fn question_dialog(ctx: &egui::Context, gui: &Gui, look: &Look, size: f32) -
                         rmut_session::Key::Other => "<esc>".to_string(),
                     });
                 }
+            };
+            ui.spacing_mut().item_spacing = egui::vec2(look.space[1], look.space[1]);
+            match choices.len() <= 3 {
+                // A yes/no and its like: on the right, as a dialog's
+                // buttons are, in their order.
+                // A row of its own height: a layout alone would take
+                // all the height the dialog could have.
+                true => {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), size * 3.0),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            for choice in choices.iter().rev() {
+                                answer(ui, choice);
+                            }
+                        },
+                    );
+                }
+                // A menu: its answers in rows.
+                false => {
+                    ui.horizontal_wrapped(|ui| {
+                        for choice in &choices {
+                            answer(ui, choice);
+                        }
+                    });
+                }
+            }
+            if !choices.iter().any(|c| c.key == rmut_session::Key::Other) {
+                ui.add_space(look.space[2]);
+                ui.label(
+                    RichText::new("Esc calls it off")
+                        .size(size * 0.85)
+                        .color(look.weak),
+                );
             }
         });
-        if !choices.iter().any(|c| c.key == rmut_session::Key::Other) {
-            ui.add_space(look.space[1]);
-            ui.label(
-                RichText::new("Esc calls it off")
-                    .size(size * 0.8)
-                    .color(look.weak),
-            );
-        }
-    });
     // A click beside the dialog is Esc, as a click beside a menu
     // closes it.
     if picked.is_none() && response.backdrop_response.clicked() {
@@ -563,15 +605,16 @@ fn answer_button(
     );
     let label = ui.painter().layout_no_wrap(
         choice.label.clone(),
-        FontId::proportional(size * 0.95),
+        FontId::proportional(size * 1.05),
         text,
     );
-    let pad = egui::vec2(12.0, 7.0);
+    let pad = egui::vec2(size * 1.2, size * 0.75);
     let cap_size = cap.size() + egui::vec2(10.0, 4.0);
     let inner_w = cap_size.x + look.space[1] + label.size().x;
     let height = cap_size.y.max(label.size().y) + 2.0 * pad.y;
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(inner_w + 2.0 * pad.x, height), Sense::click());
+    // Big enough to hit, and a pair of them alike.
+    let width = (inner_w + 2.0 * pad.x).max(size * 8.0);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), Sense::click());
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let hovered = response.hovered();
@@ -586,8 +629,9 @@ fn answer_button(
             Stroke::new(1.0, look.border),
             egui::StrokeKind::Inside,
         );
+        let left = rect.center().x - inner_w / 2.0;
         let cap_rect = egui::Rect::from_min_size(
-            egui::pos2(rect.left() + pad.x, rect.center().y - cap_size.y / 2.0),
+            egui::pos2(left, rect.center().y - cap_size.y / 2.0),
             cap_size,
         );
         painter.rect(

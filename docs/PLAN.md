@@ -4058,6 +4058,11 @@ Decisions, made going in:
       menu's reverse), a click beside it Esc; line prompts keep the
       command bar, the classic look the message line. Tests in the
       session and the window, the window's failing on the old code
+      Then, still too small (reported the same day): the dialog is a
+      card of its own, 400 to 620 points wide by the text size, a
+      question mark and the question in the bold face at 1.4 times
+      the text, and buttons of at least eight text sizes wide, a
+      yes/no's on the right; the window test holds the sizes
 
 - [x] The split layout's divider would not drag (reported
       2026-12-05): the index rows are drag sources (a drop on the
