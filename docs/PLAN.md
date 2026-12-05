@@ -4158,7 +4158,7 @@ Decisions, made going in:
       steps, the cap and the sliders; checked on the desktop (1800x1200
       back as 1800x1094, 1946x1094 as itself, neither maximized)
 
-## R125: from daily use (done, unreleased)
+## R125: from daily use (done, 2.35.0)
 
 Goal: the paper cuts reported after 2.34.0, as they come.
 
@@ -4833,6 +4833,15 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.35.0 (released 2026-12-05)
+
+- A command after `;` (tag-prefix) says how many messages it will
+  act on: the message line reads `Tag- (3 messages)`, and the prompt
+  that follows counts them again (`Save 3 tagged messages to
+  mailbox:`, and the same for copy, decode, decrypt, pipe, bounce,
+  print and label). The count includes tagged messages a limit
+  hides, since the command takes them too.
 
 ## 2.34.0 (released 2026-12-05)
 
