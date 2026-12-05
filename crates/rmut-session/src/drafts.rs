@@ -124,6 +124,7 @@ impl Session {
                 Quad::AskYes | Quad::AskNo => {
                     return Some(Ask::Key {
                         label: "(n)ew message or (r)ecall postponed? ".into(),
+                        question: "Write a new message, or recall a postponed one?".into(),
                         what: KeyAsk::Recall,
                     });
                 }
@@ -333,10 +334,11 @@ impl Session {
                 .and_then(|s| s.base.as_ref())
                 .map(|b| b.reply_to.clone())
                 .unwrap_or_default();
-            return Some(Ask::Key {
-                label: format!("Reply to {addr}? (y/n): "),
-                what: KeyAsk::ReplyTo,
-            });
+            return Some(Ask::key(
+                format!("Reply to {addr}?"),
+                "(y/n): ",
+                KeyAsk::ReplyTo,
+            ));
         }
         self.ask_to(true)
     }
@@ -529,12 +531,13 @@ impl Session {
                     return None;
                 }
                 quad @ (Quad::AskYes | Quad::AskNo) => {
-                    return Some(Ask::Key {
-                        label: "No subject, abort? (y/n): ".into(),
-                        what: KeyAsk::NoSubject {
+                    return Some(Ask::key(
+                        "No subject, abort?",
+                        "(y/n): ",
+                        KeyAsk::NoSubject {
                             default_yes: quad == Quad::AskYes,
                         },
-                    });
+                    ));
                 }
             }
         }
@@ -564,12 +567,13 @@ impl Session {
                     if let Some(setup) = &mut self.drafting.setup {
                         setup.subject = Some(subject);
                     }
-                    return Some(Ask::Key {
-                        label: "Include message in reply? (y/n): ".into(),
-                        what: KeyAsk::IncludeReply {
+                    return Some(Ask::key(
+                        "Include message in reply?",
+                        "(y/n): ",
+                        KeyAsk::IncludeReply {
                             default_yes: include == Quad::AskYes,
                         },
-                    });
+                    ));
                 }
             }
         }
@@ -578,10 +582,11 @@ impl Session {
             if let Some(setup) = &mut self.drafting.setup {
                 setup.subject = Some(subject);
             }
-            return Some(Ask::Key {
-                label: "Forward as attachment? (y/n): ".into(),
-                what: KeyAsk::ForwardAttach,
-            });
+            return Some(Ask::key(
+                "Forward as attachment?",
+                "(y/n): ",
+                KeyAsk::ForwardAttach,
+            ));
         }
         self.finish_compose_setup(&subject, true)
     }
@@ -764,12 +769,13 @@ impl Session {
                     Quad::No => self.skip_editor(draft),
                     ask @ (Quad::AskYes | Quad::AskNo) => {
                         self.drafting.parked_forward = Some(draft);
-                        return Some(Ask::Key {
-                            label: "Edit forwarded message? (y/n): ".into(),
-                            what: KeyAsk::ForwardEdit {
+                        return Some(Ask::key(
+                            "Edit forwarded message?",
+                            "(y/n): ",
+                            KeyAsk::ForwardEdit {
                                 default_yes: ask == Quad::AskYes,
                             },
-                        });
+                        ));
                     }
                     Quad::Yes => self.requests.push_back(Request::Editor(draft)),
                 }

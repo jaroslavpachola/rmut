@@ -413,6 +413,10 @@ pub fn command_bar(ctx: &egui::Context, gui: &Gui, look: &Look, size: f32, above
     let Some(prompt) = &gui.prompt else {
         return;
     };
+    // A one-key question is a dialog of its own (`question_dialog`).
+    if matches!(prompt, Prompt::Key { .. }) {
+        return;
+    }
     let screen = ctx.content_rect();
     let width = (screen.width() - 2.0 * look.space[3]).min(640.0);
     egui::Area::new(egui::Id::unique("rmut-command-bar"))
@@ -477,6 +481,138 @@ pub fn command_bar(ctx: &egui::Context, gui: &Gui, look: &Look, size: f32, above
                     }
                 });
         });
+}
+
+/// A one-key question as a dialog over the dimmed window: the
+/// question, and its answers as buttons, each with its key on a
+/// keycap, the one Enter takes in the accent. It blocks as the
+/// question does; the keys still answer it. The keys a click asked
+/// for come back, to be queued as a menu item's are.
+pub fn question_dialog(ctx: &egui::Context, gui: &Gui, look: &Look, size: f32) -> Option<String> {
+    let Some(Prompt::Key { question, kind, .. }) = &gui.prompt else {
+        return None;
+    };
+    let choices = kind.choices();
+    let mut picked = None;
+    let response = egui::Modal::new(egui::Id::unique("rmut-question")).show(ctx, |ui| {
+        ui.set_max_width(460.0);
+        ui.add_space(look.space[0]);
+        ui.add(
+            egui::Label::new(
+                RichText::new(question.as_str())
+                    .size(size * 1.1)
+                    .color(look.text),
+            )
+            .wrap(),
+        );
+        ui.add_space(look.space[2]);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(look.space[1], look.space[1]);
+            for choice in &choices {
+                if answer_button(ui, look, choice, size).clicked() {
+                    // Shift with the click is Shift with the key: the
+                    // sort menu reverses on it, the rest fold case.
+                    let shift = ui.input(|i| i.modifiers.shift);
+                    picked = Some(match choice.key {
+                        rmut_session::Key::Char(c) if shift => c.to_ascii_uppercase().to_string(),
+                        rmut_session::Key::Char(c) => c.to_string(),
+                        rmut_session::Key::Enter => "<enter>".to_string(),
+                        rmut_session::Key::Other => "<esc>".to_string(),
+                    });
+                }
+            }
+        });
+        if !choices.iter().any(|c| c.key == rmut_session::Key::Other) {
+            ui.add_space(look.space[1]);
+            ui.label(
+                RichText::new("Esc calls it off")
+                    .size(size * 0.8)
+                    .color(look.weak),
+            );
+        }
+    });
+    // A click beside the dialog is Esc, as a click beside a menu
+    // closes it.
+    if picked.is_none() && response.backdrop_response.clicked() {
+        picked = Some("<esc>".to_string());
+    }
+    picked
+}
+
+/// One answer: its key on a keycap, then what it does; filled with the
+/// accent when Enter takes it. Named "y: Quit" for assistive tech.
+fn answer_button(
+    ui: &mut egui::Ui,
+    look: &Look,
+    choice: &rmut_session::Choice,
+    size: f32,
+) -> egui::Response {
+    let key = match choice.key {
+        rmut_session::Key::Char(c) => c.to_string(),
+        rmut_session::Key::Enter => "Enter".to_string(),
+        rmut_session::Key::Other => "Esc".to_string(),
+    };
+    let (fill, text) = match choice.default {
+        true => (look.accent, look.on_accent),
+        false => (look.sunken, look.text),
+    };
+    let cap = ui.painter().layout_no_wrap(
+        key.clone(),
+        FontId::new(size * 0.85, mono_family(look)),
+        text,
+    );
+    let label = ui.painter().layout_no_wrap(
+        choice.label.clone(),
+        FontId::proportional(size * 0.95),
+        text,
+    );
+    let pad = egui::vec2(12.0, 7.0);
+    let cap_size = cap.size() + egui::vec2(10.0, 4.0);
+    let inner_w = cap_size.x + look.space[1] + label.size().x;
+    let height = cap_size.y.max(label.size().y) + 2.0 * pad.y;
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(inner_w + 2.0 * pad.x, height), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let hovered = response.hovered();
+        painter.rect(
+            rect,
+            CornerRadius::same(look.radius as u8),
+            match (hovered, choice.default) {
+                (true, true) => fill.gamma_multiply(0.85),
+                (true, false) => look.raised,
+                _ => fill,
+            },
+            Stroke::new(1.0, look.border),
+            egui::StrokeKind::Inside,
+        );
+        let cap_rect = egui::Rect::from_min_size(
+            egui::pos2(rect.left() + pad.x, rect.center().y - cap_size.y / 2.0),
+            cap_size,
+        );
+        painter.rect(
+            cap_rect,
+            CornerRadius::same(4),
+            Color32::TRANSPARENT,
+            Stroke::new(1.0, text.gamma_multiply(0.5)),
+            egui::StrokeKind::Inside,
+        );
+        painter.galley(cap_rect.min + egui::vec2(5.0, 2.0), cap, text);
+        painter.galley(
+            egui::pos2(
+                cap_rect.right() + look.space[1],
+                rect.center().y - label.size().y / 2.0,
+            ),
+            label,
+            text,
+        );
+        if hovered {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+    }
+    let name = format!("{key}: {}", choice.label);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+    response
 }
 
 /// What the sidebar was asked for.

@@ -320,9 +320,14 @@ impl App {
             }) => {
                 self.prompt = Some(Prompt::line(label, prefill, LineKind::Ask { what, wants }));
             }
-            Some(Ask::Key { label, what }) => {
+            Some(Ask::Key {
+                label,
+                question,
+                what,
+            }) => {
                 self.prompt = Some(Prompt::Key {
                     label,
+                    question,
                     kind: KeyKind::Ask(what),
                 });
             }

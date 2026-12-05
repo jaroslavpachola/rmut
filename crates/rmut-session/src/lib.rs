@@ -44,7 +44,7 @@ mod tests;
 mod triage;
 mod worker;
 
-pub use ask::{Answer, Ask, Key, KeyAsk, LineAsk, PatternOp, Request, Wants};
+pub use ask::{Answer, Ask, Choice, Key, KeyAsk, LineAsk, PatternOp, Request, Wants};
 pub use commands::CommandRun;
 pub use folders::FolderOp;
 pub use function::{FrontOp, Function, Outcome, PageSpot, SidebarOp};

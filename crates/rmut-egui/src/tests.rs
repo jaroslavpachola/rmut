@@ -2561,6 +2561,32 @@ fn q_and_the_close_button_ask_before_quitting() {
     assert!(gui.close_requested(), "and the close goes ahead");
 }
 
+/// A one-key question is a dialog in the modern look, its answers
+/// buttons: the close button's "Quit rmut?" is answered by a click on
+/// Quit, and Stay keeps the window. Each button says its key.
+#[test]
+fn a_key_question_is_a_dialog_with_its_answers_as_buttons() {
+    use egui_kittest::kittest::Queryable as _;
+    let (_dir, mut gui) = fixture(&["one"]);
+    assert!(!gui.close_requested(), "the close asks first");
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 500.0));
+    harness.run();
+    assert!(
+        harness.query_by_label("Quit rmut?").is_some(),
+        "the question"
+    );
+    harness.get_by_label("n: Stay").click();
+    harness.run();
+    assert!(harness.state().prompt.is_none(), "answered");
+    assert!(!harness.state().quit, "Stay stays");
+    assert!(!harness.state_mut().close_requested());
+    harness.run();
+    harness.get_by_label("y: Quit").click();
+    harness.run();
+    assert!(harness.state().quit, "Quit quits");
+}
+
 /// Asked 2026-10-14: the menus say what their items will do. t, F
 /// and the folds toggle, so their labels follow the message; of
 /// Delete and Undelete only the one that changes something is on;

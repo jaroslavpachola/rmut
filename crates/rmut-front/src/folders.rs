@@ -177,6 +177,7 @@ impl Browser {
                 if let Some(spec) = self.selected() {
                     return FolderKey::Prompt(Prompt::Key {
                         label: format!("Delete mailbox {spec}? (y/n): "),
+                        question: format!("Delete mailbox {spec}?"),
                         kind: KeyKind::DeleteMailbox { spec },
                     });
                 }

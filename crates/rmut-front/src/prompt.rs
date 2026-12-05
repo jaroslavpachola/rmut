@@ -133,6 +133,32 @@ pub enum KeyKind {
     DeleteMailbox { spec: String },
 }
 
+impl KeyKind {
+    /// The answers the question takes, for buttons: the session's for
+    /// its own questions, y and n for the front end's.
+    pub fn choices(&self) -> Vec<rmut_session::Choice> {
+        let yes_no = |yes: &str| {
+            vec![
+                rmut_session::Choice {
+                    key: rmut_session::Key::Char('y'),
+                    label: yes.into(),
+                    default: false,
+                },
+                rmut_session::Choice {
+                    key: rmut_session::Key::Char('n'),
+                    label: "Cancel".into(),
+                    default: false,
+                },
+            ]
+        };
+        match self {
+            KeyKind::Ask(what) => what.choices(),
+            KeyKind::PrintPart => yes_no("Print"),
+            KeyKind::DeleteMailbox { .. } => yes_no("Delete"),
+        }
+    }
+}
+
 /// The prompt on the bottom line.
 pub enum Prompt {
     Line {
@@ -143,6 +169,9 @@ pub enum Prompt {
     },
     Key {
         label: String,
+        /// The question in plain words, for a front end that offers
+        /// the answers as buttons ([`KeyKind::choices`]).
+        question: String,
         kind: KeyKind,
     },
 }

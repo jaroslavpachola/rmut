@@ -51,12 +51,11 @@ impl Session {
                     return None;
                 }
                 _ => {
-                    return Some(Ask::Key {
-                        label:
-                            "The body mentions an attachment and none is attached. Send? (y/n): "
-                                .into(),
-                        what: KeyAsk::NoAttach,
-                    });
+                    return Some(Ask::key(
+                        "The body mentions an attachment and none is attached. Send?",
+                        "(y/n): ",
+                        KeyAsk::NoAttach,
+                    ));
                 }
             }
         }
@@ -68,12 +67,13 @@ impl Session {
         if !unreadable_confirmed && let Some(key) = self.unreadable_copy(&raw, &compose_state) {
             self.drafting.draft = Some(compose_state);
             self.drafting.attach_confirmed = attach_confirmed;
-            return Some(Ask::Key {
-                label: format!(
-                    "Your copy goes to {key}, with no secret key here: you could not read it. Send? (y/n): "
+            return Some(Ask::key(
+                format!(
+                    "Your copy goes to {key}, with no secret key here: you could not read it. Send?"
                 ),
-                what: KeyAsk::Unreadable,
-            });
+                "(y/n): ",
+                KeyAsk::Unreadable,
+            ));
         }
         // mutt's $fcc_attach: asked about only when there is an
         // attachment for the answer to matter to.
@@ -89,12 +89,13 @@ impl Session {
                     self.drafting.draft = Some(compose_state);
                     self.drafting.attach_confirmed = attach_confirmed;
                     self.drafting.unreadable_confirmed = unreadable_confirmed;
-                    return Some(Ask::Key {
-                        label: "Save attachments in Fcc? (y/n): ".into(),
-                        what: KeyAsk::FccAttach {
+                    return Some(Ask::key(
+                        "Save attachments in Fcc?",
+                        "(y/n): ",
+                        KeyAsk::FccAttach {
                             default_yes: ask == Quad::AskYes,
                         },
-                    });
+                    ));
                 }
                 _ => true,
             },

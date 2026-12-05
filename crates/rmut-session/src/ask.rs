@@ -31,8 +31,15 @@ pub enum Ask {
         wants: Wants,
         what: LineAsk,
     },
-    /// One keystroke: a yes/no, or a small menu.
-    Key { label: String, what: KeyAsk },
+    /// One keystroke: a yes/no, or a small menu. `label` is mutt's
+    /// line, the question with its keys; `question` the same in
+    /// plain words, for a front end that offers the answers as buttons
+    /// ([`KeyAsk::choices`]).
+    Key {
+        label: String,
+        question: String,
+        what: KeyAsk,
+    },
 }
 
 /// What a line answer is, so a front end can help the user give one.
@@ -48,9 +55,144 @@ pub enum Wants {
     Other,
 }
 
+impl Ask {
+    /// A one-key question: `question` in plain words, and the line
+    /// mutt prints, the question and then `hint`, its keys ("(y/n): ").
+    pub(crate) fn key(question: impl Into<String>, hint: &str, what: KeyAsk) -> Ask {
+        let question = question.into();
+        Ask::Key {
+            label: format!("{question} {hint}"),
+            question,
+            what,
+        }
+    }
+}
+
+/// One answer a one-key question offers: the key that gives it, what
+/// it does in a word or two, and whether Enter takes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    /// `Key::Other` is Esc: the question called off.
+    pub key: Key,
+    pub label: String,
+    pub default: bool,
+}
+
+impl Choice {
+    fn new(key: char, label: impl Into<String>, default: bool) -> Choice {
+        Choice {
+            key: Key::Char(key),
+            label: label.into(),
+            default,
+        }
+    }
+
+    /// Esc, where calling the question off is an answer of its own.
+    fn cancel(label: &str) -> Choice {
+        Choice {
+            key: Key::Other,
+            label: label.into(),
+            default: false,
+        }
+    }
+}
+
+impl KeyAsk {
+    /// The answers this question takes, as `answer_key` reads them,
+    /// in the order a front end shows them. Esc is listed only where
+    /// it does something a no does not.
+    pub fn choices(&self) -> Vec<Choice> {
+        let yes_no = |yes: &str, no: &str, default_yes: bool| {
+            vec![
+                Choice::new('y', yes, default_yes),
+                Choice::new('n', no, !default_yes),
+            ]
+        };
+        match self {
+            KeyAsk::Recall => vec![
+                Choice::new('n', "New message", false),
+                Choice::new('r', "Recall postponed", false),
+            ],
+            KeyAsk::ListAction { actions } => actions
+                .iter()
+                .filter(|(_, url)| url.is_some())
+                .filter_map(|(name, _)| {
+                    let key = name.chars().next()?.to_ascii_lowercase();
+                    Some(Choice::new(key, *name, false))
+                })
+                .collect(),
+            KeyAsk::DeleteParts { .. } => yes_no("Delete", "Keep", false),
+            KeyAsk::PrintConfirm { default_yes, .. } => yes_no("Print", "Cancel", *default_yes),
+            KeyAsk::BounceConfirm { .. } => yes_no("Bounce", "Cancel", false),
+            KeyAsk::Purge { .. } => vec![
+                Choice::new('y', "Purge", true),
+                Choice::new('n', "Keep them", false),
+                Choice::cancel("Cancel"),
+            ],
+            KeyAsk::Sort => [
+                ('d', "Date"),
+                ('f', "From"),
+                ('s', "Subject"),
+                ('z', "Size"),
+                ('t', "Threads"),
+                ('o', "To"),
+                ('y', "Label"),
+                ('u', "Unsorted"),
+            ]
+            .into_iter()
+            .map(|(key, label)| Choice::new(key, label, false))
+            .collect(),
+            KeyAsk::ReplyTo => vec![
+                Choice::new('y', "Reply-To", true),
+                Choice::new('n', "The sender", false),
+                Choice::cancel("Cancel"),
+            ],
+            // Yes aborts here, and ask-yes makes it Enter's.
+            KeyAsk::NoSubject { default_yes } => yes_no("Abort", "Go on", *default_yes),
+            KeyAsk::IncludeReply { default_yes } => vec![
+                Choice::new('y', "Quote it", *default_yes),
+                Choice::new('n', "Leave it out", !default_yes),
+                Choice::cancel("Cancel"),
+            ],
+            KeyAsk::ForwardAttach => vec![
+                Choice::new('y', "As attachment", true),
+                Choice::new('n', "Inline", false),
+                Choice::cancel("Cancel"),
+            ],
+            KeyAsk::ForwardEdit { default_yes } => yes_no("Edit", "Don't edit", *default_yes),
+            KeyAsk::FccAttach { default_yes } => vec![
+                Choice::new('y', "Keep them", *default_yes),
+                Choice::new('n', "Leave them out", !default_yes),
+                Choice::cancel("Don't send"),
+            ],
+            KeyAsk::NoAttach => yes_no("Send anyway", "Back to the draft", false),
+            KeyAsk::Unreadable => yes_no("Send anyway", "Back to the draft", false),
+            KeyAsk::Security { opportunistic } => {
+                let mut out = vec![
+                    Choice::new('e', "Encrypt", false),
+                    Choice::new('s', "Sign", false),
+                    Choice::new('b', "Both", false),
+                    Choice::new('c', "Neither", false),
+                ];
+                if *opportunistic {
+                    out.push(Choice::new('o', "Opportunistic", false));
+                }
+                out
+            }
+            KeyAsk::PostponeAsk { default_yes } => vec![
+                Choice::new('y', "Postpone", *default_yes),
+                Choice::new('n', "Discard", !default_yes),
+                Choice::cancel("Back to the draft"),
+            ],
+            KeyAsk::QuitConfirm { default_yes } => yes_no("Quit", "Stay", *default_yes),
+            KeyAsk::AppendConfirm { .. } => yes_no("Append", "Cancel", true),
+        }
+    }
+}
+
 /// The keystroke answering a [`Ask::Key`]. `Other` is anything the
 /// question does not recognise, which usually calls it off.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Char(char),
     Enter,
@@ -212,14 +354,20 @@ pub enum KeyAsk {
     /// The sent copy would be encrypted to a key whose secret is not
     /// here. Send it anyway?
     Unreadable,
-    /// mutt's compose menu `p`: sign, encrypt, both, or neither.
-    Security,
+    /// mutt's compose menu `p`: sign, encrypt, both, or neither, and
+    /// back to the opportunistic choice where that is on.
+    Security {
+        opportunistic: bool,
+    },
     /// Leaving the compose menu: postpone the draft, or throw it away?
     PostponeAsk {
         default_yes: bool,
     },
-    /// mutt's $quit: leave the mailbox and the program?
-    QuitConfirm,
+    /// mutt's $quit: leave the mailbox and the program? `default_yes`
+    /// is what Enter takes.
+    QuitConfirm {
+        default_yes: bool,
+    },
     /// mutt's $confirmappend: the target mailbox exists; add to it?
     AppendConfirm {
         input: String,
@@ -341,13 +489,14 @@ pub enum Request {
 /// "Postpone this message?", the default in brackets as mutt shows it
 /// ("([yes]/no): "), since Enter takes it.
 fn postpone_question(default_yes: bool) -> Ask {
-    Ask::Key {
-        label: match default_yes {
-            true => "Postpone this message? ([yes]/no): ".into(),
-            false => "Postpone this message? (yes/[no]): ".into(),
+    Ask::key(
+        "Postpone this message?",
+        match default_yes {
+            true => "([yes]/no): ",
+            false => "(yes/[no]): ",
         },
-        what: KeyAsk::PostponeAsk { default_yes },
-    }
+        KeyAsk::PostponeAsk { default_yes },
+    )
 }
 
 impl Session {
@@ -434,6 +583,7 @@ impl Session {
             .join(" ");
         Some(Ask::Key {
             label: format!("List action: {label}: "),
+            question: "Which list action?".into(),
             what: KeyAsk::ListAction { actions },
         })
     }
@@ -530,16 +680,17 @@ impl Session {
             Quad::AskYes | Quad::AskNo => {}
         }
         let n = self.op_targets(tagged).len();
-        Some(Ask::Key {
-            label: match n {
-                1 => "Print message? (y/n): ".to_string(),
-                _ => format!("Print {n} messages? (y/n): "),
+        Some(Ask::key(
+            match n {
+                1 => "Print message?".to_string(),
+                _ => format!("Print {n} messages?"),
             },
-            what: KeyAsk::PrintConfirm {
+            "(y/n): ",
+            KeyAsk::PrintConfirm {
                 tagged,
                 default_yes: quad == Quad::AskYes,
             },
-        })
+        ))
     }
 
     /// mutt's create-alias, on the sender of the selected message.
@@ -587,6 +738,7 @@ impl Session {
         Ask::Key {
             label: "Sort: (d)ate (f)rom (s)ubject si(z)e (t)hreads (y) label, uppercase reverses: "
                 .into(),
+            question: "Sort by what? Shift reverses the order.".into(),
             what: KeyAsk::Sort,
         }
     }
@@ -629,13 +781,14 @@ impl Session {
     /// Enter takes it.
     fn quit_question(&mut self, default_yes: bool) -> Ask {
         self.quit_default = default_yes;
-        Ask::Key {
-            label: match default_yes {
-                true => "Quit rmut? ([yes]/no): ".into(),
-                false => "Quit rmut? (yes/[no]): ".into(),
+        Ask::key(
+            "Quit rmut?",
+            match default_yes {
+                true => "([yes]/no): ",
+                false => "(yes/[no]): ",
             },
-            what: KeyAsk::QuitConfirm,
-        }
+            KeyAsk::QuitConfirm { default_yes },
+        )
     }
 
     /// The leaving itself: mark what was left unread as old, and let
@@ -668,10 +821,11 @@ impl Session {
                 }
                 None
             }
-            None | Some(Quad::AskYes | Quad::AskNo) => Some(Ask::Key {
-                label: format!("Purge {} deleted message(s)? (y/n): ", self.deleted_count()),
-                what: KeyAsk::Purge { quit },
-            }),
+            None | Some(Quad::AskYes | Quad::AskNo) => Some(Ask::key(
+                format!("Purge {} deleted message(s)?", self.deleted_count()),
+                "(y/n): ",
+                KeyAsk::Purge { quit },
+            )),
         }
     }
 
@@ -789,13 +943,15 @@ impl Session {
 
     pub fn ask_security(&self) -> Option<Ask> {
         self.draft()?;
-        let label = match self.config.pgp.opportunistic_encrypt {
+        let opportunistic = self.config.pgp.opportunistic_encrypt;
+        let label = match opportunistic {
             true => "Security: (e)ncrypt (s)ign (b)oth (c)lear (o)pportunistic: ",
             false => "Security: (e)ncrypt (s)ign (b)oth (c)lear: ",
         };
         Some(Ask::Key {
             label: label.into(),
-            what: KeyAsk::Security,
+            question: "Sign or encrypt this message?".into(),
+            what: KeyAsk::Security { opportunistic },
         })
     }
 
@@ -885,15 +1041,16 @@ impl Session {
                 // mutt's $confirmappend: adding to a mailbox that is
                 // already there is worth a question.
                 if self.config.mail.confirmappend && mailbox_exists(&input) {
-                    return Some(Ask::Key {
-                        label: format!("Append messages to {input}? (y/n): "),
-                        what: KeyAsk::AppendConfirm {
+                    return Some(Ask::key(
+                        format!("Append messages to {input}?"),
+                        "(y/n): ",
+                        KeyAsk::AppendConfirm {
                             input,
                             op,
                             tagged,
                             form,
                         },
-                    });
+                    ));
                 }
                 self.copy_message(&input, op, tagged, form);
                 None
@@ -992,13 +1149,14 @@ impl Session {
                     return None;
                 }
                 let n = self.op_targets(tagged).len();
-                Some(Ask::Key {
-                    label: match n {
-                        1 => format!("Bounce message to {to}? (y/n): "),
-                        _ => format!("Bounce {n} messages to {to}? (y/n): "),
+                Some(Ask::key(
+                    match n {
+                        1 => format!("Bounce message to {to}?"),
+                        _ => format!("Bounce {n} messages to {to}?"),
                     },
-                    what: KeyAsk::BounceConfirm { to, tagged },
-                })
+                    "(y/n): ",
+                    KeyAsk::BounceConfirm { to, tagged },
+                ))
             }
             LineAsk::MarkMessage { msg_id } => {
                 let stroke = input.trim();
@@ -1058,7 +1216,7 @@ impl Session {
                 }
                 None
             }
-            KeyAsk::QuitConfirm => {
+            KeyAsk::QuitConfirm { .. } => {
                 // mutt_yesorno: y, n or Enter answer, Esc and Ctrl+G
                 // (Key::Other) stay, and any other key leaves the
                 // question standing.
@@ -1083,7 +1241,7 @@ impl Session {
                     None
                 }
             },
-            KeyAsk::Security => {
+            KeyAsk::Security { .. } => {
                 let opportunistic = self.config.pgp.opportunistic_encrypt;
                 if let Some(draft) = self.draft_mut() {
                     let chosen = match key {

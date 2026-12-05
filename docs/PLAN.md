@@ -4041,6 +4041,24 @@ Decisions, made going in:
       writes the user's gui.toml (`prefs_file` is None under test). A
       window test fails on the old code
 
+- [x] The quit question was easy to miss (reported 2026-12-05): the
+      close button's "Quit rmut? ([yes]/no):" came up in the bottom
+      command bar like any line prompt, far from the button, with no
+      dimming, and no mouse could answer it; every one-key question
+      was the same, the one place the modern window left a mouse user
+      stuck
+      Done: `Ask::Key` carries `question` beside mutt's label (built by
+      `Ask::key(question, hint, what)`, so the terminal's line is the
+      same string), `KeyAsk::choices()` lists each answer (key, words,
+      Enter's), `QuitConfirm` and `Security` carry their default and
+      opportunistic choice, and the window's own two (`KeyKind`) have
+      theirs. The modern look draws a key question as a dialog over
+      the dimmed window, answers as keycap buttons, Enter's in the
+      accent, a click queuing the key (Shift with it for the sort
+      menu's reverse), a click beside it Esc; line prompts keep the
+      command bar, the classic look the message line. Tests in the
+      session and the window, the window's failing on the old code
+
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
 Goal: the leftovers R117 and R118 named open, and anything found on

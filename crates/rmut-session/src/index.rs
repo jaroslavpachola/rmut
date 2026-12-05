@@ -632,16 +632,17 @@ impl Session {
             return None;
         }
         let n = marks.len();
-        Some(Ask::Key {
-            label: format!(
-                "Delete {n} attachment{} from the message? (y/n): ",
+        Some(Ask::key(
+            format!(
+                "Delete {n} attachment{} from the message?",
                 if n == 1 { "" } else { "s" }
             ),
-            what: KeyAsk::DeleteParts {
+            "(y/n): ",
+            KeyAsk::DeleteParts {
                 path,
                 indices: marks.into_iter().collect(),
             },
-        })
+        ))
     }
 
     /// The marked parts out of the message on disk, each replaced by

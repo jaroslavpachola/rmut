@@ -543,6 +543,9 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
         let ctx = root.ctx().clone();
         crate::chrome::toast(&ctx, gui, &look, size, footer_height, chips);
         crate::chrome::command_bar(&ctx, gui, &look, size, footer_height);
+        if let Some(keys) = crate::chrome::question_dialog(&ctx, gui, &look, size) {
+            gui.click(&keys);
+        }
     }
     if gui.palette.is_some() {
         let ctx = root.ctx().clone();

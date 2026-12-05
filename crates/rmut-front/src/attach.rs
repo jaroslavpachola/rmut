@@ -75,6 +75,7 @@ pub fn on_key(
         KeyCode::Char('p') => {
             return OnKey::Prompt(Prompt::Key {
                 label: "Print part? (y/n): ".into(),
+                question: "Print this part?".into(),
                 kind: KeyKind::PrintPart,
             });
         }

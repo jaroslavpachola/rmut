@@ -4546,7 +4546,7 @@ fn a_new_message_goes_by_recall_first() {
     let mut f = fixture(None);
     let ask = f.session.start_compose(ComposeKind::New);
     assert!(
-        matches!(&ask, Some(crate::Ask::Key { what: KeyAsk::Recall, label })
+        matches!(&ask, Some(crate::Ask::Key { what: KeyAsk::Recall, label, .. })
             if label == "(n)ew message or (r)ecall postponed? "),
         "the recall question"
     );
@@ -4594,4 +4594,61 @@ fn a_progress_line_is_known_for_what_it_is() {
     );
     f.session.clear_notice();
     assert_eq!(f.session.progress(), None);
+}
+
+/// What a one-key question offers, as data for a front end that draws
+/// buttons: its question in plain words, then each answer's key, what
+/// it does, and the one Enter takes. The label the terminal prints is
+/// unchanged.
+#[test]
+fn a_key_question_lists_its_answers() {
+    use crate::ask::Choice;
+    let short = |choices: Vec<Choice>| -> Vec<(Key, String, bool)> {
+        choices
+            .into_iter()
+            .map(|c| (c.key, c.label, c.default))
+            .collect()
+    };
+    let mut f = Fixture::new(&["one"]);
+    let Some(Ask::Key {
+        label,
+        question,
+        what,
+    }) = f.session.leave()
+    else {
+        panic!("quit asks");
+    };
+    assert_eq!(label, "Quit rmut? ([yes]/no): ", "the terminal's line");
+    assert_eq!(question, "Quit rmut?");
+    assert_eq!(
+        short(what.choices()),
+        [
+            (Key::Char('y'), "Quit".to_string(), true),
+            (Key::Char('n'), "Stay".to_string(), false),
+        ]
+    );
+    // Purge has a third way out: Esc calls the leaving off.
+    let choices = short(KeyAsk::Purge { quit: true }.choices());
+    assert_eq!(choices.len(), 3, "{choices:?}");
+    assert_eq!(choices[0].0, Key::Char('y'));
+    assert!(choices[0].2, "Enter purges");
+    assert_eq!(choices[2].0, Key::Other);
+    // A menu offers its keys; security's opportunistic one only when
+    // it is on.
+    let plain = KeyAsk::Security {
+        opportunistic: false,
+    }
+    .choices();
+    assert_eq!(plain.len(), 4);
+    let with = KeyAsk::Security {
+        opportunistic: true,
+    }
+    .choices();
+    assert_eq!(with.last().map(|c| c.key), Some(Key::Char('o')));
+    assert!(
+        KeyAsk::Sort
+            .choices()
+            .iter()
+            .any(|c| c.key == Key::Char('d') && c.label == "Date")
+    );
 }

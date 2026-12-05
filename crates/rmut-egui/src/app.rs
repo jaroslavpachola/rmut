@@ -670,9 +670,14 @@ impl Gui {
                     kind: LineKind::Ask { what, wants },
                 });
             }
-            Some(Ask::Key { label, what }) => {
+            Some(Ask::Key {
+                label,
+                question,
+                what,
+            }) => {
                 self.prompt = Some(Prompt::Key {
                     label,
+                    question,
                     kind: KeyKind::Ask(what),
                 });
             }
@@ -1018,7 +1023,7 @@ impl Gui {
         if matches!(
             &self.prompt,
             Some(Prompt::Key {
-                kind: KeyKind::Ask(KeyAsk::QuitConfirm | KeyAsk::Purge { quit: true }),
+                kind: KeyKind::Ask(KeyAsk::QuitConfirm { .. } | KeyAsk::Purge { quit: true }),
                 ..
             })
         ) {
