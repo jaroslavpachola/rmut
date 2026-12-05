@@ -47,7 +47,7 @@ rmut                       # finds your mail on its own
 - **Links, attachments, images.** URLs are clickable and copyable,
   even over ssh; attachments open in your own viewers; the window
   shows images inline.
-- **Tested like it matters.** Every change runs 98 end-to-end
+- **Tested like it matters.** Every change runs 115 end-to-end
   scenarios that drive the real binary against fake IMAP and SMTP
   servers.
 
@@ -56,9 +56,16 @@ rmut                       # finds your mail on its own
 `rmut` is the terminal client: it works over ssh, in tmux, on a
 server, anywhere a terminal does. `rmut-egui` is the same client in a
 native window, with the mouse, menus, zoom, a Preferences dialog,
-inline images and an embedded Neovim. Both read the same config and
-open the same maildirs, mbox files and IMAP accounts, so you can move
-between them freely. The window has its own manual,
+inline images and an embedded Neovim. It has a look of its own: light
+or dark with your desktop, the message beside the list, a sidebar of
+mailboxes with their new counts (drop a message on one to save it
+there), the keys as clickable hints, a command palette on
+Ctrl+Shift+P, and lists, forms and dialogs drawn as a desktop app
+draws them, in Inter and JetBrains Mono. The keys are still mutt's,
+and the classic look, the terminal in a window, is one setting away
+(`[gui] look = "classic"`). Both read the same config and open the
+same maildirs, mbox files and IMAP accounts, so you can move between
+them freely. The window has its own manual,
 [rmut-egui(1)](docs/rmut-egui.1).
 
 ## Coming from mutt?

@@ -16,11 +16,11 @@ rmut is a Cargo workspace. The root `Cargo.toml` holds the shared version, the e
 
 | Crate | Lines | Role | Depends on |
 | --- | --- | --- | --- |
-| `rmut-core` | 22,459 | Mail as data: parsing messages, maildir, mbox, IMAP, SMTP, threading, search patterns, the muttrc and TOML config. It has no UI and no notion of a cursor. | mailparse, rustls, chrono, serde |
-| `rmut-session` | 14,989 | An open mailbox and everything you can do to it: selection, marks, sync, compose, prompts. Works without a screen. | rmut-core |
-| `rmut-front` | 4,160 | What every front end needs and no toolkit provides: the key vocabulary, the keymap, pager layout, status lines. "Nothing in here draws." | rmut-core, rmut-session |
-| `rmut` | 5,546 | The terminal front end, built on ratatui and crossterm. | the three above |
-| `rmut-egui` | 9,462 | The window front end, built on eframe/egui 0.36, with an embedded Neovim and a portal file chooser. | the three above |
+| `rmut-core` | 24,045 | Mail as data: parsing messages, maildir, mbox, IMAP, SMTP, threading, search patterns, the muttrc and TOML config. It has no UI and no notion of a cursor. | mailparse, rustls, chrono, serde |
+| `rmut-session` | 16,563 | An open mailbox and everything you can do to it: selection, marks, sync, compose, prompts. Works without a screen. | rmut-core |
+| `rmut-front` | 6,837 | What every front end needs and no toolkit provides: the key vocabulary, the keymap, pager layout, status lines. "Nothing in here draws." | rmut-core, rmut-session |
+| `rmut` | 4,360 | The terminal front end, built on ratatui and crossterm. | the three above |
+| `rmut-egui` | 13,715 | The window front end, built on eframe/egui 0.38, with an embedded Neovim, a portal file chooser and a look of its own. | the three above |
 
 ```text
      rmut (terminal)                 rmut-egui (window)
@@ -585,6 +585,19 @@ Mode::Help { .. } => {
     let Mode::Help { lines, scroll } = &mut gui.mode else { return; };
 ```
 
+### The window's two looks
+
+The window draws everything twice over, in a sense: a *classic* look that is the terminal in a window (mutt's text rows, the reversed cursor, the help, status and message lines), and a *modern* look of its own, the default since 2.30.0. `[gui] look` picks one. What is shown comes from the same places in both, the session's state and `rmut-front`'s tables; only the painting differs. The files:
+
+- `look.rs`: `Look`, a plain `Copy` struct of colors and measures (canvas, raised and sunken surfaces, text and a weaker text, an accent, the unread, flagged and tagged colors, quote colors, a radius and a spacing scale). `Look::of` makes it from the config and the desktop's light or dark; the dark and light presets are constants, and a test holds every text role to WCAG AA contrast on them. It also makes egui's `Visuals` from it and installs the bundled fonts (Inter, JetBrains Mono, Phosphor's icons by code point, all subset), with egui's own behind them.
+- `paint.rs` computes the frame's `Look` first and keeps it in a thread-local, `LOOK`, so the drawing functions below it read it without another parameter. Each screen then asks `look.modern` and takes one of two paths.
+- `chrome.rs`: what surrounds the mail in the modern look. The help line becomes key-hint chips (parsed from the same help strings, `hints`), the status line a footer of chips, notes become toasts, the prompt a floating command bar, and the sidebar and the command palette live here.
+- `rows.rs`: the index's rows as columns, from the envelope rather than from `$index_format` (only while that format is the default; one of your own keeps its text rows).
+- `lists.rs`: every other list (attachments, postponed drafts, query answers, links, the folder and file browsers, the triage review) as rows of one shape: an `Item` with an icon, a title, a detail, a mark and a right-hand column, under a `heading`.
+- `compose_view.rs` and `prefs_view.rs`: the compose menu as a form and Preferences as a settings window. Both send keys rather than act: a click on the Subject row is `s`, as a menu item is its key (next section).
+
+Two habits run through all of it. A painted widget names itself for assistive tech (`response.widget_info(..)` with the row's sender, subject and date, or a hint's key and label), and the window tests find widgets by those names, so the accessibility tree is also the test interface. And the modern rows are taller than a text line, so wherever the code counts a page in rows it counts them in the height being drawn (`rows::row_height`, `lists::row_height`).
+
 ### Menus are the keymap made clickable
 
 In the window, a menu item does not call an action. It *queues the keys* bound to that action (`crates/rmut-egui/src/app.rs:836`):
@@ -606,6 +619,13 @@ The terminal front end has to leave the terminal usable even when it fails. It d
 - After a hangup, `std::mem::forget(terminal)` (`app.rs:740`) deliberately *skips* a `Drop` that would panic writing to a dead tty. Use `forget` rarely, and comment it when you do.
 
 Signals are handled with atomics only (`crates/rmut-front/src/signals.rs:12`). The handler swaps an `AtomicI32` and the main loop checks it. That is the right shape, because a signal handler may only touch async-signal-safe things.
+
+### Where the two looks fall short
+
+- **Two paths per screen.** Each list screen in `paint.rs` holds its classic row and its modern one side by side. They share the data and the click handling, not the painting, so a change to one look is easy to forget in the other; the window tests that matter run in both (`a_long_list_scrolls_to_its_cursor`, the triage review).
+- **Row arithmetic.** The pager still counts its page, its selection and its scrollbar in equal rows of text. That is why the reading view has a header card but no large subject or initials: a taller first row would throw the count off. A reading view that is laid out rather than counted would lift it.
+- **A thread-local look.** `LOOK` saves a parameter through every drawing function, at the price of a global that a function outside `draw` reads stale. Passing `&Look` down, as `chrome.rs` and `lists.rs` already take it, is the cleaner shape.
+- **Checked headless.** kittest renders the frames and the tests query them, but the real window (Wayland and X11, the desktop switching light and dark while it runs, a drag by mouse, the fonts' first frame) is checked by hand.
 
 ### Where the two front ends drift
 

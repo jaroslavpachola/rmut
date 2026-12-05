@@ -3992,8 +3992,15 @@ Decisions, made going in:
       commands; a test fails when an icon look.rs names, or a
       character the window writes, is not in the bundled faces
       (checked by adding one that is not)
-- [ ] README says nothing of the new look; CODE-GUIDE.md has no word
+- [x] README says nothing of the new look; CODE-GUIDE.md has no word
       on look.rs, chrome.rs, rows.rs, compose_view.rs, prefs_view.rs
+      Done: the README's "Two faces" says what the window looks like
+      and that the classic look is one setting away (and counts 115
+      scenarios, not 98); the code guide has "The window's two looks"
+      (look.rs, the LOOK thread-local, chrome.rs, rows.rs, lists.rs,
+      compose_view.rs, prefs_view.rs, names as the test interface,
+      rows counted in the height drawn) and "Where the two looks fall
+      short", and its crate table is counted again
 
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
