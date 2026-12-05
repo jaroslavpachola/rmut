@@ -498,6 +498,100 @@ fn a_wrapped_part_marker_is_one_chip() {
     );
 }
 
+/// The split layout's divider moves: a drag on the index's right edge
+/// makes the index wider (and its rows with it).
+#[test]
+fn the_split_divider_drags() {
+    use egui_kittest::kittest::Queryable as _;
+    let (_dir, mut gui) = fixture(&["one", "two"]);
+    gui.session.sel = 0;
+    key(&mut gui, KeyCode::Enter);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let env = &gui.session.msgs[gui.session.visible[1]].env;
+    let name = format!(
+        "{}: {}, {}",
+        env.from,
+        env.subject,
+        rmut_core::message::relative_date(env.date, now)
+    );
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(1200.0, 600.0));
+    harness.run();
+    let before = harness.get_by_label(&name).rect();
+    drag_divider(&mut harness, 100.0..900.0, before.center().y, 150.0);
+    let after = harness.get_by_label(&name).rect();
+    assert!(
+        after.width() > before.width() + 100.0,
+        "the index grew: {before:?} to {after:?}"
+    );
+}
+
+/// Drag the first divider found in `xs`, as a hand would: find it
+/// where the pointer turns into the resize arrows (probed at y 500,
+/// below the rows), grab its inner end at height `y`, over whatever
+/// rows are there, and move it `by` to the right.
+fn drag_divider(
+    harness: &mut egui_kittest::Harness<'_, Gui>,
+    xs: std::ops::Range<f32>,
+    y: f32,
+    by: f32,
+) {
+    let resize = |harness: &egui_kittest::Harness<'_, Gui>| {
+        matches!(
+            harness.output().platform_output.cursor_icon,
+            eframe::egui::CursorIcon::ResizeHorizontal
+                | eframe::egui::CursorIcon::ResizeColumn
+                | eframe::egui::CursorIcon::ResizeEast
+                | eframe::egui::CursorIcon::ResizeWest
+        )
+    };
+    let mut first = None;
+    let mut x = xs.start;
+    while x < xs.end && first.is_none() {
+        harness.hover_at(eframe::egui::pos2(x, 500.0));
+        harness.step();
+        if resize(harness) {
+            first = Some(x);
+        }
+        x += 1.0;
+    }
+    let first = first.expect("no divider to grab");
+    let edge = eframe::egui::pos2(first + 1.0, y);
+    harness.hover_at(edge);
+    harness.run();
+    harness.drag_at(edge);
+    harness.run();
+    for step in 1..=10 {
+        harness.hover_at(edge + eframe::egui::vec2(by * step as f32 / 10.0, 0.0));
+        harness.run();
+    }
+    harness.drop_at(edge + eframe::egui::vec2(by, 0.0));
+    harness.run();
+}
+
+/// The mailbox sidebar's edge moves too: it starts at `[sidebar]
+/// width` and a drag widens it.
+#[test]
+fn the_sidebar_edge_drags() {
+    let (_dir, mut gui) = fixture(&["one"]);
+    gui.sidebar_visible = true;
+    gui.sidebar = vec![("/mail/inbox".into(), 2), ("/mail/lists".into(), 0)];
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(1200.0, 600.0));
+    harness.run();
+    use egui_kittest::kittest::Queryable as _;
+    let before = harness.get_by_label("inbox, 2 new").rect();
+    drag_divider(&mut harness, 50.0..600.0, before.center().y, 120.0);
+    let after = harness.get_by_label("inbox, 2 new").rect();
+    assert!(
+        after.width() > before.width() + 80.0,
+        "the sidebar grew: {before:?} to {after:?}"
+    );
+}
+
 /// The split layout keeps the index beside an open message: its rows
 /// are still there, and a click on another one shows that message.
 #[test]

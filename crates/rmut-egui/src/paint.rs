@@ -200,6 +200,24 @@ fn mono_line(job: &mut LayoutJob, text: &str, style: Style, size: f32) {
 /// A panel's id. egui names a panel by its id alone, window-wide, so
 /// two rmuts in one host's window would share their menu bars and
 /// sidebars; hosted, the id is salted with rmut's own `Ui`.
+/// A resizable side panel's contents, stopped short of its divider's
+/// grab zone. Rows that sense clicks and drags (the index's are drag
+/// sources, a drop on the sidebar saving) took the drag from the
+/// divider wherever they reached into the zone, which runs the grab
+/// radius either side of the hairline, plus egui's interact radius;
+/// so the divider moved only from outside the panel. The panel itself
+/// keeps its whole width.
+fn inset_for_divider(ui: &mut egui::Ui) -> egui::Ui {
+    let whole = ui.max_rect();
+    let interaction = &ui.style().interaction;
+    let grab = interaction.resize_grab_radius_side + interaction.interact_radius;
+    let mut rect = whole;
+    rect.max.x -= 2.0 * grab;
+    // The panel is as wide as what it holds: all of it.
+    ui.advance_cursor_after_rect(whole);
+    ui.new_child(egui::UiBuilder::new().max_rect(rect))
+}
+
 fn panel_id(gui: &Gui, root: &egui::Ui, name: &str) -> egui::Id {
     if gui.hosted {
         root.scope_id().with(name)
@@ -371,10 +389,16 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
         && matches!(&gui.mode, Mode::Pager(p) if p.back.is_none());
     // The sidebar, a left slice of the index view.
     if (matches!(gui.mode, Mode::Index) || split) && gui.sidebar_visible {
+        // `[sidebar] width` is where it starts; a drag on its edge
+        // moves it, and egui remembers where to.
+        let sidebar_w = char_w * gui.session.config.sidebar.width.clamp(10, 40) as f32;
         egui::Panel::left(panel_id(gui, root, "sidebar"))
-            .resizable(false)
+            .resizable(true)
+            .default_size(sidebar_w)
+            .size_range((char_w * 8.0)..=(char_w * 60.0))
             .show(root, |ui| {
-                ui.set_width(char_w * gui.session.config.sidebar.width.clamp(10, 40) as f32);
+                let mut sidebar_ui = inset_for_divider(ui);
+                let ui = &mut sidebar_ui;
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if look.modern {
                     let action = crate::chrome::sidebar(
@@ -454,6 +478,8 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                     .stroke(egui::Stroke::new(1.0, look.border)),
             )
             .show(root, |ui| {
+                let mut rows_ui = inset_for_divider(ui);
+                let ui = &mut rows_ui;
                 let rows = (ui.available_height() / index_row).max(1.0) as usize;
                 let width = ((ui.available_width() / char_w) as usize).max(20);
                 draw_index(gui, ui, rows, width, size);

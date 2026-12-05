@@ -4059,6 +4059,21 @@ Decisions, made going in:
       command bar, the classic look the message line. Tests in the
       session and the window, the window's failing on the old code
 
+- [x] The split layout's divider would not drag (reported
+      2026-12-05): the index rows are drag sources (a drop on the
+      sidebar saves) and reached into the divider's grab zone, which
+      runs the grab radius either side of the hairline, so a grab on
+      the line or just inside it started a message drag; only the
+      strip outside the panel moved it, and headless tests that
+      grabbed there passed. The sidebar's edge, which looks the same,
+      was not resizable at all
+      Done: `inset_for_divider` stops a resizable panel's contents
+      short of the zone (and egui's interact radius), the panel
+      keeping its width; the sidebar is resizable too, starting at
+      `[sidebar] width`. Window tests find each divider as a hand
+      does, where the resize arrows show, grab its inner end over the
+      rows and drag; both fail on the old code
+
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
 Goal: the leftovers R117 and R118 named open, and anything found on
