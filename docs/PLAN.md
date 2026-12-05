@@ -3982,6 +3982,16 @@ Decisions, made going in:
       Wayland and X11, the desktop's light/dark switch at runtime,
       drag-and-drop from the list to the sidebar by mouse, and the
       fonts' first frame
+      Left for a person at a desktop. Since then every modern screen
+      was also rendered offscreen (kittest with wgpu, from a scratch
+      crate) and looked at; what that cannot show is the list above,
+      plus the boot screen's fonts arriving on its first frames and
+      the new lists, Keys section and palette under a real pointer
+- [ ] In the split layout's narrow message pane, a part marker line
+      that wraps ("application/zip is unsupported (use 'v' to view
+      this part)") is drawn as several chips, the continuations
+      starting with `+`, $markers' sign: a marker chip should wrap as
+      one (found rendering the R124 screens)
 - [x] The fonts are not subset (about 1.9 MB); fonts/README has the
       commands once fonttools can be installed
       Done: fonttools installed through uv this time; Phosphor keeps
