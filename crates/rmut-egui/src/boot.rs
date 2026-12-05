@@ -454,10 +454,12 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn new(boot: Boot) -> Window {
+    /// `fresh`: no size was remembered, so the first frame sizes the
+    /// window to its monitor.
+    pub fn new(boot: Boot, fresh: bool) -> Window {
         Window {
             boot,
-            geometry: Default::default(),
+            geometry: crate::geometry::Tracker::new(fresh),
         }
     }
 

@@ -799,6 +799,58 @@ fn preferences_take_effect_at_once_and_closing_keeps_them() {
     assert!(saved.contains("size = 21"), "{saved}");
 }
 
+/// The window as the binary runs it: a size remembered from a bigger
+/// screen is fitted to the monitor it opens on.
+#[test]
+fn a_remembered_size_too_big_for_the_monitor_is_fitted() {
+    use eframe::egui::{Rect, Vec2, ViewportCommand, ViewportId};
+    let (_dir, gui) = fixture(&["one"]);
+    let window = crate::Window::new(crate::Boot::Ready(Box::new(gui)), false);
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(Vec2::new(2400.0, 1400.0))
+        .build_eframe(|_cc| window);
+    let viewport = harness
+        .input_mut()
+        .viewports
+        .entry(ViewportId::ROOT)
+        .or_default();
+    viewport.monitor_size = Some(Vec2::new(1920.0, 1080.0));
+    viewport.inner_rect = Some(Rect::from_min_size(
+        eframe::egui::Pos2::ZERO,
+        Vec2::new(2400.0, 1400.0),
+    ));
+    harness.step();
+    let commands = &harness.output().viewport_output[&ViewportId::ROOT].commands;
+    assert!(
+        commands.iter().any(|c| matches!(c,
+            ViewportCommand::InnerSize(s) if s.x <= 1920.0 && s.y <= 1080.0)),
+        "{commands:?}"
+    );
+}
+
+/// Preferences sizes the window: the size typed (or a preset) is asked
+/// of the window at once, as everything there takes effect.
+#[test]
+fn preferences_size_the_window() {
+    use eframe::egui::{Vec2, ViewportCommand, ViewportId};
+    let (_dir, mut gui) = fixture(&["one"]);
+    gui.prefs = Some(crate::app::Prefs::from_config(&gui.session.config));
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(Vec2::new(1000.0, 700.0));
+    harness.run();
+    let shown = harness.state().prefs.as_ref().and_then(|p| p.window_size);
+    assert!(shown.is_some(), "the dialog shows the window's size");
+    harness.state_mut().prefs.as_mut().unwrap().window_size = Some(Vec2::new(1100.0, 720.0));
+    harness.step();
+    let commands = &harness.output().viewport_output[&ViewportId::ROOT].commands;
+    assert!(
+        commands
+            .iter()
+            .any(|c| *c == ViewportCommand::InnerSize(Vec2::new(1100.0, 720.0))),
+        "{commands:?}"
+    );
+}
+
 /// Applying Preferences without touching the colors leaves them
 /// unset, so the modern look keeps its palette; colors chosen in the
 /// dialog are written and win.

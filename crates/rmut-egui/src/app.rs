@@ -1427,6 +1427,13 @@ pub struct Prefs {
     /// half-typed font path would be loaded at every key).
     pub font_edit: String,
     pub terminal_edit: String,
+    /// The window's size, in the desktop's points, as the dialog has
+    /// it: read from the window when it first draws, asked of the
+    /// window when changed. Not a setting: the window remembers its
+    /// size itself ([`crate::geometry`]).
+    pub window_size: Option<eframe::egui::Vec2>,
+    /// The size last asked of the window (or read from it).
+    pub window_size_sent: Option<eframe::egui::Vec2>,
 }
 
 impl Prefs {
@@ -1453,6 +1460,8 @@ impl Prefs {
             keys_filter: String::new(),
             font_edit: config.gui.font.clone().unwrap_or_default(),
             terminal_edit: config.gui.terminal.clone().unwrap_or_default(),
+            window_size: None,
+            window_size_sent: None,
         }
     }
 }

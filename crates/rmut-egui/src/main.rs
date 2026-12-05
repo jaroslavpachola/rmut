@@ -111,12 +111,14 @@ fn run() -> Result<()> {
     };
     let failed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let failed_after = failed.clone();
+    // The size the last run closed at, maximized if it was; the first
+    // frame fits it to its monitor, or on a first run sizes it to it.
+    let saved = rmut_egui::geometry::load();
+    let fresh = saved.is_none();
     let options = eframe::NativeOptions {
-        // The size the last run closed at, maximized if it was; the
-        // first frame fits it to its monitor.
         viewport: rmut_egui::geometry::builder(
             eframe::egui::ViewportBuilder::default().with_app_id("rmut-egui"),
-            rmut_egui::geometry::load(),
+            saved,
         ),
         ..Default::default()
     };
@@ -137,7 +139,7 @@ fn run() -> Result<()> {
                 Some(gui) => Boot::Ready(Box::new(gui)),
                 None => Boot::open(spec, config, plan, failed, &cc.egui_ctx),
             };
-            Ok(Box::new(rmut_egui::Window::new(boot)))
+            Ok(Box::new(rmut_egui::Window::new(boot, fresh)))
         }),
     )
     .map_err(|err| anyhow::anyhow!("{err}"))?;

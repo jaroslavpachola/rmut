@@ -4094,6 +4094,18 @@ Decisions, made going in:
       persistence would want ron, a new dependency. `rmut_egui::Window`
       wraps `Boot` for the binary; a host keeps its own window. Unit
       tests with made-up viewport info
+      Then (asked the same day): a first run, nothing remembered,
+      takes four fifths of its monitor up to 1680x1050 (the request
+      before the first frame is 1280x800, no longer 980x640);
+      Preferences, Appearance, has a Window row (width and height,
+      Default and Fill screen), taking effect at once and remembered
+      as a dragged size is, not in gui.toml; hidden under a host.
+      Window tests: the binary's `Window` fits a remembered size too
+      big for the monitor, and the row asks the window for its size.
+      Neither test nor test build writes ~/.cache/rmut/gui-geometry.
+      Position under Wayland waits on GNOME offering
+      xdg-session-management (50.1 does not) and winit using it
+      (0.30.13 does not; set_outer_position is a no-op there)
 
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 

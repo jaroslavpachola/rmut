@@ -585,6 +585,10 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
 /// The Preferences dialog, over everything, while it is open.
 fn draw_prefs(gui: &mut Gui, root: &mut egui::Ui) {
     let look = LOOK.with(|l| l.get());
+    gui.prefs_window_seen(root.ctx());
+    let hosted = gui.hosted;
+    let info = root.ctx().input(|i| i.viewport().clone());
+    let zoom = root.ctx().zoom_factor();
     if look.modern {
         let (asked, should_close) = crate::prefs_view::draw(gui, root, &look);
         if asked.reset
@@ -611,6 +615,13 @@ fn draw_prefs(gui: &mut Gui, root: &mut egui::Ui) {
                 ui.label("Text size");
                 ui.add(egui::Slider::new(&mut prefs.size, 8.0..=32.0).suffix(" pt"));
                 ui.end_row();
+                if !hosted {
+                    ui.label("Window");
+                    ui.horizontal(|ui| {
+                        crate::prefs_view::window_row(ui, prefs, &info, zoom);
+                    });
+                    ui.end_row();
+                }
                 ui.label("Font file");
                 // Taken on Enter or on leaving the box, not per letter.
                 let typed = ui.add(

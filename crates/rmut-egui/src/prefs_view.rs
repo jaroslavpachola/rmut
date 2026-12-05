@@ -129,6 +129,53 @@ fn preview(ui: &mut egui::Ui, look: &Look, size: f32) {
     }
 }
 
+/// The window's size: width and height, and two sizes to pick, the
+/// first run's and the whole screen's. Hidden under a host, whose
+/// window it is not; a maximized window says so instead.
+pub(crate) fn window_row(
+    ui: &mut egui::Ui,
+    prefs: &mut Prefs,
+    info: &egui::ViewportInfo,
+    zoom: f32,
+) {
+    if info.maximized.unwrap_or(false) || info.fullscreen.unwrap_or(false) {
+        ui.label("maximized: restore the window to size it here");
+        return;
+    }
+    let Some(size) = prefs.window_size.as_mut() else {
+        return;
+    };
+    ui.add(
+        egui::DragValue::new(&mut size.x)
+            .range(480.0..=8000.0)
+            .speed(4.0)
+            .suffix(" wide"),
+    );
+    ui.label("×");
+    ui.add(
+        egui::DragValue::new(&mut size.y)
+            .range(320.0..=8000.0)
+            .speed(4.0)
+            .suffix(" high"),
+    );
+    if let Some(monitor) = info.monitor_size.map(|m| m * zoom) {
+        if ui
+            .button("Default")
+            .on_hover_text("most of the screen, as a first run opens")
+            .clicked()
+        {
+            *size = crate::geometry::first_size(monitor).round();
+        }
+        if ui
+            .button("Fill screen")
+            .on_hover_text("the whole screen, short of the desktop's own bars")
+            .clicked()
+        {
+            *size = (monitor * 0.95).round();
+        }
+    }
+}
+
 /// The settings of one row: its name on the left, the control right.
 fn setting(ui: &mut egui::Ui, look: &Look, name: &str, control: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
@@ -294,6 +341,9 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui, look: &Look) -> (Asked, bool) {
     let mut asked = Asked::default();
     let system_dark = root.ctx().system_theme().map(|t| t == egui::Theme::Dark);
     let preview_look = gui.prefs.as_ref().map(|p| previewed(gui, p, system_dark));
+    let hosted = gui.hosted;
+    let info = root.ctx().input(|i| i.viewport().clone());
+    let zoom = root.ctx().zoom_factor();
     let groups = match gui.prefs.as_ref() {
         Some(p) if p.section == 3 => key_groups(gui, &p.keys_filter),
         _ => Vec::new(),
@@ -387,6 +437,11 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui, look: &Look) -> (Asked, bool) {
                                     .text("points"),
                             );
                         });
+                        if !hosted {
+                            setting(ui, look, "Window", |ui| {
+                                window_row(ui, prefs, &info, zoom);
+                            });
+                        }
                         setting(ui, look, "Font file", |ui| {
                             let typed = ui.add(
                                 egui::TextEdit::singleline(&mut prefs.font_edit)

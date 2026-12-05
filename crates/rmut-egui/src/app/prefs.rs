@@ -15,6 +15,8 @@ impl Prefs {
         other.keys_filter.clone_from(&self.keys_filter);
         other.font_edit.clone_from(&self.font_edit);
         other.terminal_edit.clone_from(&self.terminal_edit);
+        other.window_size = self.window_size;
+        other.window_size_sent = self.window_size_sent;
         *self == other
     }
 
@@ -29,6 +31,9 @@ impl Prefs {
         let mut fresh = Prefs::from_config(&rmut_core::config::Config::default());
         fresh.section = self.section;
         fresh.keys_filter = std::mem::take(&mut self.keys_filter);
+        // The window's size is no setting to reset.
+        fresh.window_size = self.window_size;
+        fresh.window_size_sent = self.window_size_sent;
         *self = fresh;
     }
 }
@@ -43,6 +48,19 @@ impl Gui {
             return;
         }
         let close = close || std::mem::take(&mut self.prefs_close);
+        // A size changed in the dialog goes to the window at once, in
+        // egui's points, which the zoom scales.
+        if !self.hosted
+            && let Some(prefs) = self.prefs.as_mut()
+            && prefs.window_size != prefs.window_size_sent
+        {
+            if let Some(size) = prefs.window_size {
+                ctx.send_viewport_cmd(eframe::egui::ViewportCommand::InnerSize(
+                    size / ctx.zoom_factor(),
+                ));
+            }
+            prefs.window_size_sent = prefs.window_size;
+        }
         if close && let Some(prefs) = self.prefs.as_mut() {
             prefs.commit_text();
         }
@@ -61,6 +79,24 @@ impl Gui {
             self.save_prefs_if_changed();
             self.prefs = None;
             self.prefs_applied = None;
+        }
+    }
+
+    /// The window's size, read once as the dialog opens, in the
+    /// desktop's points.
+    pub(crate) fn prefs_window_seen(&mut self, ctx: &eframe::egui::Context) {
+        if self.hosted {
+            return;
+        }
+        let Some(prefs) = self.prefs.as_mut() else {
+            return;
+        };
+        if prefs.window_size.is_none() {
+            let inner = ctx.input(|i| i.viewport().inner_rect);
+            let size = inner.map_or(ctx.content_rect().size(), |r| r.size()) * ctx.zoom_factor();
+            let size = size.round();
+            prefs.window_size = Some(size);
+            prefs.window_size_sent = Some(size);
         }
     }
 

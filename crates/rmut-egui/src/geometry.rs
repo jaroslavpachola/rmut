@@ -10,8 +10,18 @@
 
 use eframe::egui::{self, Vec2, ViewportCommand, ViewportInfo};
 
-/// The size a window opens at when none was remembered.
-pub const DEFAULT: Vec2 = Vec2::new(980.0, 640.0);
+/// The size a window asks for when none was remembered, before its
+/// first frame knows the monitor and takes [`first_size`] of it.
+pub const DEFAULT: Vec2 = Vec2::new(1280.0, 800.0);
+
+/// The most a first run takes, however big the screen.
+const FIRST_MAX: Vec2 = Vec2::new(1680.0, 1050.0);
+
+/// A first run's size on a monitor of `monitor`: most of it, within
+/// reason.
+pub fn first_size(monitor: Vec2) -> Vec2 {
+    (monitor * 0.8).min(FIRST_MAX).max(MIN.min(monitor))
+}
 
 /// The smallest size remembered or asked for.
 const MIN: Vec2 = Vec2::new(480.0, 320.0);
@@ -82,10 +92,21 @@ pub fn fit(size: Vec2, monitor: Vec2) -> Option<Vec2> {
 #[derive(Default)]
 pub struct Tracker {
     fitted: bool,
+    /// Nothing was remembered: the first frame sizes the window to
+    /// its monitor rather than only fitting it.
+    fresh: bool,
     seen: Option<Geometry>,
 }
 
 impl Tracker {
+    /// `fresh`: no size was remembered for this run to open at.
+    pub fn new(fresh: bool) -> Tracker {
+        Tracker {
+            fresh,
+            ..Tracker::default()
+        }
+    }
+
     /// One frame's look at the window. `zoom` is egui's zoom factor,
     /// which egui's points carry. What comes back is to be sent to
     /// the window: the size it should have to fit its monitor.
@@ -107,7 +128,10 @@ impl Tracker {
         }
         let monitor = info.monitor_size?;
         self.fitted = true;
-        fit(inner, monitor).map(ViewportCommand::InnerSize)
+        match self.fresh {
+            true => Some(ViewportCommand::InnerSize(first_size(monitor))),
+            false => fit(inner, monitor).map(ViewportCommand::InnerSize),
+        }
     }
 
     /// What to remember now, if the window has been seen.
@@ -118,6 +142,10 @@ impl Tracker {
 
 /// Where the size is kept: the cache, beside the zoom.
 pub fn path() -> Option<std::path::PathBuf> {
+    // A test never writes the user's own.
+    if cfg!(test) {
+        return None;
+    }
     Some(crate::app::zoom_path()?.with_file_name("gui-geometry"))
 }
 
@@ -251,6 +279,28 @@ mod tests {
                 maximized: false
             })
         );
+    }
+
+    /// A first run, nothing remembered, opens at most of the screen it
+    /// finds, within reason; a remembered size is kept as it was.
+    #[test]
+    fn a_first_run_takes_most_of_the_screen() {
+        let monitor = Some(Vec2::new(1920.0, 1080.0));
+        let mut t = Tracker::new(true);
+        let cmd = t.observe(&info(DEFAULT, monitor, false), 1.0);
+        assert_eq!(
+            cmd,
+            Some(ViewportCommand::InnerSize(Vec2::new(1536.0, 864.0)))
+        );
+        // A big screen: within reason.
+        let mut t = Tracker::new(true);
+        let cmd = t.observe(&info(DEFAULT, Some(Vec2::new(3840.0, 2160.0)), false), 1.0);
+        assert_eq!(
+            cmd,
+            Some(ViewportCommand::InnerSize(Vec2::new(1680.0, 1050.0)))
+        );
+        let mut t = Tracker::new(false);
+        assert_eq!(t.observe(&info(DEFAULT, monitor, false), 1.0), None);
     }
 
     #[test]
