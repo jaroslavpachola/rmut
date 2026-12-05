@@ -300,6 +300,54 @@ fn the_modern_index_rows_name_sender_subject_and_date() {
     );
 }
 
+/// The structured row keeps what the default format's columns said:
+/// how the mail is addressed to me (mutt's + T C F L) and whether
+/// files ride along, both in its name as well as painted.
+#[test]
+fn the_modern_index_rows_say_who_it_is_for_and_that_files_ride_along() {
+    use egui_kittest::kittest::Queryable as _;
+    let (dir, _) = fixture(&[]);
+    fs::write(
+        dir.path().join("cur/0001.rmut:2,"),
+        "From: Sam <sam@example.com>\n\
+         To: jane@example.com\n\
+         Subject: the report\n\
+         Date: Mon, 11 Mar 2024 10:00:00 +0000\n\
+         Message-ID: <r1@example.com>\n\
+         Content-Type: multipart/mixed; boundary=\"b\"\n\
+         \n\
+         --b\n\
+         Content-Type: text/plain\n\
+         \n\
+         see attached\n\
+         --b\n\
+         Content-Type: application/pdf; name=\"report.pdf\"\n\
+         \n\
+         JVBERi0=\n\
+         --b--\n",
+    )
+    .unwrap();
+    let (mut session, _) = open_here(dir.path(), Config::default()).unwrap();
+    session.my_addresses = vec!["jane@example.com".into()];
+    let gui = Gui::new(session, Vec::new(), false);
+    let env = &gui.session.msgs[gui.session.visible[0]].env;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let name = format!(
+        "Sam: the report, {}, to you alone, with attachments",
+        rmut_core::message::relative_date(env.date, now)
+    );
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 400.0));
+    harness.run();
+    assert!(
+        harness.query_by_label(&name).is_some(),
+        "no row named {name}"
+    );
+}
+
 /// The split layout keeps the index beside an open message: its rows
 /// are still there, and a click on another one shows that message.
 #[test]

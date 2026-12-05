@@ -45,6 +45,12 @@ pub struct Envelope {
     /// message straight back where it was; rmut's break-thread
     /// sticks instead, and this is the header that makes it.
     pub broken: bool,
+    /// The top-level Content-Type says files ride along: a
+    /// multipart/mixed, or a single part that is not text. Read from
+    /// the header, so an IMAP envelope knows before its body is
+    /// fetched; a mixed body inside a signed or encrypted one is not
+    /// seen (mutt's `%X` counts the parts, which needs the body).
+    pub attachments: bool,
 }
 
 /// The header break-thread leaves behind, so that the subject
@@ -228,6 +234,9 @@ pub fn envelope(file: MailFile) -> Result<Envelope> {
     let broken = headers
         .get_first_value(BROKEN_HEADER)
         .is_some_and(|v| v.trim().eq_ignore_ascii_case(BROKEN_VALUE));
+    let attachments = headers
+        .get_first_value("Content-Type")
+        .is_some_and(|v| carries_files(&mailparse::parse_content_type(&v).mimetype));
     Ok(Envelope {
         file,
         from,
@@ -243,7 +252,20 @@ pub fn envelope(file: MailFile) -> Result<Envelope> {
         list,
         label,
         broken,
+        attachments,
     })
+}
+
+/// Whether a message of top-level type `mimetype` carries files: a
+/// mixed multipart, or one part that is no text and no other
+/// multipart (alternative, related, signed, encrypted).
+fn carries_files(mimetype: &str) -> bool {
+    let mimetype = mimetype.to_ascii_lowercase();
+    match mimetype.split_once('/') {
+        Some(("multipart", sub)) => sub == "mixed",
+        Some(("text", _)) | None => false,
+        Some(_) => true,
+    }
 }
 
 /// Lines in the body part (after the first blank line), counted on the
@@ -1443,6 +1465,48 @@ mod tests {
             "X-Rmut-Partial: 1\r\nFrom: a@x\r\nSubject: s\r\n\r\n",
         );
         assert_eq!(env.lines, None);
+    }
+
+    /// The header says whether files ride along: a mixed multipart, or
+    /// a single part that is not text; an alternative or a related
+    /// body (text and its inline pictures) is no attachment. A header
+    /// is all an IMAP envelope has, so this works before the body is
+    /// fetched.
+    #[test]
+    fn envelope_reads_attachments_from_the_content_type() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = |name: &str, ctype: Option<&str>| {
+            let path = tmp.path().join(name);
+            let head = match ctype {
+                Some(c) => format!("Content-Type: {c}\r\n"),
+                None => String::new(),
+            };
+            std::fs::write(
+                &path,
+                format!("X-Rmut-Partial: 1\r\nFrom: a@x\r\n{head}Subject: s\r\n\r\n"),
+            )
+            .unwrap();
+            envelope(crate::maildir::MailFile {
+                path,
+                is_new: false,
+                flags: Default::default(),
+                size: 0,
+            })
+            .unwrap()
+            .attachments
+        };
+        assert!(file("mixed", Some("multipart/mixed; boundary=\"b\"")));
+        assert!(file("pdf", Some("application/pdf")));
+        assert!(file("picture", Some("image/png")));
+        assert!(!file("plain", Some("text/plain; charset=utf-8")));
+        assert!(!file("html", Some("text/html")));
+        assert!(!file(
+            "alternative",
+            Some("multipart/alternative; boundary=b")
+        ));
+        assert!(!file("related", Some("multipart/related; boundary=b")));
+        assert!(!file("signed", Some("multipart/signed; boundary=b")));
+        assert!(!file("none", None));
     }
 
     #[test]

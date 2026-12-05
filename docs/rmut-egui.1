@@ -161,6 +161,18 @@ from the index onto one is saved there, as
 .B s
 would.
 .TP
+.B Index
+In the modern look, with the default
+.BR index_format ,
+each row is a sender, a subject and a date with their marks: a dot
+for unread, a flag, a reply arrow, a paperclip where the message's
+Content-Type says files ride along (a mixed multipart, or one part
+that is no text; a mixed body inside a signed or encrypted one is not
+seen), and mutt's recipient mark as a picture: an at sign for mail
+to you (+, T, C: hovering says which), an arrow for mail from you, a
+group for a subscribed list. A wide row also shows the body's lines,
+or the size until the body is fetched.
+.TP
 .B Suspend
 Ctrl+Z, mutt's suspend, minimizes the window: there is no shell to
 drop to. A compositor that does not minimize windows (some Wayland

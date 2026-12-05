@@ -36,29 +36,13 @@ pub fn id_counts<'a>(
     counts
 }
 
-/// The text and style of the row showing `visible[vi]` (message
-/// `mi`), unpadded and unselected: the front end lays the cursor
-/// over it.
-pub fn row(
-    session: &Session,
-    theme: &Theme,
-    rules: &[(Vec<Pattern>, Style)],
-    id_counts: &HashMap<&str, usize>,
-    vi: usize,
-    mi: usize,
-) -> (String, Style) {
-    let msg = &session.msgs[mi];
-    let env = &msg.env;
-    let status = env.file.flags.status_char(env.file.is_new);
-    let flagged = if env.file.flags.flagged { '!' } else { ' ' };
-    // Third %Z slot, mutt-style: tag mark, or mutt's $to_chars
-    // (" +TCFL") for how the mail relates to me. Precedence is
-    // mutt's: sent by me, then To (alone, or among others), then
-    // Cc, then a subscribed list.
+/// mutt's $to_chars (" +TCFL") for how a message relates to me, the
+/// third %Z slot when it is not tagged. Precedence is mutt's: sent by
+/// me, then To (alone, or among others), then Cc, then a subscribed
+/// list; ' ' for none of them.
+pub fn recipient_mark(session: &Session, env: &message::Envelope) -> char {
     let me = session.me();
-    let mark = if env.tagged {
-        '*'
-    } else if me.wrote(&env.from_full) {
+    if me.wrote(&env.from_full) {
         'F'
     } else if me.any(&env.to) {
         // mutt's '+' means sole recipient: one To and no Cc.
@@ -78,6 +62,42 @@ pub fn row(
         'L'
     } else {
         ' '
+    }
+}
+
+/// What a recipient mark means, in words, for a front end that shows
+/// it as a picture: None for ' '.
+pub fn recipient_meaning(mark: char) -> Option<&'static str> {
+    match mark {
+        '+' => Some("to you alone"),
+        'T' => Some("to you and others"),
+        'C' => Some("cc to you"),
+        'F' => Some("from you"),
+        'L' => Some("to a list you are subscribed to"),
+        _ => None,
+    }
+}
+
+/// The text and style of the row showing `visible[vi]` (message
+/// `mi`), unpadded and unselected: the front end lays the cursor
+/// over it.
+pub fn row(
+    session: &Session,
+    theme: &Theme,
+    rules: &[(Vec<Pattern>, Style)],
+    id_counts: &HashMap<&str, usize>,
+    vi: usize,
+    mi: usize,
+) -> (String, Style) {
+    let msg = &session.msgs[mi];
+    let env = &msg.env;
+    let status = env.file.flags.status_char(env.file.is_new);
+    let flagged = if env.file.flags.flagged { '!' } else { ' ' };
+    // Third %Z slot, mutt-style: the tag mark, or how the mail
+    // relates to me.
+    let mark = match env.tagged {
+        true => '*',
+        false => recipient_mark(session, env),
     };
     let (depth, hidden) = session.thread_info(mi);
     let fmt = session

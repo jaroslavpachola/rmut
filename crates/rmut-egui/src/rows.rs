@@ -36,6 +36,12 @@ struct RowData {
     hidden: Option<usize>,
     label: Option<String>,
     date: String,
+    /// mutt's recipient mark (+ T C F L), ' ' for none.
+    recipient: char,
+    attachments: bool,
+    /// The default format's column: the body's lines when known,
+    /// else the size.
+    extent: String,
 }
 
 fn data(gui: &Gui, mi: usize, now: i64) -> RowData {
@@ -59,6 +65,13 @@ fn data(gui: &Gui, mi: usize, now: i64) -> RowData {
         hidden,
         label: env.label.clone(),
         date: rmut_core::message::relative_date(env.date, now),
+        recipient: rmut_front::index::recipient_mark(session, env),
+        attachments: env.attachments,
+        extent: match env.lines {
+            Some(1) => "1 line".to_string(),
+            Some(n) => format!("{n} lines"),
+            None => rmut_front::pager::humanize_size(env.file.size),
+        },
     }
 }
 
@@ -178,6 +191,22 @@ pub fn draw_row(
         look.weak,
     );
     right -= 12.0;
+    // The lines (or the size), a narrow column of their own where the
+    // row is wide enough to spare it.
+    if inner.width() > 560.0 {
+        let extent = painter.layout_no_wrap(
+            row.extent.clone(),
+            FontId::proportional(size * 0.8),
+            look.weak,
+        );
+        let column = size * 4.6;
+        painter.galley(
+            egui::pos2(right - extent.size().x, mid - extent.size().y / 2.0),
+            extent,
+            look.weak,
+        );
+        right -= column + 8.0;
+    }
     let mut mark = |glyph: &str, color: Color32| {
         if !look.faces {
             return;
@@ -187,11 +216,17 @@ pub fn draw_row(
         painter.galley(egui::pos2(right, mid - g.size().y / 2.0), g, color);
         right -= 6.0;
     };
+    if row.attachments {
+        mark(icon::PAPERCLIP, look.weak);
+    }
     if row.flagged {
         mark(icon::FLAG, look.flagged);
     }
     if row.answered {
         mark(icon::REPLY, look.weak);
+    }
+    if let Some(glyph) = recipient_icon(row.recipient) {
+        mark(glyph, look.weak);
     }
     if let Some(label) = &row.label {
         let g =
@@ -267,9 +302,32 @@ pub fn draw_row(
         subject,
         text_color,
     );
-    let name = format!("{}: {}, {}", row.sender, row.subject, row.date);
+    let mut name = format!("{}: {}, {}", row.sender, row.subject, row.date);
+    if let Some(meaning) = rmut_front::index::recipient_meaning(row.recipient) {
+        name.push_str(", ");
+        name.push_str(meaning);
+    }
+    if row.attachments {
+        name.push_str(", with attachments");
+    }
+    let response = match rmut_front::index::recipient_meaning(row.recipient) {
+        Some(meaning) => response.on_hover_text(meaning),
+        None => response,
+    };
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, true, &name));
     response
+}
+
+/// The picture for a recipient mark: an at sign for mail to me (a
+/// filled one when I am its only recipient), a sent arrow for mine, a
+/// group for a list.
+fn recipient_icon(mark: char) -> Option<&'static str> {
+    match mark {
+        '+' | 'T' | 'C' => Some(icon::AT),
+        'F' => Some(icon::SEND),
+        'L' => Some(icon::USERS),
+        _ => None,
+    }
 }
 
 /// Now, in epoch seconds, for the relative dates.

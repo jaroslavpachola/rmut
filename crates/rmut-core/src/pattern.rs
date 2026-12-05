@@ -996,6 +996,7 @@ mod tests {
             list: None,
             label: None,
             broken: false,
+            attachments: false,
         }
     }
 

@@ -3920,10 +3920,21 @@ Decisions, made going in:
       folder and file browsers, the triage review, the About box,
       the boot screen, and the built-in editor's frame (reversed
       rows, monospace text lines)
-- [ ] The structured index drops what the default format showed:
+- [x] The structured index drops what the default format showed:
       the recipient mark (+ T C F L, "to me", "a list"), the size and
       line count; and there is no attachment mark (an envelope does
       not know until the body is fetched)
+      Done: the envelope reads `attachments` from the top-level
+      Content-Type (multipart/mixed, or one part that is not text),
+      which an IMAP header has before the body; the header cache's
+      decoder is 2, so old caches rebuild once. A mixed body inside a
+      signed or encrypted one is not seen: mutt's `%X` needs the
+      parts. `index::recipient_mark` and `recipient_meaning` come out
+      of the row text, and a structured row paints them (an at sign,
+      an arrow, a group; hovering names it), a paperclip, and the
+      lines or size in a column where the row is wider than 560
+      points; the row's accessible name says both. Tests in core and
+      the window fail on the old code
 - [ ] The palette lists index functions only: not the pager's own
       actions (headers, quoted text, scrolling) nor the window's
       (Preferences, zoom, the file chooser)

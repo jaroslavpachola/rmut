@@ -982,6 +982,7 @@ pub fn draft_envelope(text: &str, path: &Path) -> crate::message::Envelope {
         list: None,
         label: None,
         broken: false,
+        attachments: false,
     }
 }
 

@@ -39,6 +39,9 @@ struct Entry {
     /// anyway (the key carries the length).
     #[serde(default)]
     broken: bool,
+    /// Absent in caches before decoder 2, which are rebuilt whole.
+    #[serde(default)]
+    attachments: bool,
 }
 
 /// Which header decoding wrote the cache. The key only notices a file
@@ -46,7 +49,9 @@ struct Entry {
 /// reach an envelope already cached; a cache from another decoder is
 /// dropped whole and rebuilt instead. 1: mutt's RFC 2047 reading
 /// (`rfc2047`), which pre-1 caches, written through mailparse, lack.
-const DECODER: u32 = 1;
+/// 2: the envelope's `attachments`, read from the Content-Type, which
+/// an older entry would report false for every message.
+const DECODER: u32 = 2;
 
 #[derive(Serialize, Deserialize, Default)]
 struct CacheFile {
@@ -76,6 +81,7 @@ impl Entry {
             list: env.list.clone(),
             label: env.label.clone(),
             broken: env.broken,
+            attachments: env.attachments,
         }
     }
 
@@ -99,6 +105,7 @@ impl Entry {
             list: self.list.as_deref().map(message::one_line),
             label: self.label.as_deref().map(message::one_line),
             broken: self.broken,
+            attachments: self.attachments,
         }
     }
 }

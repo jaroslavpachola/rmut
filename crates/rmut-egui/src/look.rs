@@ -356,6 +356,7 @@ pub mod icon {
     pub const VERIFIED: &str = "\u{e606}";
     pub const DOT: &str = "\u{ece0}";
     pub const HELP: &str = "\u{e3e8}";
+    pub const USERS: &str = "\u{e4d6}";
     pub const REFRESH: &str = "\u{e094}";
     pub const LIST: &str = "\u{e2f0}";
 }
