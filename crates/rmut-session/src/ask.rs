@@ -602,15 +602,16 @@ impl Session {
         if op == CopyOp::Save && self.deny_readonly() {
             return None;
         }
+        let verb = match (op, form) {
+            (CopyOp::Save, CopyForm::Raw) => "Save",
+            (CopyOp::Copy, CopyForm::Raw) => "Copy",
+            (CopyOp::Save, CopyForm::Decoded) => "Decode-save",
+            (CopyOp::Copy, CopyForm::Decoded) => "Decode-copy",
+            (CopyOp::Save, CopyForm::Decrypted) => "Decrypt-save",
+            (CopyOp::Copy, CopyForm::Decrypted) => "Decrypt-copy",
+        };
         Some(Ask::Line {
-            label: match (op, form) {
-                (CopyOp::Save, CopyForm::Raw) => "Save to mailbox: ".into(),
-                (CopyOp::Copy, CopyForm::Raw) => "Copy to mailbox: ".into(),
-                (CopyOp::Save, CopyForm::Decoded) => "Decode-save to mailbox: ".into(),
-                (CopyOp::Copy, CopyForm::Decoded) => "Decode-copy to mailbox: ".into(),
-                (CopyOp::Save, CopyForm::Decrypted) => "Decrypt-save to mailbox: ".into(),
-                (CopyOp::Copy, CopyForm::Decrypted) => "Decrypt-copy to mailbox: ".into(),
-            },
+            label: format!("{verb}{} to mailbox: ", self.how_many(tagged)),
             prefill: self
                 .save_name_target()
                 .or_else(|| self.config.mail.save.clone())
@@ -642,10 +643,22 @@ impl Session {
         }
     }
 
+    /// What a tag-prefixed prompt acts on, for its label: " 3 tagged
+    /// messages" after the verb, nothing without the prefix. The
+    /// count is the whole tagged set, hidden ones included, as that
+    /// is what the function will take.
+    fn how_many(&self, tagged: bool) -> String {
+        match (tagged, self.op_targets(true).len()) {
+            (false, _) => String::new(),
+            (true, 1) => " 1 tagged message".into(),
+            (true, n) => format!(" {n} tagged messages"),
+        }
+    }
+
     pub fn ask_pipe(&self, tagged: bool) -> Option<Ask> {
         self.visible.get(self.sel)?;
         Some(Ask::Line {
-            label: "Pipe to command: ".into(),
+            label: format!("Pipe{} to command: ", self.how_many(tagged)),
             prefill: String::new(),
             wants: Wants::Command,
             what: LineAsk::Pipe { tagged },
@@ -655,7 +668,10 @@ impl Session {
     pub fn ask_bounce(&self, tagged: bool) -> Option<Ask> {
         self.visible.get(self.sel)?;
         Some(Ask::Line {
-            label: "Bounce message to: ".into(),
+            label: match tagged {
+                true => format!("Bounce{} to: ", self.how_many(true)),
+                false => "Bounce message to: ".into(),
+            },
             prefill: String::new(),
             wants: Wants::Address,
             what: LineAsk::BounceTo { tagged },
@@ -679,11 +695,10 @@ impl Session {
             }
             Quad::AskYes | Quad::AskNo => {}
         }
-        let n = self.op_targets(tagged).len();
         Some(Ask::key(
-            match n {
-                1 => "Print message?".to_string(),
-                _ => format!("Print {n} messages?"),
+            match tagged {
+                true => format!("Print{}?", self.how_many(true)),
+                false => "Print message?".to_string(),
             },
             "(y/n): ",
             KeyAsk::PrintConfirm {
@@ -727,7 +742,10 @@ impl Session {
             String::new()
         };
         Some(Ask::Line {
-            label: "Label: ".into(),
+            label: match tagged {
+                true => format!("Label{}: ", self.how_many(true)),
+                false => "Label: ".into(),
+            },
             prefill,
             wants: Wants::Other,
             what: LineAsk::EditLabel { tagged },
@@ -1148,11 +1166,10 @@ impl Session {
                     self.note("no recipients, bounce cancelled");
                     return None;
                 }
-                let n = self.op_targets(tagged).len();
                 Some(Ask::key(
-                    match n {
-                        1 => format!("Bounce message to {to}?"),
-                        _ => format!("Bounce {n} messages to {to}?"),
+                    match tagged {
+                        true => format!("Bounce{} to {to}?", self.how_many(true)),
+                        false => format!("Bounce message to {to}?"),
                     },
                     "(y/n): ",
                     KeyAsk::BounceConfirm { to, tagged },

@@ -4158,6 +4158,22 @@ Decisions, made going in:
       steps, the cap and the sliders; checked on the desktop (1800x1200
       back as 1800x1094, 1946x1094 as itself, neither maximized)
 
+## R125: from daily use (done, unreleased)
+
+Goal: the paper cuts reported after 2.34.0, as they come.
+
+- [x] A tag-prefixed function says how many messages it will take
+      Done: `;` puts `Tag- (3 messages)` on the message line, and the
+      prompts behind it count again: `Save 3 tagged messages to
+      mailbox:`, the same for copy, decode and decrypt, pipe, bounce
+      (and its confirmation), print and label. The count is the
+      whole tagged set, limited-out messages included, since that is
+      what the function takes (found on the way: a tag hidden by a
+      limit is easy to forget, and the count is what shows it).
+      Without the prefix the prompts read as before. A session test
+      holds every label, failing on the old code; the tag-prefix e2e
+      scenario expects both lines on the terminal
+
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
 Goal: the leftovers R117 and R118 named open, and anything found on

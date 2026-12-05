@@ -493,14 +493,18 @@ impl Session {
             SidebarPrev => return Outcome::Front(FrontOp::Sidebar(SidebarOp::Prev)),
             SidebarOpen => return Outcome::Front(FrontOp::Sidebar(SidebarOp::Open)),
             TagPrefix => {
-                if !self.msgs.iter().any(|m| m.env.tagged) {
-                    self.note("no tagged messages");
-                    return Outcome::Done;
-                }
                 // mutt writes "Tag-" on its message line and waits;
                 // rmut's one bottom line appends it to the status bar,
-                // which then stays readable.
-                self.note("Tag-");
+                // which then stays readable. The count says how many
+                // the next function will take, hidden ones included.
+                match self.op_targets(true).len() {
+                    0 => {
+                        self.note("no tagged messages");
+                        return Outcome::Done;
+                    }
+                    1 => self.note("Tag- (1 message)"),
+                    n => self.note(format!("Tag- ({n} messages)")),
+                }
                 return Outcome::Front(FrontOp::TagPrefix);
             }
             Query => {

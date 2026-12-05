@@ -2539,7 +2539,42 @@ fn the_tag_prefix_refuses_with_nothing_tagged() {
     assert_eq!(f.log.last_text(), "no tagged messages");
     f.tag("two");
     assert!(matches!(front(f.run("tag-prefix")), FrontOp::TagPrefix));
-    assert_eq!(f.log.last_text(), "Tag-");
+    assert_eq!(f.log.last_text(), "Tag- (1 message)");
+}
+
+#[test]
+fn what_the_tag_prefix_asks_says_how_many() {
+    // A tag-prefixed prompt counts what it is about to act on, so a
+    // forgotten tag further down the list shows before it is too late.
+    let mut f = Fixture::new(&["one", "two", "three"]);
+    f.tag("one");
+    f.tag("three");
+    assert!(matches!(front(f.run("tag-prefix")), FrontOp::TagPrefix));
+    assert_eq!(f.log.last_text(), "Tag- (2 messages)");
+    let label =
+        |f: &mut Fixture, name: &str| ask_label(&asked(f.run_tagged(name)).unwrap()).to_string();
+    assert_eq!(label(&mut f, "save"), "Save 2 tagged messages to mailbox: ");
+    assert_eq!(label(&mut f, "copy"), "Copy 2 tagged messages to mailbox: ");
+    assert_eq!(
+        label(&mut f, "decode-copy"),
+        "Decode-copy 2 tagged messages to mailbox: "
+    );
+    assert_eq!(label(&mut f, "pipe"), "Pipe 2 tagged messages to command: ");
+    assert_eq!(label(&mut f, "bounce"), "Bounce 2 tagged messages to: ");
+    assert_eq!(label(&mut f, "edit-label"), "Label 2 tagged messages: ");
+    let ask = f.session.ask_bounce(true);
+    let ask = f.answer_line(ask, "someone@example.com");
+    assert_eq!(
+        ask_label(ask.as_ref().unwrap()),
+        "Bounce 2 tagged messages to someone@example.com? (y/n): "
+    );
+    assert_eq!(label(&mut f, "print"), "Print 2 tagged messages? (y/n): ");
+    // Without the prefix the prompts stay as they were.
+    assert_eq!(
+        ask_label(&asked(f.run("save")).unwrap()),
+        "Save to mailbox: "
+    );
+    assert_eq!(ask_label(&asked(f.run("edit-label")).unwrap()), "Label: ");
 }
 
 #[test]
