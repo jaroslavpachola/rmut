@@ -4110,6 +4110,15 @@ Decisions, made going in:
       Position under Wayland waits on GNOME offering
       xdg-session-management (50.1 does not) and winit using it
       (0.30.13 does not; set_outer_position is a no-op there)
+      Then, under Wayland, nothing was remembered at all (reported the
+      same day: a size set in Preferences was gone on the next run):
+      the tracker read the size from egui's `inner_rect`, which
+      egui-winit fills only from `inner_position()`, an error on
+      Wayland, so it was never there; nothing was saved, dragged or
+      typed, and the fit never ran. The unit tests made the rect up,
+      as X11 has it. `Tracker::observe` takes the frame's own size;
+      the window test runs with no `inner_rect`, as Wayland has it,
+      and fails on the old code
 
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 

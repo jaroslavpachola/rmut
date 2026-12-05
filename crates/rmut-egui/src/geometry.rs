@@ -107,11 +107,21 @@ impl Tracker {
         }
     }
 
-    /// One frame's look at the window. `zoom` is egui's zoom factor,
-    /// which egui's points carry. What comes back is to be sent to
-    /// the window: the size it should have to fit its monitor.
-    pub fn observe(&mut self, info: &ViewportInfo, zoom: f32) -> Option<ViewportCommand> {
-        let inner = info.inner_rect?.size();
+    /// One frame's look at the window: `inner` its size as the frame
+    /// has it, in egui's points, which `zoom`, egui's zoom factor,
+    /// scales. Not `info.inner_rect`: egui fills that only where the
+    /// window has a place, which under Wayland it never has. What
+    /// comes back is to be sent to the window: the size it should have
+    /// to fit its monitor.
+    pub fn observe(
+        &mut self,
+        info: &ViewportInfo,
+        inner: Vec2,
+        zoom: f32,
+    ) -> Option<ViewportCommand> {
+        if inner.x <= 0.0 || inner.y <= 0.0 {
+            return None;
+        }
         let maximized = info.maximized.unwrap_or(false) || info.fullscreen.unwrap_or(false);
         // A maximized window keeps the size it had before, to come
         // back to.
@@ -179,6 +189,12 @@ pub fn builder(builder: egui::ViewportBuilder, saved: Option<Geometry>) -> egui:
 mod tests {
     use super::*;
 
+    /// A frame of a window whose size the made-up info carries.
+    fn observe_info(t: &mut Tracker, info: &ViewportInfo, zoom: f32) -> Option<ViewportCommand> {
+        let inner = info.inner_rect.map_or(Vec2::ZERO, |r| r.size());
+        t.observe(info, inner, zoom)
+    }
+
     fn info(inner: Vec2, monitor: Option<Vec2>, maximized: bool) -> ViewportInfo {
         ViewportInfo {
             inner_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, inner)),
@@ -214,10 +230,11 @@ mod tests {
         let mut t = Tracker::default();
         // No monitor known yet: nothing to fit against.
         assert_eq!(
-            t.observe(&info(Vec2::new(2400.0, 1400.0), None, false), 1.0),
+            observe_info(&mut t, &info(Vec2::new(2400.0, 1400.0), None, false), 1.0),
             None
         );
-        let cmd = t.observe(
+        let cmd = observe_info(
+            &mut t,
             &info(
                 Vec2::new(2400.0, 1400.0),
                 Some(Vec2::new(1920.0, 1080.0)),
@@ -231,7 +248,8 @@ mod tests {
         assert!(size.x <= 1920.0 && size.y <= 1080.0, "{size:?}");
         // Fitted once: the user may make it big again.
         assert_eq!(
-            t.observe(
+            observe_info(
+                &mut t,
                 &info(
                     Vec2::new(2400.0, 1400.0),
                     Some(Vec2::new(1920.0, 1080.0)),
@@ -243,7 +261,8 @@ mod tests {
         );
         let mut t = Tracker::default();
         assert_eq!(
-            t.observe(
+            observe_info(
+                &mut t,
                 &info(
                     Vec2::new(980.0, 640.0),
                     Some(Vec2::new(1920.0, 1080.0)),
@@ -261,9 +280,9 @@ mod tests {
     fn the_size_remembered_is_the_desktops_and_the_unmaximized_one() {
         let mut t = Tracker::default();
         let monitor = Some(Vec2::new(2560.0, 1440.0));
-        t.observe(&info(Vec2::new(500.0, 400.0), monitor, false), 2.0);
+        observe_info(&mut t, &info(Vec2::new(500.0, 400.0), monitor, false), 2.0);
         assert_eq!(t.seen().map(|g| g.size), Some(Vec2::new(1000.0, 800.0)));
-        t.observe(&info(Vec2::new(1280.0, 720.0), monitor, true), 2.0);
+        observe_info(&mut t, &info(Vec2::new(1280.0, 720.0), monitor, true), 2.0);
         assert_eq!(
             t.seen(),
             Some(Geometry {
@@ -271,7 +290,7 @@ mod tests {
                 maximized: true
             })
         );
-        t.observe(&info(Vec2::new(600.0, 450.0), monitor, false), 2.0);
+        observe_info(&mut t, &info(Vec2::new(600.0, 450.0), monitor, false), 2.0);
         assert_eq!(
             t.seen(),
             Some(Geometry {
@@ -287,20 +306,48 @@ mod tests {
     fn a_first_run_takes_most_of_the_screen() {
         let monitor = Some(Vec2::new(1920.0, 1080.0));
         let mut t = Tracker::new(true);
-        let cmd = t.observe(&info(DEFAULT, monitor, false), 1.0);
+        let cmd = observe_info(&mut t, &info(DEFAULT, monitor, false), 1.0);
         assert_eq!(
             cmd,
             Some(ViewportCommand::InnerSize(Vec2::new(1536.0, 864.0)))
         );
         // A big screen: within reason.
         let mut t = Tracker::new(true);
-        let cmd = t.observe(&info(DEFAULT, Some(Vec2::new(3840.0, 2160.0)), false), 1.0);
+        let cmd = observe_info(
+            &mut t,
+            &info(DEFAULT, Some(Vec2::new(3840.0, 2160.0)), false),
+            1.0,
+        );
         assert_eq!(
             cmd,
             Some(ViewportCommand::InnerSize(Vec2::new(1680.0, 1050.0)))
         );
         let mut t = Tracker::new(false);
-        assert_eq!(t.observe(&info(DEFAULT, monitor, false), 1.0), None);
+        assert_eq!(
+            observe_info(&mut t, &info(DEFAULT, monitor, false), 1.0),
+            None
+        );
+    }
+
+    /// Under Wayland no window has a place, so egui's inner_rect is
+    /// never there: the size comes from the frame, and is remembered
+    /// and fitted all the same.
+    #[test]
+    fn a_window_with_no_place_is_remembered_and_fitted() {
+        let wayland = ViewportInfo {
+            inner_rect: None,
+            monitor_size: Some(Vec2::new(1920.0, 1080.0)),
+            maximized: Some(false),
+            ..Default::default()
+        };
+        let mut t = Tracker::new(false);
+        let cmd = t.observe(&wayland, Vec2::new(2400.0, 1400.0), 1.0);
+        assert!(
+            matches!(cmd, Some(ViewportCommand::InnerSize(_))),
+            "{cmd:?}"
+        );
+        t.observe(&wayland, Vec2::new(1100.0, 720.0), 1.0);
+        assert_eq!(t.seen().map(|g| g.size), Some(Vec2::new(1100.0, 720.0)));
     }
 
     #[test]

@@ -476,7 +476,8 @@ impl eframe::App for Window {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let info = ctx.input(|i| i.viewport().clone());
-        if let Some(command) = self.geometry.observe(&info, ctx.zoom_factor()) {
+        let inner = ctx.content_rect().size();
+        if let Some(command) = self.geometry.observe(&info, inner, ctx.zoom_factor()) {
             ctx.send_viewport_cmd(command);
         }
         self.boot.frame(ui);

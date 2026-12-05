@@ -803,7 +803,7 @@ fn preferences_take_effect_at_once_and_closing_keeps_them() {
 /// screen is fitted to the monitor it opens on.
 #[test]
 fn a_remembered_size_too_big_for_the_monitor_is_fitted() {
-    use eframe::egui::{Rect, Vec2, ViewportCommand, ViewportId};
+    use eframe::egui::{Vec2, ViewportCommand, ViewportId};
     let (_dir, gui) = fixture(&["one"]);
     let window = crate::Window::new(crate::Boot::Ready(Box::new(gui)), false);
     let mut harness = egui_kittest::Harness::builder()
@@ -814,11 +814,10 @@ fn a_remembered_size_too_big_for_the_monitor_is_fitted() {
         .viewports
         .entry(ViewportId::ROOT)
         .or_default();
+    // As under Wayland: the monitor is known, the window's place (and
+    // so egui's inner_rect) never is; the size is the frame's.
     viewport.monitor_size = Some(Vec2::new(1920.0, 1080.0));
-    viewport.inner_rect = Some(Rect::from_min_size(
-        eframe::egui::Pos2::ZERO,
-        Vec2::new(2400.0, 1400.0),
-    ));
+    viewport.inner_rect = None;
     harness.step();
     let commands = &harness.output().viewport_output[&ViewportId::ROOT].commands;
     assert!(
