@@ -3913,7 +3913,7 @@ Decisions, made going in:
       one. The colors are now written only when "my own background
       and text" is on; a window test fails on the old code
 
-## R124: what the modernization left out (found 2026-12-04)
+## R124: what the modernization left out (done, 2.34.0)
 
 - [x] The screens still drawn the classic way inside the modern look:
       the attachment menu, the postponed / query / URL lists, the
@@ -3978,7 +3978,7 @@ Decisions, made going in:
       that footer is up. Elsewhere (a status format of one's own, the
       other screens) it is still a toast. A session test holds when
       a line counts as progress
-- [ ] Checked only headless (kittest renders): the real window on
+- [x] Checked only headless (kittest renders): the real window on
       Wayland and X11, the desktop's light/dark switch at runtime,
       drag-and-drop from the list to the sidebar by mouse, and the
       fonts' first frame
@@ -3987,6 +3987,13 @@ Decisions, made going in:
       crate) and looked at; what that cannot show is the list above,
       plus the boot screen's fonts arriving on its first frames and
       the new lists, Keys section and palette under a real pointer
+      Done on GNOME 50.1 under Wayland at 125% (2026-12-05), by the
+      user at the desktop, with the binary also run there under a
+      scratch cache: it found the items below (the wheel over a
+      dialog, the quit question, the dividers, the window's size in
+      its four turns), each fixed with a test. Not checked: X11, the
+      desktop's light/dark switch while running, a drag from the list
+      to the sidebar by mouse; kept in "Still open" below
 - [x] In the split layout's narrow message pane, a part marker line
       that wraps ("application/zip is unsupported (use 'v' to view
       this part)") is drawn as several chips, the continuations
@@ -4811,6 +4818,40 @@ setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
 
+## 2.34.0 (released 2026-12-05)
+
+The window's modernization, finished (R124), and what using it on a
+desktop turned up.
+
+- The remaining screens wear the new look: the attachment menu, the
+  postponed, address and link lists, the folder and file browsers and
+  the triage review are lists with icons, the About box and the
+  opening screen are cards, and the built-in editor is a sheet under a
+  toolbar.
+- Questions are dialogs: quit, purge, print, postpone, the sort menu
+  and the rest come up in the middle of the window with their answers
+  as buttons (each showing its key); the keys work as before, Esc
+  calls it off.
+- The window remembers its size and whether it was maximized, opens
+  at most of the screen the first time, and shrinks to fit a smaller
+  screen. Preferences sizes it with two sliders, or maximizes it.
+- Preferences takes effect as you change it and keeps it when it
+  closes: no more Apply and Save. It has a Keys section listing the
+  keys in force.
+- The index shows who a message is for (mutt's + T C F L marks, as
+  pictures), a paperclip for attachments, and the lines or size.
+- The command palette (Ctrl+Shift+P) also lists a message's own
+  actions and the window's (preferences, zoom, the file chooser).
+- Progress ("fetching…") shows in the footer beside its spinner
+  rather than as a pop-up note; the bundled fonts are smaller.
+- Fixed: the divider beside the message pane would not drag; the
+  sidebar's edge now drags too.
+- Fixed: the wheel over a dialog scrolled the mail under it.
+- Fixed: long lists (links, attachments, folders) kept their cursor
+  off the screen past the first page.
+- Fixed: under fractional scaling the window could not open larger
+  than half the screen.
+
 ## 2.33.0 (released 2026-12-04)
 
 The last of the window's modernization (R123).
@@ -5474,6 +5515,10 @@ Easy to lose under a (done, x.y) heading:
   R100 (the tagged set, which is what was asked for; a deleted-mark
   motion stays a `/~D` search)
 - R59: `move` + `mbox` dropped on purpose; stays dropped unless asked
+- R124: the window not yet checked under X11, nor with the desktop
+  switching light and dark while it runs, nor with a message dragged
+  to the sidebar by mouse; and its position under Wayland waits on
+  GNOME offering xdg-session-management and winit using it
 
 ## The GUI front end (proposed, 2026-08-27)
 
