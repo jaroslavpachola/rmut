@@ -343,6 +343,66 @@ fn a_long_list_scrolls_to_its_cursor() {
     }
 }
 
+/// The wheel over a dialog (Preferences, About, the palette) is the
+/// dialog's: the message and the list under it stay where they are.
+#[test]
+fn the_wheel_over_a_dialog_leaves_the_window_under_it() {
+    let (dir, _) = fixture(&[]);
+    let mut text = String::from(
+        "From: jane@example.com\nTo: sam@example.com\nSubject: long\n\
+         Date: Mon, 20 Mar 2024 10:00:00 +0000\nMessage-ID: <w1@example.com>\n\n",
+    );
+    for i in 0..300 {
+        let _ = writeln!(text, "line {i}");
+    }
+    fs::write(dir.path().join("cur").join("0001.x:2,S"), text).unwrap();
+    let (session, _) = open_here(dir.path(), Config::default()).unwrap();
+    let mut gui = Gui::new(session, Vec::new(), false);
+    key(&mut gui, KeyCode::Enter);
+    let wheel = |harness: &mut egui_kittest::Harness<'_, Gui>| {
+        harness.event(eframe::egui::Event::PointerMoved(eframe::egui::pos2(
+            500.0, 350.0,
+        )));
+        harness.event(eframe::egui::Event::MouseWheel {
+            unit: eframe::egui::MouseWheelUnit::Point,
+            delta: eframe::egui::Vec2::new(0.0, -120.0),
+            phase: eframe::egui::TouchPhase::Move,
+            modifiers: eframe::egui::Modifiers::NONE,
+            source: eframe::egui::MouseWheelSource::Wheel,
+        });
+        harness.run_steps(10);
+    };
+    let scroll = |harness: &egui_kittest::Harness<'_, Gui>| match &harness.state().mode {
+        Mode::Pager(pager) => pager.scroll,
+        _ => panic!("still reading"),
+    };
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(1000.0, 700.0));
+    harness.run();
+    for open in ["preferences", "about"] {
+        match open {
+            "preferences" => {
+                let prefs = crate::app::Prefs::from_config(&harness.state().session.config);
+                harness.state_mut().prefs = Some(prefs);
+            }
+            _ => harness.state_mut().about = true,
+        }
+        harness.run_steps(4);
+        wheel(&mut harness);
+        assert_eq!(
+            scroll(&harness),
+            0,
+            "the wheel over {open} scrolled the message"
+        );
+        harness.state_mut().prefs = None;
+        harness.state_mut().about = false;
+        harness.run_steps(4);
+    }
+    // With nothing over it, the same wheel scrolls the message.
+    wheel(&mut harness);
+    assert!(scroll(&harness) > 0, "the wheel reaches the message");
+}
+
 /// The structured row keeps what the default format's columns said:
 /// how the mail is addressed to me (mutt's + T C F L) and whether
 /// files ride along, both in its name as well as painted.

@@ -1811,11 +1811,15 @@ fn wheel_rows(gui: &mut Gui, ui: &egui::Ui, size: f32, region: egui::Rect) -> i6
     // transform (a zoomed or panned canvas); in a window of rmut's own
     // there is no transform and this is the identity.
     let to_local = ui.ctx().layer_transform_from_global(ui.layer_id());
-    let over = ui
-        .input(|i| i.pointer.hover_pos())
-        .map(|pos| to_local.map_or(pos, |t| t * pos))
-        .is_some_and(|pos| region.contains(pos));
-    if !over {
+    let Some(pointer) = ui.input(|i| i.pointer.hover_pos()) else {
+        return 0;
+    };
+    let over = region.contains(to_local.map_or(pointer, |t| t * pointer));
+    // Only where nothing stands over the region: a dialog's backdrop
+    // (Preferences, About) or the palette is the topmost layer there,
+    // and the wheel is its.
+    let on_top = ui.ctx().layer_id_at(pointer) == Some(ui.layer_id());
+    if !over || !on_top {
         return 0;
     }
     let row_h = ui

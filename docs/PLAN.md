@@ -4018,6 +4018,14 @@ Decisions, made going in:
       rows counted in the height drawn) and "Where the two looks fall
       short", and its crate table is counted again
 
+- [x] The mouse wheel over Preferences (or About, or the palette)
+      scrolled the message or the list under it as well (reported
+      2026-12-05): `wheel_rows` asked only whether the pointer was
+      inside the list's rectangle
+      Done: it also asks that the topmost layer under the pointer is
+      the list's own, which a dialog's backdrop or the palette is not.
+      A window test fails on the old code
+
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
 Goal: the leftovers R117 and R118 named open, and anything found on
