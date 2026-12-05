@@ -391,6 +391,53 @@ fn the_modern_index_rows_say_who_it_is_for_and_that_files_ride_along() {
     );
 }
 
+/// A part marker too long for the message pane wraps, and the modern
+/// look draws it as one chip whose text wraps, not a chip per row with
+/// $markers' `+` in front of the continuations.
+#[test]
+fn a_wrapped_part_marker_is_one_chip() {
+    use egui_kittest::kittest::Queryable as _;
+    let (dir, _) = fixture(&[]);
+    fs::write(
+        dir.path().join("cur/0001.rmut:2,S"),
+        "From: Sam <sam@example.com>\n\
+         To: jane@example.com\n\
+         Subject: photos\n\
+         Date: Mon, 11 Mar 2024 10:00:00 +0000\n\
+         Message-ID: <p1@example.com>\n\
+         Content-Type: multipart/mixed; boundary=\"b\"\n\
+         \n\
+         --b\n\
+         Content-Type: text/plain\n\
+         \n\
+         see attached\n\
+         --b\n\
+         Content-Type: application/zip; name=\"photos.zip\"\n\
+         \n\
+         UEsDBA==\n\
+         --b--\n",
+    )
+    .unwrap();
+    let (session, _) = open_here(dir.path(), Config::default()).unwrap();
+    let mut gui = Gui::new(session, Vec::new(), false);
+    key(&mut gui, KeyCode::Enter);
+    assert!(matches!(gui.mode, Mode::Pager(_)));
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(760.0, 600.0));
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("is unsupported (use 'v' to view this part)")
+            .is_some(),
+        "the marker reads whole in one chip"
+    );
+    assert_eq!(
+        harness.query_all_by_label_contains("part)").count(),
+        1,
+        "no continuation chip of its own"
+    );
+}
+
 /// The split layout keeps the index beside an open message: its rows
 /// are still there, and a click on another one shows that message.
 #[test]

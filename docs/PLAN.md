@@ -3987,11 +3987,17 @@ Decisions, made going in:
       crate) and looked at; what that cannot show is the list above,
       plus the boot screen's fonts arriving on its first frames and
       the new lists, Keys section and palette under a real pointer
-- [ ] In the split layout's narrow message pane, a part marker line
+- [x] In the split layout's narrow message pane, a part marker line
       that wraps ("application/zip is unsupported (use 'v' to view
       this part)") is drawn as several chips, the continuations
       starting with `+`, $markers' sign: a marker chip should wrap as
       one (found rendering the R124 screens)
+      Done: the chip's first row gathers the continuation rows after it
+      on the page (`join_wrapped`: each without the decoration its wrap
+      added, with the space the break swallowed), its text wraps inside
+      the chip, and the rows it took are skipped; a page that starts
+      on a continuation drops its `+` too. The rows are counted as
+      before. A window test fails on the old code
 - [x] The fonts are not subset (about 1.9 MB); fonts/README has the
       commands once fonttools can be installed
       Done: fonttools installed through uv this time; Phosphor keeps

@@ -2208,12 +2208,16 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
                 }
                 None => mono_line(&mut job, &row.text, header_style, size),
             },
+            // A marker's continuation the chip above already holds.
+            RowKind::Marker if look.modern && row.wrap.is_some() && i > scroll => {}
             RowKind::Marker if look.modern => {
                 // The part's announcement as a chip: a paperclip and
-                // what mutt's marker says, its brackets off.
+                // what mutt's marker says, its brackets off. A marker
+                // the pane wrapped is one chip, its rows joined back
+                // and the text wrapping inside it.
                 flush(ui, &mut job);
-                let said = row
-                    .text
+                let joined = join_wrapped(&all[i..(scroll + rows).min(all.len())]);
+                let said = joined
                     .trim()
                     .trim_start_matches("[--")
                     .trim_end_matches("--]")
@@ -2235,7 +2239,12 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
                                         .color(look.accent),
                                 );
                             }
-                            ui.label(RichText::new(said).size(size * 0.9).color(look.weak));
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(said).size(size * 0.9).color(look.weak),
+                                )
+                                .wrap(),
+                            );
                         });
                     });
                 if let Some((uri, bytes)) = images.get(&i) {
@@ -2365,6 +2374,31 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
 }
 
 /// A layout's last newline taken off, its sections kept in range.
+/// The text of `rows[0]` with the continuation rows after it joined
+/// back on: each without the decoration its wrap put in front ($markers'
+/// `+`), and with the space the break swallowed.
+fn join_wrapped(rows: &[rmut_front::pager::Row]) -> String {
+    let Some((first, rest)) = rows.split_first() else {
+        return String::new();
+    };
+    // A page can start on a continuation: its decoration goes too.
+    let mut text: String = first
+        .text
+        .chars()
+        .skip(first.wrap.map_or(0, |w| w.skip))
+        .collect();
+    for row in rest {
+        let (Some(wrap), RowKind::Marker) = (row.wrap, &row.kind) else {
+            break;
+        };
+        if wrap.space {
+            text.push(' ');
+        }
+        text.extend(row.text.chars().skip(wrap.skip));
+    }
+    text
+}
+
 fn trim_newline(job: &mut LayoutJob) {
     if job.text.ends_with('\n') {
         job.text.pop();
