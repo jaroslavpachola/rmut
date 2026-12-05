@@ -4079,6 +4079,22 @@ Decisions, made going in:
       does, where the resize arrows show, grab its inner end over the
       rows and drag; both fail on the old code
 
+- [x] The window opened at 980x640 every time (asked 2026-12-05: can
+      it remember its geometry, and check it fits the display?)
+      Done: `geometry.rs`; the size it closed at (in the desktop's
+      logical points, not egui's, which move with the zoom; a
+      maximized window's from before it was) and whether it was
+      maximized go to ~/.cache/rmut/gui-geometry when it closes, and
+      the next run opens so; the first frame that knows the monitor
+      shrinks a window that would not fit it to 95% of it, once.
+      Position is not kept: Wayland lets no window read or set one,
+      egui knows the current monitor's size but not where it sits, so
+      a remembered place could be off every screen, and GNOME's
+      guidelines leave placement to the window manager. eframe's own
+      persistence would want ron, a new dependency. `rmut_egui::Window`
+      wraps `Boot` for the binary; a host keeps its own window. Unit
+      tests with made-up viewport info
+
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
 Goal: the leftovers R117 and R118 named open, and anything found on

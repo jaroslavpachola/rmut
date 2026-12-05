@@ -445,6 +445,53 @@ impl Drop for Boot {
     }
 }
 
+/// The window of rmut's own: [`Boot`] in it, and its size remembered
+/// from one run to the next ([`crate::geometry`]). A host keeps its
+/// own window and drives `Boot` without this.
+pub struct Window {
+    boot: Boot,
+    geometry: crate::geometry::Tracker,
+}
+
+impl Window {
+    pub fn new(boot: Boot) -> Window {
+        Window {
+            boot,
+            geometry: Default::default(),
+        }
+    }
+
+    /// The size to open at next time, kept once, however the window
+    /// goes.
+    fn remember(&mut self) {
+        if let Some(seen) = std::mem::take(&mut self.geometry).seen() {
+            crate::geometry::save(seen);
+        }
+    }
+}
+
+impl eframe::App for Window {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let info = ctx.input(|i| i.viewport().clone());
+        if let Some(command) = self.geometry.observe(&info, ctx.zoom_factor()) {
+            ctx.send_viewport_cmd(command);
+        }
+        self.boot.frame(ui);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.remember();
+        self.boot.flush();
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        self.remember();
+    }
+}
+
 impl eframe::App for Boot {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.frame(ui);

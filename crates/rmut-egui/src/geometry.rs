@@ -1,0 +1,266 @@
+//! The window's size from one run to the next: remembered when it
+//! closes, asked for when it opens, and shrunk on the first frame that
+//! knows the monitor if it would not fit there (a smaller screen, a
+//! lower resolution, another monitor). Its position is the window
+//! manager's: Wayland lets no window read or set one, and placing a
+//! window where a monitor no longer is would lose it.
+//!
+//! Sizes are kept in logical points, the desktop's, not egui's: those
+//! move with the window's zoom.
+
+use eframe::egui::{self, Vec2, ViewportCommand, ViewportInfo};
+
+/// The size a window opens at when none was remembered.
+pub const DEFAULT: Vec2 = Vec2::new(980.0, 640.0);
+
+/// The smallest size remembered or asked for.
+const MIN: Vec2 = Vec2::new(480.0, 320.0);
+
+/// What is remembered: the size the window had when it was last not
+/// maximized, and whether it was.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Geometry {
+    pub size: Vec2,
+    pub maximized: bool,
+}
+
+impl Geometry {
+    /// The file's text: `size W H`, and `maximized` when it was.
+    pub fn to_text(self) -> String {
+        let mut out = format!("size {} {}\n", self.size.x.round(), self.size.y.round());
+        if self.maximized {
+            out.push_str("maximized\n");
+        }
+        out
+    }
+
+    /// The file read back; None for anything it cannot make out, so a
+    /// damaged file opens the default window rather than a strange one.
+    pub fn parse(text: &str) -> Option<Geometry> {
+        let mut size = None;
+        let mut maximized = false;
+        for line in text.lines() {
+            let mut words = line.split_whitespace();
+            match words.next() {
+                Some("size") => {
+                    let w: f32 = words.next()?.parse().ok()?;
+                    let h: f32 = words.next()?.parse().ok()?;
+                    let sane = |v: f32| v.is_finite() && (1.0..=100_000.0).contains(&v);
+                    if !sane(w) || !sane(h) {
+                        return None;
+                    }
+                    size = Some(Vec2::new(w, h).max(MIN));
+                }
+                Some("maximized") => maximized = true,
+                _ => {}
+            }
+        }
+        Some(Geometry {
+            size: size?,
+            maximized,
+        })
+    }
+}
+
+/// `size` made to fit a monitor of `monitor`, both in the same points:
+/// None when it fits already.
+pub fn fit(size: Vec2, monitor: Vec2) -> Option<Vec2> {
+    if monitor.x <= 0.0 || monitor.y <= 0.0 {
+        return None;
+    }
+    // A little short of the whole screen: panels and title bars take
+    // their share of it.
+    let room = monitor * 0.95;
+    match size.x <= room.x && size.y <= room.y {
+        true => None,
+        false => Some(size.min(room).max(MIN.min(room))),
+    }
+}
+
+/// Follows the window: fits it to its monitor once, and keeps what is
+/// to be remembered as it changes.
+#[derive(Default)]
+pub struct Tracker {
+    fitted: bool,
+    seen: Option<Geometry>,
+}
+
+impl Tracker {
+    /// One frame's look at the window. `zoom` is egui's zoom factor,
+    /// which egui's points carry. What comes back is to be sent to
+    /// the window: the size it should have to fit its monitor.
+    pub fn observe(&mut self, info: &ViewportInfo, zoom: f32) -> Option<ViewportCommand> {
+        let inner = info.inner_rect?.size();
+        let maximized = info.maximized.unwrap_or(false) || info.fullscreen.unwrap_or(false);
+        // A maximized window keeps the size it had before, to come
+        // back to.
+        let size = match (maximized, self.seen) {
+            (true, Some(seen)) => seen.size,
+            _ => inner * zoom,
+        };
+        self.seen = Some(Geometry {
+            size: size.max(MIN),
+            maximized,
+        });
+        if self.fitted || maximized {
+            return None;
+        }
+        let monitor = info.monitor_size?;
+        self.fitted = true;
+        fit(inner, monitor).map(ViewportCommand::InnerSize)
+    }
+
+    /// What to remember now, if the window has been seen.
+    pub fn seen(&self) -> Option<Geometry> {
+        self.seen
+    }
+}
+
+/// Where the size is kept: the cache, beside the zoom.
+pub fn path() -> Option<std::path::PathBuf> {
+    Some(crate::app::zoom_path()?.with_file_name("gui-geometry"))
+}
+
+/// The size the last run closed at, if one did.
+pub fn load() -> Option<Geometry> {
+    Geometry::parse(&std::fs::read_to_string(path()?).ok()?)
+}
+
+/// Keep `geometry` for the next run. A cache that cannot be written
+/// costs only that.
+pub fn save(geometry: Geometry) {
+    if let Some(path) = path() {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(&path, geometry.to_text());
+    }
+}
+
+/// The window as it opens: the remembered size, or the default, and
+/// maximized if it was. eframe keeps it within the largest monitor; the
+/// first frame fits it to its own.
+pub fn builder(builder: egui::ViewportBuilder, saved: Option<Geometry>) -> egui::ViewportBuilder {
+    match saved {
+        Some(g) => builder.with_inner_size(g.size).with_maximized(g.maximized),
+        None => builder.with_inner_size(DEFAULT),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info(inner: Vec2, monitor: Option<Vec2>, maximized: bool) -> ViewportInfo {
+        ViewportInfo {
+            inner_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, inner)),
+            monitor_size: monitor,
+            maximized: Some(maximized),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_file_reads_back_and_damage_is_refused() {
+        let g = Geometry {
+            size: Vec2::new(1200.0, 800.0),
+            maximized: true,
+        };
+        assert_eq!(Geometry::parse(&g.to_text()), Some(g));
+        assert_eq!(Geometry::parse("size 1200"), None);
+        assert_eq!(Geometry::parse("size x 800"), None);
+        assert_eq!(Geometry::parse("size NaN 800"), None);
+        assert_eq!(Geometry::parse("size 1e9 800"), None);
+        assert_eq!(Geometry::parse(""), None);
+        assert_eq!(
+            Geometry::parse("size 10 10").map(|g| g.size),
+            Some(MIN),
+            "too small comes back at the least"
+        );
+    }
+
+    /// A window remembered on a bigger screen is shrunk to the one it
+    /// opened on, once; one that fits is left alone.
+    #[test]
+    fn a_window_too_big_for_its_monitor_is_fitted_once() {
+        let mut t = Tracker::default();
+        // No monitor known yet: nothing to fit against.
+        assert_eq!(
+            t.observe(&info(Vec2::new(2400.0, 1400.0), None, false), 1.0),
+            None
+        );
+        let cmd = t.observe(
+            &info(
+                Vec2::new(2400.0, 1400.0),
+                Some(Vec2::new(1920.0, 1080.0)),
+                false,
+            ),
+            1.0,
+        );
+        let Some(ViewportCommand::InnerSize(size)) = cmd else {
+            panic!("fitted: {cmd:?}");
+        };
+        assert!(size.x <= 1920.0 && size.y <= 1080.0, "{size:?}");
+        // Fitted once: the user may make it big again.
+        assert_eq!(
+            t.observe(
+                &info(
+                    Vec2::new(2400.0, 1400.0),
+                    Some(Vec2::new(1920.0, 1080.0)),
+                    false
+                ),
+                1.0
+            ),
+            None
+        );
+        let mut t = Tracker::default();
+        assert_eq!(
+            t.observe(
+                &info(
+                    Vec2::new(980.0, 640.0),
+                    Some(Vec2::new(1920.0, 1080.0)),
+                    false
+                ),
+                1.0
+            ),
+            None
+        );
+    }
+
+    /// What is remembered: the size in the desktop's points (egui's
+    /// shrink with the zoom), and a maximized window's size from before.
+    #[test]
+    fn the_size_remembered_is_the_desktops_and_the_unmaximized_one() {
+        let mut t = Tracker::default();
+        let monitor = Some(Vec2::new(2560.0, 1440.0));
+        t.observe(&info(Vec2::new(500.0, 400.0), monitor, false), 2.0);
+        assert_eq!(t.seen().map(|g| g.size), Some(Vec2::new(1000.0, 800.0)));
+        t.observe(&info(Vec2::new(1280.0, 720.0), monitor, true), 2.0);
+        assert_eq!(
+            t.seen(),
+            Some(Geometry {
+                size: Vec2::new(1000.0, 800.0),
+                maximized: true
+            })
+        );
+        t.observe(&info(Vec2::new(600.0, 450.0), monitor, false), 2.0);
+        assert_eq!(
+            t.seen(),
+            Some(Geometry {
+                size: Vec2::new(1200.0, 900.0),
+                maximized: false
+            })
+        );
+    }
+
+    #[test]
+    fn fit_leaves_room_for_the_desktop() {
+        assert_eq!(
+            fit(Vec2::new(800.0, 600.0), Vec2::new(1920.0, 1080.0)),
+            None
+        );
+        let fitted = fit(Vec2::new(1920.0, 1080.0), Vec2::new(1920.0, 1080.0)).unwrap();
+        assert!(fitted.x < 1920.0 && fitted.y < 1080.0);
+        assert_eq!(fit(Vec2::new(800.0, 600.0), Vec2::ZERO), None);
+    }
+}

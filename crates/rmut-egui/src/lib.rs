@@ -13,6 +13,7 @@ pub mod boot;
 pub mod chooser;
 mod chrome;
 mod compose_view;
+pub mod geometry;
 mod input;
 mod lists;
 pub mod look;
@@ -23,6 +24,6 @@ mod rows;
 #[cfg(test)]
 mod tests;
 
-pub use boot::{Boot, OpenEvent, Plan};
+pub use boot::{Boot, OpenEvent, Plan, Window};
 pub use rmut_core;
 pub use rmut_session;

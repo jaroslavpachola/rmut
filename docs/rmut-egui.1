@@ -110,6 +110,12 @@ on its review, a click ticks or unticks a proposal.
 Ctrl+= and Ctrl+\- zoom the whole window, Ctrl+0 resets it, and so do
 Ctrl with the wheel and a trackpad pinch. The zoom is remembered.
 .TP
+.B Window size
+The window opens at the size it closed at, maximized if it was; one
+that would not fit the monitor it opens on (a smaller screen, a lower
+resolution) is shrunk to fit. Where it opens is the window manager's
+choice, as it must be under Wayland.
+.TP
 .B Preferences
 Mailbox \(-> Preferences sets the text size, the font, the canvas
 colors, the look, layout and appearance, the editor, the
@@ -333,6 +339,9 @@ The Preferences dialog's saved values.
 The remembered zoom
 .RB ( $XDG_CACHE_HOME
 overrides the parent).
+.TP
+.I ~/.cache/rmut/gui-geometry
+The remembered window size, and whether it was maximized.
 .TP
 .I rmut-egui.desktop
 The menu entry, in the release archive and in the source's
