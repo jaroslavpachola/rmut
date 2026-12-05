@@ -129,9 +129,9 @@ fn preview(ui: &mut egui::Ui, look: &Look, size: f32) {
     }
 }
 
-/// The window's size: width and height, and two sizes to pick, the
-/// first run's and the whole screen's. Hidden under a host, whose
-/// window it is not; a maximized window says so instead.
+/// The window's size: width and height, the first run's size to pick,
+/// and Maximize. Hidden under a host, whose window it is not; a
+/// maximized window says so instead.
 pub(crate) fn window_row(
     ui: &mut egui::Ui,
     prefs: &mut Prefs,
@@ -158,21 +158,23 @@ pub(crate) fn window_row(
             .speed(4.0)
             .suffix(" high"),
     );
-    if let Some(monitor) = info.monitor_size.map(|m| m * zoom) {
-        if ui
+    if let Some(monitor) = info.monitor_size.map(|m| m * zoom)
+        && ui
             .button("Default")
             .on_hover_text("most of the screen, as a first run opens")
             .clicked()
-        {
-            *size = crate::geometry::first_size(monitor).round();
-        }
-        if ui
-            .button("Fill screen")
-            .on_hover_text("the whole screen, short of the desktop's own bars")
-            .clicked()
-        {
-            *size = (monitor * 0.95).round();
-        }
+    {
+        *size = crate::geometry::first_size(monitor).round();
+    }
+    // The whole screen is the desktop's to give: a window asking for
+    // nearly all of it is maximized anyway (GNOME's auto-maximize).
+    if ui
+        .button("Maximize")
+        .on_hover_text("the whole screen; remembered as maximized")
+        .clicked()
+    {
+        ui.ctx()
+            .send_viewport_cmd(egui::ViewportCommand::Maximized(true));
     }
 }
 

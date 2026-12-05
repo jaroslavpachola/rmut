@@ -4119,6 +4119,22 @@ Decisions, made going in:
       as X11 has it. `Tracker::observe` takes the frame's own size;
       the window test runs with no `inner_rect`, as Wayland has it,
       and fails on the old code
+      And then a size was saved but not granted (reported the same
+      day: Fill screen, quit, and the next run as small as before):
+      eframe's `clamp_size_to_monitor_size` held the opening size to
+      the largest monitor as winit has it before a window exists,
+      physical size over the output's whole-number scale, and under
+      fractional scaling that scale is rounded up: 2560x1440 at 125%
+      read as 1280x720, the cap on every restored size. Found by
+      running the binary on the desktop with a scratch cache and a
+      trace. The builder turns the clamp off; the first-frame fit,
+      by the window's real scale, does the job, now with a point's
+      grace for sizes rounded through the file. Fill screen became
+      Maximize, a real maximize, remembered as one; GNOME's
+      auto-maximize makes a nearly full size come back maximized
+      anyway. Tests: the builder opens unclamped, the fit takes a
+      rounded size, Maximize maximizes; checked on the desktop
+      (1700x1000 and 1638x922 back as saved, 1946x1094 maximized)
 
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 

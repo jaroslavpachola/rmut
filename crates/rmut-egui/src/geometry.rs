@@ -81,7 +81,8 @@ pub fn fit(size: Vec2, monitor: Vec2) -> Option<Vec2> {
     // A little short of the whole screen: panels and title bars take
     // their share of it.
     let room = monitor * 0.95;
-    match size.x <= room.x && size.y <= room.y {
+    // A point's grace: sizes go through the file in whole points.
+    match size.x <= room.x + 1.0 && size.y <= room.y + 1.0 {
         true => None,
         false => Some(size.min(room).max(MIN.min(room))),
     }
@@ -179,6 +180,13 @@ pub fn save(geometry: Geometry) {
 /// maximized if it was. eframe keeps it within the largest monitor; the
 /// first frame fits it to its own.
 pub fn builder(builder: egui::ViewportBuilder, saved: Option<Geometry>) -> egui::ViewportBuilder {
+    // Not eframe's clamp: it takes the largest monitor's size before
+    // the window exists, by the output's whole-number scale, which
+    // under fractional scaling is rounded up (125% reads as 200%), so
+    // a 2560x1440 screen at 125% capped every window at 1280x720. The
+    // first frame fits the window to its monitor instead, by the
+    // scale the window really has.
+    let builder = builder.with_clamp_size_to_monitor_size(false);
     match saved {
         Some(g) => builder.with_inner_size(g.size).with_maximized(g.maximized),
         None => builder.with_inner_size(DEFAULT),
@@ -348,6 +356,32 @@ mod tests {
         );
         t.observe(&wayland, Vec2::new(1100.0, 720.0), 1.0);
         assert_eq!(t.seen().map(|g| g.size), Some(Vec2::new(1100.0, 720.0)));
+    }
+
+    /// A size the window took from the room itself, rounded to whole
+    /// points on the way through the file, still fits: asking a window
+    /// to shrink by a fraction of a point is a resize the desktop
+    /// answers its own way.
+    #[test]
+    fn a_size_rounded_from_the_room_still_fits() {
+        let monitor = Vec2::new(2048.0, 1152.0);
+        let filled = (monitor * 0.95).round();
+        assert_eq!(fit(filled, monitor), None, "{filled:?}");
+    }
+
+    /// The window opens without eframe's clamp, which under fractional
+    /// scaling held every window to half the screen; the first frame
+    /// fits it instead.
+    #[test]
+    fn the_window_opens_unclamped() {
+        let saved = Geometry {
+            size: Vec2::new(1946.0, 1094.0),
+            maximized: false,
+        };
+        for g in [Some(saved), None] {
+            let b = builder(egui::ViewportBuilder::default(), g);
+            assert_eq!(b.clamp_size_to_monitor_size, Some(false));
+        }
     }
 
     #[test]

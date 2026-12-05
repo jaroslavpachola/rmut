@@ -850,6 +850,26 @@ fn preferences_size_the_window() {
     );
 }
 
+/// Preferences' Maximize maximizes the window, a real one, which the
+/// window then remembers as maximized.
+#[test]
+fn preferences_maximize_the_window() {
+    use eframe::egui::{ViewportCommand, ViewportId};
+    use egui_kittest::kittest::Queryable as _;
+    let (_dir, mut gui) = fixture(&["one"]);
+    gui.prefs = Some(crate::app::Prefs::from_config(&gui.session.config));
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(1000.0, 700.0));
+    harness.run();
+    harness.get_by_label("Maximize").click();
+    harness.step();
+    let commands = &harness.output().viewport_output[&ViewportId::ROOT].commands;
+    assert!(
+        commands.contains(&ViewportCommand::Maximized(true)),
+        "{commands:?}"
+    );
+}
+
 /// Applying Preferences without touching the colors leaves them
 /// unset, so the modern look keeps its palette; colors chosen in the
 /// dialog are written and win.
