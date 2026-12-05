@@ -1,7 +1,8 @@
 //! The Preferences window in the modern look: sections down the left
-//! (appearance, reading, compose), the settings of the one chosen on
-//! the right, and under appearance a preview painted with the look the
-//! choices make. Apply and Save do what the classic dialog's do.
+//! (appearance, reading, compose, keys), the settings of the one chosen
+//! on the right, and under appearance a preview painted with the look
+//! the choices make. Apply and Save do what the classic dialog's do.
+//! Keys lists the bindings in force; they are the muttrc's to change.
 
 use eframe::egui::{self, CornerRadius, FontId, RichText, Stroke};
 use rmut_core::config::{Appearance, GuiLayout, GuiLook};
@@ -140,11 +141,150 @@ fn setting(ui: &mut egui::Ui, look: &Look, name: &str, control: impl FnOnce(&mut
     });
 }
 
+/// One group of the Keys section: its heading and its rows of keys,
+/// name and what it does.
+struct KeyGroup {
+    heading: &'static str,
+    rows: Vec<(String, &'static str, &'static str)>,
+}
+
+/// The bindings in force, narrowed by `filter`: the index's, the
+/// pager's own, and the window's shortcuts.
+fn key_groups(gui: &Gui, filter: &str) -> Vec<KeyGroup> {
+    use rmut_front::palette::{Pick, Scope, matches};
+    let bound = |e: &rmut_front::palette::Entry| (e.keys.clone(), e.name, e.describe);
+    let index = matches(&gui.keymap, filter, Scope::Index, &[])
+        .into_iter()
+        .filter(|e| !e.keys.is_empty())
+        .map(|e| bound(&e))
+        .collect();
+    let pager = matches(&gui.keymap, filter, Scope::Pager, &[])
+        .into_iter()
+        .filter(|e| matches!(e.pick, Pick::Pager(_)) && !e.keys.is_empty())
+        .map(|e| bound(&e))
+        .collect();
+    let palette = rmut_front::palette::Extra {
+        name: "command-palette",
+        describe: "find any command by name and run it",
+        keys: "Ctrl+Shift+P",
+    };
+    let window: Vec<_> = std::iter::once(palette)
+        .chain(crate::app::WINDOW_ENTRIES)
+        .filter(|e| !e.keys.is_empty())
+        .collect();
+    let window = matches(&gui.keymap, filter, Scope::Other, &window)
+        .into_iter()
+        .map(|e| bound(&e))
+        .collect();
+    vec![
+        KeyGroup {
+            heading: "Index",
+            rows: index,
+        },
+        KeyGroup {
+            heading: "Message",
+            rows: pager,
+        },
+        KeyGroup {
+            heading: "Window",
+            rows: window,
+        },
+    ]
+}
+
+/// Keys on keycaps, in a column `width` wide.
+fn keycaps(ui: &mut egui::Ui, look: &Look, keys: &str, width: f32) {
+    let size = 12.0;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, size * 1.7), egui::Sense::hover());
+    let mut x = rect.left();
+    for key in keys.split_whitespace() {
+        let g = ui
+            .painter()
+            .layout_no_wrap(key.to_string(), FontId::monospace(size), look.text);
+        let cap = egui::Rect::from_min_size(
+            egui::pos2(x, rect.center().y - g.size().y / 2.0 - 2.0),
+            g.size() + egui::vec2(10.0, 4.0),
+        );
+        if cap.right() > rect.right() {
+            break;
+        }
+        ui.painter().rect(
+            cap,
+            CornerRadius::same(4),
+            look.sunken,
+            Stroke::new(1.0, look.border),
+            egui::StrokeKind::Inside,
+        );
+        ui.painter()
+            .galley(cap.min + egui::vec2(5.0, 2.0), g, look.text);
+        x = cap.right() + 4.0;
+    }
+}
+
+/// The Keys section: a filter, then the groups.
+fn keys_section(ui: &mut egui::Ui, look: &Look, filter: &mut String, groups: &[KeyGroup]) {
+    ui.horizontal(|ui| {
+        if look.faces {
+            ui.label(
+                RichText::new(icon::SEARCH)
+                    .font(FontId::new(
+                        14.0,
+                        egui::FontFamily::Name(crate::look::ICONS.into()),
+                    ))
+                    .color(look.weak),
+            );
+        }
+        ui.add(
+            egui::TextEdit::singleline(filter)
+                .hint_text("find a key or a command")
+                .desired_width(320.0),
+        );
+    });
+    ui.label(
+        RichText::new(
+            "Keys are bound in the muttrc, with bind and macro lines, as in mutt; \
+             what is shown here is what they come to.",
+        )
+        .color(look.weak)
+        .size(12.0),
+    );
+    egui::ScrollArea::vertical()
+        .max_height(360.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for group in groups {
+                if group.rows.is_empty() {
+                    continue;
+                }
+                ui.add_space(look.space[1]);
+                ui.label(RichText::new(group.heading).color(look.accent).size(14.0));
+                for (keys, name, describe) in &group.rows {
+                    ui.horizontal(|ui| {
+                        keycaps(ui, look, keys, 150.0);
+                        ui.add_sized(
+                            [130.0, 18.0],
+                            egui::Label::new(RichText::new(*name).color(look.text).size(12.5))
+                                .truncate(),
+                        );
+                        ui.label(RichText::new(*describe).color(look.weak).size(12.5));
+                    });
+                }
+            }
+            if groups.iter().all(|g| g.rows.is_empty()) {
+                ui.label(RichText::new("No key matches.").color(look.weak));
+            }
+        });
+}
+
 /// Draw the window; the caller does what the buttons asked.
 pub fn draw(gui: &mut Gui, root: &mut egui::Ui, look: &Look) -> (Asked, bool) {
     let mut asked = Asked::default();
     let system_dark = root.ctx().system_theme().map(|t| t == egui::Theme::Dark);
     let preview_look = gui.prefs.as_ref().map(|p| previewed(gui, p, system_dark));
+    let groups = match gui.prefs.as_ref() {
+        Some(p) if p.section == 3 => key_groups(gui, &p.keys_filter),
+        _ => Vec::new(),
+    };
     let response = egui::Modal::new(egui::Id::unique("prefs")).show(root.ctx(), |ui| {
         ui.set_width(720.0);
         let Some(prefs) = gui.prefs.as_mut() else {
@@ -160,6 +300,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui, look: &Look) -> (Asked, bool) {
                     (icon::GEAR, "Appearance"),
                     (icon::ENVELOPE_OPEN, "Reading"),
                     (icon::PENCIL, "Compose"),
+                    (icon::KEYBOARD, "Keys"),
                 ]
                 .iter()
                 .enumerate()
@@ -255,6 +396,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui, look: &Look) -> (Asked, bool) {
                             ui.checkbox(&mut prefs.html_text, "render text/html as text");
                         });
                     }
+                    3 => keys_section(ui, look, &mut prefs.keys_filter, &groups),
                     _ => {
                         setting(ui, look, "Editor", |ui| {
                             for (mode, label) in [

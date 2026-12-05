@@ -3946,7 +3946,13 @@ Decisions, made going in:
       reset (not under a host), about, and on the compose menu, where
       Ctrl+Shift+P now opens the palette, the file chooser. Tests in
       rmut-front and the window; the window's fails on the old code
-- [ ] Preferences has no Keys section (the proposal had one)
+- [x] Preferences has no Keys section (the proposal had one)
+      Done, as a list rather than an editor: the bindings in force
+      (index, the pager's own, the window's shortcuts with the
+      palette's key), keys on keycaps, narrowed by a search field
+      through `palette::matches`; a line says they are the muttrc's
+      `bind` and `macro` to change, since the window does not write
+      the user's muttrc. A window test filters it
 - [x] Progress notes ("fetching…") become toasts like any note, which
       may be noisy beside the busy bar and its footer text
       Done: `Session::progress` gives the progress line, without its

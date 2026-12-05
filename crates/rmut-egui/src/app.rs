@@ -1229,7 +1229,7 @@ pub(crate) enum ZoomStep {
 
 /// The window's own palette entries: what its menus do that no mail
 /// function does.
-const WINDOW_ENTRIES: [rmut_front::palette::Extra; 6] = [
+pub(crate) const WINDOW_ENTRIES: [rmut_front::palette::Extra; 6] = [
     rmut_front::palette::Extra {
         name: "preferences",
         describe: "the window's preferences: look, layout, text size, font",
@@ -1393,8 +1393,10 @@ pub struct Prefs {
     pub layout: rmut_core::config::GuiLayout,
     pub appearance: rmut_core::config::Appearance,
     /// The section the dialog shows: 0 appearance, 1 reading, 2
-    /// compose.
+    /// compose, 3 keys.
     pub section: usize,
+    /// What the Keys section is narrowed to.
+    pub keys_filter: String,
 }
 
 impl Prefs {
@@ -1418,6 +1420,7 @@ impl Prefs {
             layout: config.gui.layout(),
             appearance: config.gui.appearance(),
             section: 0,
+            keys_filter: String::new(),
         }
     }
 }

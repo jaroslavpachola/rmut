@@ -115,7 +115,13 @@ Mailbox \(-> Preferences sets the text size, the font, the canvas
 colors, the editor, the proportional body, inline images and HTML
 rendering, applied at once. Saving writes them to
 .IR gui.toml ,
-never to the hand-written configuration.
+never to the hand-written configuration. In the modern look its Keys
+section lists the keys in force, the index's, the message's and the
+window's own, narrowed by what is typed; they are changed with
+.B bind
+and
+.B macro
+lines in the muttrc, as in mutt.
 .TP
 .B Attaching
 On the compose menu a Draft menu joins the menu bar; its

@@ -486,6 +486,37 @@ fn the_compose_form_rows_open_their_prompts() {
     );
 }
 
+/// Preferences has a Keys section: the bindings in force, index and
+/// pager, narrowed by what is typed, and the window's own shortcuts.
+#[test]
+fn preferences_list_the_keys_in_force() {
+    use egui_kittest::kittest::Queryable as _;
+    let (_dir, mut gui) = fixture(&["one"]);
+    let mut prefs = crate::app::Prefs::from_config(&gui.session.config);
+    prefs.section = 3;
+    prefs.keys_filter = "headers".into();
+    gui.prefs = Some(prefs);
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(1000.0, 800.0));
+    harness.run();
+    assert!(
+        harness.query_by_label("toggle full headers").is_some(),
+        "the pager's binding"
+    );
+    assert!(
+        harness.query_by_label("reply to sender").is_none(),
+        "narrowed to what was typed"
+    );
+    harness.state_mut().prefs.as_mut().unwrap().keys_filter = "zoom".into();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("make everything in the window larger")
+            .is_some(),
+        "the window's own shortcuts"
+    );
+}
+
 /// Applying Preferences without touching the colors leaves them
 /// unset, so the modern look keeps its palette; colors chosen in the
 /// dialog are written and win.
