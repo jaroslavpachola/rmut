@@ -3982,8 +3982,16 @@ Decisions, made going in:
       Wayland and X11, the desktop's light/dark switch at runtime,
       drag-and-drop from the list to the sidebar by mouse, and the
       fonts' first frame
-- [ ] The fonts are not subset (about 1.9 MB); fonts/README has the
+- [x] The fonts are not subset (about 1.9 MB); fonts/README has the
       commands once fonttools can be installed
+      Done: fonttools installed through uv this time; Phosphor keeps
+      the 50 icons look.rs names (489 KB to 13 KB), the text faces
+      Latin, Greek, Cyrillic and the common punctuation and symbols
+      with their layout tables, since egui 0.38 shapes text with
+      harfrust (1.9 MB to 1.1 MB in all). fonts/README has the exact
+      commands; a test fails when an icon look.rs names, or a
+      character the window writes, is not in the bundled faces
+      (checked by adding one that is not)
 - [ ] README says nothing of the new look; CODE-GUIDE.md has no word
       on look.rs, chrome.rs, rows.rs, compose_view.rs, prefs_view.rs
 

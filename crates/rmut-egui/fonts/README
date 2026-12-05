@@ -11,18 +11,26 @@ The window's bundled fonts, used by its modern look ([gui] look).
       Phosphor Icons, regular weight, from @phosphor-icons/web 2.1.2
       (src/regular/Phosphor.ttf). MIT: LICENSE-Phosphor.txt.
 
-All are as released, unmodified; neither font declares a Reserved
-Font Name. The icons the window uses are named in src/look.rs
-(`icon`), by their code points in Phosphor's style.css.
+All are subset from the files as released (2.34.0 and on; before,
+they shipped whole, about 1.9 MB, now about 1.1 MB). Neither text face
+declares a Reserved Font Name, so a subset keeps its name under the
+OFL. The icons the window uses are named in src/look.rs (`icon`), by
+their code points in Phosphor's style.css; a test there fails when one
+is not in Phosphor.ttf, so a new icon means subsetting again from the
+released file. With fonttools (pyftsubset), from this directory:
 
-They are not subset yet. With fonttools installed, a subset keeps the
-binary smaller, e.g. for Phosphor (the code points from look.rs):
+  Phosphor, to the code points look.rs names:
 
-  pyftsubset Phosphor.ttf --unicodes=U+E218,U+E21A,... --output-file=Phosphor.ttf
+    pyftsubset Phosphor.ttf --output-file=Phosphor.ttf \
+        --unicodes=$(grep -o 'u{e[0-9a-f]*}' ../src/look.rs \
+            | sed 's/u{\(.*\)}/U+\U\1/' | sort -u | paste -sd,)
 
-and for the text faces Latin, Greek and Cyrillic:
+  The four text faces, to Latin, Greek and Cyrillic with their
+  extensions, punctuation, currency, arrows, math, box drawing and
+  the common symbols; the layout tables stay, since egui shapes text
+  (kerning, and JetBrains Mono's ligatures):
 
-  pyftsubset Inter-Regular.ttf --unicodes=U+0000-024F,U+0370-03FF,U+0400-04FF,U+2000-206F,U+20A0-20CF,U+2100-218F,U+2190-21FF \
-      --layout-features='*' --output-file=Inter-Regular.ttf
+    pyftsubset NAME.ttf --output-file=NAME.ttf --layout-features='*' \
+        --unicodes=U+0000-036F,U+0370-03FF,U+0400-052F,U+1E00-1EFF,U+2000-206F,U+2070-209F,U+20A0-20CF,U+2100-218F,U+2190-21FF,U+2200-22FF,U+2300-23FF,U+2460-24FF,U+2500-25FF,U+2600-27BF,U+FB00-FB06,U+FEFF,U+FFFD
 
 egui's own fonts stay behind them for whatever a subset leaves out.

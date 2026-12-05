@@ -234,6 +234,12 @@ pub const MONO_BOLD: &str = "rmut-mono-bold";
 /// sit inside any text.
 pub const ICONS: &str = "rmut-icons";
 
+/// The bundled faces, subset (fonts/README says how): Phosphor to the
+/// icons below, the text faces to the scripts the window is read in.
+const PHOSPHOR: &[u8] = include_bytes!("../fonts/Phosphor.ttf");
+const INTER: &[u8] = include_bytes!("../fonts/Inter-Regular.ttf");
+const JETBRAINS_MONO: &[u8] = include_bytes!("../fonts/JetBrainsMono-Regular.ttf");
+
 /// The fonts for this look: the bundled Inter and JetBrains Mono in
 /// front of egui's own (which stay as the fallback for whatever
 /// they do not cover), Phosphor's icons, and `[gui] font` in front
@@ -245,17 +251,14 @@ pub fn fonts(look: GuiLook, user_font: Option<&[u8]>) -> FontDefinitions {
             .font_data
             .insert(name.to_string(), FontData::from_static(bytes).into());
     };
-    add(ICONS, include_bytes!("../fonts/Phosphor.ttf"));
+    add(ICONS, PHOSPHOR);
     if look == GuiLook::Modern {
-        add("inter", include_bytes!("../fonts/Inter-Regular.ttf"));
+        add("inter", INTER);
         add(
             "inter-semibold",
             include_bytes!("../fonts/Inter-SemiBold.ttf"),
         );
-        add(
-            "jetbrains-mono",
-            include_bytes!("../fonts/JetBrainsMono-Regular.ttf"),
-        );
+        add("jetbrains-mono", JETBRAINS_MONO);
         add(
             "jetbrains-mono-bold",
             include_bytes!("../fonts/JetBrainsMono-Bold.ttf"),
@@ -417,6 +420,49 @@ mod tests {
 
     /// The bundled faces load, and the icons are reachable from both
     /// text families.
+    /// Which of `chars` the font `bytes` alone has no glyph for.
+    fn missing(bytes: &'static [u8], chars: &[char]) -> Vec<char> {
+        let ctx = egui::Context::default();
+        let mut defs = FontDefinitions::empty();
+        defs.font_data
+            .insert("only".into(), FontData::from_static(bytes).into());
+        defs.families
+            .insert(FontFamily::Name("only".into()), vec!["only".into()]);
+        ctx.set_fonts(defs);
+        ctx.begin_pass(Default::default());
+        let font = egui::FontId::new(14.0, FontFamily::Name("only".into()));
+        let out = ctx.fonts_mut(|f| {
+            chars
+                .iter()
+                .copied()
+                .filter(|&c| !f.has_glyph(&font, c))
+                .collect()
+        });
+        ctx.end_pass().textures_delta.clear();
+        out
+    }
+
+    /// The bundled faces are subset: every icon this file names is in
+    /// Phosphor's, and the text faces keep what the window writes
+    /// itself and the scripts it reads.
+    #[test]
+    fn the_subset_fonts_keep_what_is_used() {
+        let icons: Vec<char> = include_str!("look.rs")
+            .lines()
+            .filter(|l| l.trim_start().starts_with("pub const") && l.contains("\\u{"))
+            .filter_map(|l| {
+                let hex = l.split("\\u{").nth(1)?.split('}').next()?;
+                char::from_u32(u32::from_str_radix(hex, 16).ok()?)
+            })
+            .collect();
+        assert!(icons.len() > 40, "{icons:?}");
+        assert_eq!(missing(PHOSPHOR, &icons), Vec::<char>::new());
+        let text: Vec<char> = "Aaz09 ÁčŘßøœ ΑΩαω АЯая …–—·•→ “”‘’ €".chars().collect();
+        assert_eq!(missing(INTER, &text), Vec::<char>::new());
+        let mono: Vec<char> = "Aaz09 čř ΑΩ АЯ …→ └─│├ ▏".chars().collect();
+        assert_eq!(missing(JETBRAINS_MONO, &mono), Vec::<char>::new());
+    }
+
     #[test]
     fn the_fonts_are_in_place() {
         let defs = fonts(GuiLook::Modern, None);
