@@ -13,8 +13,7 @@ use crate::look::{Look, icon};
 /// What the buttons asked for.
 #[derive(Default)]
 pub struct Asked {
-    pub apply: bool,
-    pub save: bool,
+    pub reset: bool,
     pub close: bool,
 }
 
@@ -389,10 +388,14 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui, look: &Look) -> (Asked, bool) {
                             );
                         });
                         setting(ui, look, "Font file", |ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut prefs.font)
+                            let typed = ui.add(
+                                egui::TextEdit::singleline(&mut prefs.font_edit)
                                     .hint_text("empty: the bundled faces"),
                             );
+                            // Taken on Enter or on leaving the box.
+                            if typed.lost_focus() {
+                                prefs.font.clone_from(&prefs.font_edit);
+                            }
                         });
                         ui.add_space(look.space[1]);
                         if let Some(preview_look) = &preview_look {
@@ -422,10 +425,13 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui, look: &Look) -> (Asked, bool) {
                             }
                         });
                         setting(ui, look, "Terminal", |ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut prefs.terminal)
+                            let typed = ui.add(
+                                egui::TextEdit::singleline(&mut prefs.terminal_edit)
                                     .hint_text("$TERMINAL, else foot/alacritty/kitty/xterm"),
                             );
+                            if typed.lost_focus() {
+                                prefs.terminal.clone_from(&prefs.terminal_edit);
+                            }
                         });
                     }
                 }
@@ -434,21 +440,27 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui, look: &Look) -> (Asked, bool) {
         ui.add_space(look.space[2]);
         ui.separator();
         ui.horizontal(|ui| {
+            if ui
+                .button("Reset to defaults")
+                .on_hover_text("the built-in settings, at once")
+                .clicked()
+            {
+                asked.reset = true;
+            }
+            ui.label(
+                RichText::new("Changes take effect at once and are kept when this closes.")
+                    .color(look.weak)
+                    .size(12.0),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .add(
-                        egui::Button::new(RichText::new("Save").color(look.on_accent))
-                            .fill(look.accent),
+                        egui::Button::new(RichText::new("Close").color(look.on_accent))
+                            .fill(look.accent)
+                            .min_size(egui::vec2(80.0, 0.0)),
                     )
-                    .on_hover_text("applies, and writes gui.toml next to the config")
                     .clicked()
                 {
-                    asked.save = true;
-                }
-                if ui.button("Apply").clicked() {
-                    asked.apply = true;
-                }
-                if ui.button("Close").clicked() {
                     asked.close = true;
                 }
             });

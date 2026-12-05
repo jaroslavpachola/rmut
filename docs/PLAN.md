@@ -4026,6 +4026,21 @@ Decisions, made going in:
       the list's own, which a dialog's backdrop or the palette is not.
       A window test fails on the old code
 
+- [x] Preferences had Apply, Save and Close (asked 2026-12-05 whether
+      that is what we want): Close dropped edits not yet applied
+      without a word, Apply looked kept and was gone at the next
+      start, Save did not close, and the live preview had made Apply
+      pointless
+      Done, as GNOME and macOS do it (option A of two put to the
+      user): a change takes effect the frame it is made (`prefs_frame`
+      applies when the dialog's values differ from the last applied,
+      the section and filter aside), the font and terminal boxes on
+      Enter or leaving them; closing (Close, Esc, the backdrop, the
+      window going) saves gui.toml if anything changed and only then;
+      Reset to defaults and one Close, in both looks. A test never
+      writes the user's gui.toml (`prefs_file` is None under test). A
+      window test fails on the old code
+
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
 Goal: the leftovers R117 and R118 named open, and anything found on

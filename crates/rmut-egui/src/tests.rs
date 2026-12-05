@@ -667,6 +667,44 @@ fn preferences_list_the_keys_in_force() {
     );
 }
 
+/// Preferences take effect as they are changed, with no Apply: the
+/// window wears a new text size the frame after. Closing (Esc here)
+/// keeps them in gui.toml; opening and closing without a change
+/// writes nothing.
+#[test]
+fn preferences_take_effect_at_once_and_closing_keeps_them() {
+    let (dir, mut gui) = fixture(&["one"]);
+    let file = dir.path().join("gui.toml");
+    gui.prefs_file = Some(file.clone());
+    let esc = |harness: &mut egui_kittest::Harness<'_, Gui>| {
+        harness
+            .state_mut()
+            .handle_keys(vec![KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)]);
+        harness.run();
+    };
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(1000.0, 700.0));
+    // Opened and closed untouched: nothing written.
+    let prefs = crate::app::Prefs::from_config(&harness.state().session.config);
+    harness.state_mut().prefs = Some(prefs);
+    harness.run();
+    esc(&mut harness);
+    assert!(harness.state().prefs.is_none(), "Esc closes");
+    assert!(!file.exists(), "nothing changed, nothing saved");
+    // A change takes effect without a button.
+    let prefs = crate::app::Prefs::from_config(&harness.state().session.config);
+    harness.state_mut().prefs = Some(prefs);
+    harness.run();
+    harness.state_mut().prefs.as_mut().unwrap().size = 21.0;
+    harness.run();
+    assert_eq!(harness.state().session.config.gui.size, Some(21.0));
+    assert!(!file.exists(), "saved when the dialog closes");
+    esc(&mut harness);
+    assert!(harness.state().prefs.is_none());
+    let saved = fs::read_to_string(&file).expect("closing saved the change");
+    assert!(saved.contains("size = 21"), "{saved}");
+}
+
 /// Applying Preferences without touching the colors leaves them
 /// unset, so the modern look keeps its palette; colors chosen in the
 /// dialog are written and win.
@@ -1156,6 +1194,8 @@ fn prefs_apply_to_the_live_config() {
     press(&mut gui, "j");
     assert_eq!(gui.session.sel, sel, "keys wait under the dialog");
     key(&mut gui, KeyCode::Esc);
+    // The frame closes it (saving wants the frame's context).
+    gui.prefs_frame(&eframe::egui::Context::default(), false);
     assert!(gui.prefs.is_none());
 }
 

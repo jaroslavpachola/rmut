@@ -165,6 +165,9 @@ impl Boot {
     pub fn flush(&mut self) {
         use std::io::Write as _;
         if let Boot::Ready(gui) = self {
+            // Preferences changed and the window closed with the dialog
+            // still up: they are kept as a close would keep them.
+            gui.save_prefs_if_changed();
             for note in gui.session.flush_on_exit() {
                 // Not eprintln: this runs in Drop too, and a closed
                 // stderr must not turn the exit into a panic.

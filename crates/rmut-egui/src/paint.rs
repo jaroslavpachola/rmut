@@ -558,19 +558,15 @@ fn draw_prefs(gui: &mut Gui, root: &mut egui::Ui) {
     let look = LOOK.with(|l| l.get());
     if look.modern {
         let (asked, should_close) = crate::prefs_view::draw(gui, root, &look);
-        if asked.apply || asked.save {
-            gui.apply_prefs(root.ctx());
+        if asked.reset
+            && let Some(prefs) = gui.prefs.as_mut()
+        {
+            prefs.reset();
         }
-        if asked.save {
-            gui.save_prefs();
-        }
-        if asked.close || should_close {
-            gui.prefs = None;
-        }
+        gui.prefs_frame(root.ctx(), asked.close || should_close);
         return;
     }
-    let mut apply = false;
-    let mut save = false;
+    let mut reset = false;
     let mut close = false;
     let response = egui::Modal::new(egui::Id::unique("prefs")).show(root.ctx(), |ui| {
         ui.set_width(380.0);
@@ -587,16 +583,23 @@ fn draw_prefs(gui: &mut Gui, root: &mut egui::Ui) {
                 ui.add(egui::Slider::new(&mut prefs.size, 8.0..=32.0).suffix(" pt"));
                 ui.end_row();
                 ui.label("Font file");
-                ui.add(
-                    egui::TextEdit::singleline(&mut prefs.font)
+                // Taken on Enter or on leaving the box, not per letter.
+                let typed = ui.add(
+                    egui::TextEdit::singleline(&mut prefs.font_edit)
                         .hint_text("~/.fonts/mono.ttf (empty: built-in)"),
                 );
+                if typed.lost_focus() {
+                    prefs.font.clone_from(&prefs.font_edit);
+                }
                 ui.end_row();
                 ui.label("Terminal");
-                ui.add(
-                    egui::TextEdit::singleline(&mut prefs.terminal)
+                let typed = ui.add(
+                    egui::TextEdit::singleline(&mut prefs.terminal_edit)
                         .hint_text("$TERMINAL, else foot/alacritty/kitty/xterm"),
                 );
+                if typed.lost_focus() {
+                    prefs.terminal.clone_from(&prefs.terminal_edit);
+                }
                 ui.end_row();
                 ui.label("Colors");
                 ui.checkbox(&mut prefs.custom_colors, "my own background and text");
@@ -639,31 +642,20 @@ fn draw_prefs(gui: &mut Gui, root: &mut egui::Ui) {
                 ui.end_row();
             });
         ui.add_space(8.0);
+        ui.label("Changes take effect at once and are kept when this closes.");
         ui.horizontal(|ui| {
-            if ui.button("Apply").clicked() {
-                apply = true;
-            }
-            if ui
-                .button("Save")
-                .on_hover_text("applies, and writes gui.toml next to the config")
-                .clicked()
-            {
-                save = true;
+            if ui.button("Reset to defaults").clicked() {
+                reset = true;
             }
             if ui.button("Close").clicked() {
                 close = true;
             }
         });
     });
-    if apply || save {
-        gui.apply_prefs(root.ctx());
+    if reset && let Some(prefs) = gui.prefs.as_mut() {
+        prefs.reset();
     }
-    if save {
-        gui.save_prefs();
-    }
-    if close || response.should_close() {
-        gui.prefs = None;
-    }
+    gui.prefs_frame(root.ctx(), close || response.should_close());
 }
 
 /// The About box.

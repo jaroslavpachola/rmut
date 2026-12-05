@@ -112,10 +112,15 @@ Ctrl with the wheel and a trackpad pinch. The zoom is remembered.
 .TP
 .B Preferences
 Mailbox \(-> Preferences sets the text size, the font, the canvas
-colors, the editor, the proportional body, inline images and HTML
-rendering, applied at once. Saving writes them to
+colors, the look, layout and appearance, the editor, the
+proportional body, inline images and HTML rendering. A change takes
+effect as it is made (a font file or terminal when Enter is pressed
+or the box is left), and closing the dialog (Close, Esc, a click
+beside it, or the window going) keeps what changed in
 .IR gui.toml ,
-never to the hand-written configuration. In the modern look its Keys
+never in the hand-written configuration; a dialog closed with nothing
+changed writes nothing. Reset to defaults puts back the built-in
+settings at once. In the modern look its Keys
 section lists the keys in force, the index's, the message's and the
 window's own, narrowed by what is typed; they are changed with
 .B bind

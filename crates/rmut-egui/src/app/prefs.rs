@@ -1,9 +1,77 @@
-//! The Preferences dialog's effect: applying it to the running window,
-//! and saving it to gui.toml.
+//! The Preferences dialog's effect: a change takes effect in the
+//! running window the frame it is made, and closing the dialog keeps
+//! what changed in gui.toml. No Apply, no Save: the window itself is
+//! the preview.
 
 use super::*;
 
+impl Prefs {
+    /// Whether `other` sets the window up the same: where the dialog
+    /// is (its section, the keys filter) and boxes still being typed
+    /// in do not count.
+    fn same_settings(&self, other: &Prefs) -> bool {
+        let mut other = other.clone();
+        other.section = self.section;
+        other.keys_filter.clone_from(&self.keys_filter);
+        other.font_edit.clone_from(&self.font_edit);
+        other.terminal_edit.clone_from(&self.terminal_edit);
+        *self == other
+    }
+
+    /// The typed boxes, taken as they stand.
+    pub(crate) fn commit_text(&mut self) {
+        self.font.clone_from(&self.font_edit);
+        self.terminal.clone_from(&self.terminal_edit);
+    }
+
+    /// The built-in settings, the dialog staying where it is.
+    pub(crate) fn reset(&mut self) {
+        let mut fresh = Prefs::from_config(&rmut_core::config::Config::default());
+        fresh.section = self.section;
+        fresh.keys_filter = std::mem::take(&mut self.keys_filter);
+        *self = fresh;
+    }
+}
+
 impl Gui {
+    /// Once a frame while the dialog is up, after it is drawn: what
+    /// changed takes effect, and a close (`close`, or Esc) commits the
+    /// typed boxes, saves if anything changed, and ends the dialog.
+    pub(crate) fn prefs_frame(&mut self, ctx: &eframe::egui::Context, close: bool) {
+        if self.prefs.is_none() {
+            self.prefs_applied = None;
+            return;
+        }
+        let close = close || std::mem::take(&mut self.prefs_close);
+        if close && let Some(prefs) = self.prefs.as_mut() {
+            prefs.commit_text();
+        }
+        let Some(prefs) = &self.prefs else { return };
+        match &self.prefs_applied {
+            // Just opened: what it shows is what the window has.
+            None => self.prefs_applied = Some(prefs.clone()),
+            Some(applied) if !applied.same_settings(prefs) => {
+                self.apply_prefs(ctx);
+                self.prefs_applied = self.prefs.clone();
+                self.prefs_changed = true;
+            }
+            Some(_) => {}
+        }
+        if close {
+            self.save_prefs_if_changed();
+            self.prefs = None;
+            self.prefs_applied = None;
+        }
+    }
+
+    /// Keep what the dialog changed, if it changed anything: on close,
+    /// and when the window goes with the dialog still up.
+    pub fn save_prefs_if_changed(&mut self) {
+        if std::mem::take(&mut self.prefs_changed) {
+            self.save_prefs();
+        }
+    }
+
     /// Apply the dialog to the running window: the config's `[gui]`
     /// half moves, and everything that reads it follows next frame.
     pub fn apply_prefs(&mut self, ctx: &eframe::egui::Context) {
@@ -70,7 +138,7 @@ impl Gui {
     /// Save the `[gui]` section to the overlay file the window owns
     /// (never the hand-written config), and say where it went.
     pub fn save_prefs(&mut self) {
-        let Some(path) = gui_overlay_path() else {
+        let Some(path) = self.prefs_file.clone() else {
             self.error("no config directory to save into");
             return;
         };

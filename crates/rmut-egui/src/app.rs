@@ -252,8 +252,18 @@ pub struct Gui {
     viewers: Vec<(std::process::Child, Option<std::path::PathBuf>)>,
     /// The About overlay is up.
     pub about: bool,
-    /// The Preferences dialog and its half-edited values.
+    /// The Preferences dialog and its values.
     pub prefs: Option<Prefs>,
+    /// The dialog's values as last put into the window: a frame whose
+    /// values differ applies them.
+    pub(crate) prefs_applied: Option<Prefs>,
+    /// Something changed since the dialog opened: closing saves.
+    pub(crate) prefs_changed: bool,
+    /// Esc asked the dialog to close; the frame does it, since saving
+    /// a typed font path wants the context.
+    pub(crate) prefs_close: bool,
+    /// Where the dialog's values are kept: gui.toml beside the config.
+    pub prefs_file: Option<std::path::PathBuf>,
     /// The open message's image parts, decoded once per message:
     /// the bytes of each image/* leaf, in leaf order (None where the
     /// decode failed). The path says which message they belong to.
@@ -332,6 +342,14 @@ impl Gui {
             index_len: 0,
             about: false,
             prefs: None,
+            prefs_applied: None,
+            prefs_changed: false,
+            prefs_close: false,
+            // A test never writes the user's own gui.toml.
+            prefs_file: match cfg!(test) {
+                true => None,
+                false => gui_overlay_path(),
+            },
             pager_images: None,
             pager_drew_images: false,
             copy_event: false,
@@ -743,7 +761,7 @@ impl Gui {
         }
         if self.prefs.is_some() {
             if key.code == KeyCode::Esc {
-                self.prefs = None;
+                self.prefs_close = true;
             }
             return;
         }
@@ -1373,8 +1391,10 @@ fn gui_colored(config: &rmut_core::config::Config) -> rmut_core::config::Config 
     config
 }
 
-/// The Preferences dialog's working copy: edited in the modal,
-/// applied to the live config, saved to the overlay file.
+/// The Preferences dialog's working copy: each change takes effect in
+/// the running window as it is made, and closing the dialog keeps what
+/// changed in the overlay file.
+#[derive(Clone, PartialEq)]
 pub struct Prefs {
     pub size: f32,
     pub font: String,
@@ -1397,6 +1417,11 @@ pub struct Prefs {
     pub section: usize,
     /// What the Keys section is narrowed to.
     pub keys_filter: String,
+    /// The font and terminal boxes as typed: they reach `font` and
+    /// `terminal` on Enter or when the box is left, not per letter (a
+    /// half-typed font path would be loaded at every key).
+    pub font_edit: String,
+    pub terminal_edit: String,
 }
 
 impl Prefs {
@@ -1421,6 +1446,8 @@ impl Prefs {
             appearance: config.gui.appearance(),
             section: 0,
             keys_filter: String::new(),
+            font_edit: config.gui.font.clone().unwrap_or_default(),
+            terminal_edit: config.gui.terminal.clone().unwrap_or_default(),
         }
     }
 }
