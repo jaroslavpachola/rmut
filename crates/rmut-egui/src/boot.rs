@@ -454,12 +454,12 @@ pub struct Window {
 }
 
 impl Window {
-    /// `fresh`: no size was remembered, so the first frame sizes the
-    /// window to its monitor.
-    pub fn new(boot: Boot, fresh: bool) -> Window {
+    /// `saved`: the size this run opens at, if one was remembered;
+    /// None, and the first frame sizes the window to its monitor.
+    pub fn new(boot: Boot, saved: Option<crate::geometry::Geometry>) -> Window {
         Window {
             boot,
-            geometry: crate::geometry::Tracker::new(fresh),
+            geometry: crate::geometry::Tracker::new(saved),
         }
     }
 
@@ -477,7 +477,7 @@ impl eframe::App for Window {
         let ctx = ui.ctx().clone();
         let info = ctx.input(|i| i.viewport().clone());
         let inner = ctx.content_rect().size();
-        if let Some(command) = self.geometry.observe(&info, inner, ctx.zoom_factor()) {
+        for command in self.geometry.observe(&info, inner, ctx.zoom_factor()) {
             ctx.send_viewport_cmd(command);
         }
         self.boot.frame(ui);

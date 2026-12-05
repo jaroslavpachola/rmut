@@ -4135,6 +4135,21 @@ Decisions, made going in:
       anyway. Tests: the builder opens unclamped, the fit takes a
       rounded size, Maximize maximizes; checked on the desktop
       (1700x1000 and 1638x922 back as saved, 1946x1094 maximized)
+      Then: maximize, restore, quit, and the next run came back
+      maximized; and numbers alone were lame (reported the same day).
+      The fields had taken 1800x1200 on a 2048x1152 screen, and GNOME
+      maximizes a window that opens past (or nearly at) the screen;
+      the fit only looked at windows not maximized. Now the tracker
+      starts from the saved size, and a window the desktop maximized
+      while the saved state says it was not is un-maximized and then,
+      on the first frame that says it is free (asked with the
+      un-maximize, GNOME's own restore overruled it: traced on the
+      desktop, 1800x1200 came back as 1823x1215), given its size,
+      fitted. The size is two sliders with their numbers, capped at
+      the room the fit allows, taken by the window when let go, so
+      the dialog does not move under the pointer. Tests for the two
+      steps, the cap and the sliders; checked on the desktop (1800x1200
+      back as 1800x1094, 1946x1094 as itself, neither maximized)
 
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 

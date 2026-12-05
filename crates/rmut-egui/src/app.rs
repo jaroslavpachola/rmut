@@ -1434,6 +1434,10 @@ pub struct Prefs {
     pub window_size: Option<eframe::egui::Vec2>,
     /// The size last asked of the window (or read from it).
     pub window_size_sent: Option<eframe::egui::Vec2>,
+    /// The sliders' size while one is held: it reaches `window_size`
+    /// when let go, so the window (and the dialog centred in it) does
+    /// not move under the pointer.
+    pub window_size_edit: Option<eframe::egui::Vec2>,
 }
 
 impl Prefs {
@@ -1462,6 +1466,7 @@ impl Prefs {
             terminal_edit: config.gui.terminal.clone().unwrap_or_default(),
             window_size: None,
             window_size_sent: None,
+            window_size_edit: None,
         }
     }
 }

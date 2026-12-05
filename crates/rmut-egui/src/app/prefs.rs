@@ -17,6 +17,7 @@ impl Prefs {
         other.terminal_edit.clone_from(&self.terminal_edit);
         other.window_size = self.window_size;
         other.window_size_sent = self.window_size_sent;
+        other.window_size_edit = self.window_size_edit;
         *self == other
     }
 
@@ -34,6 +35,7 @@ impl Prefs {
         // The window's size is no setting to reset.
         fresh.window_size = self.window_size;
         fresh.window_size_sent = self.window_size_sent;
+        fresh.window_size_edit = self.window_size_edit;
         *self = fresh;
     }
 }
@@ -97,6 +99,7 @@ impl Gui {
             let size = size.round();
             prefs.window_size = Some(size);
             prefs.window_size_sent = Some(size);
+            prefs.window_size_edit = Some(size);
         }
     }
 

@@ -805,7 +805,11 @@ fn preferences_take_effect_at_once_and_closing_keeps_them() {
 fn a_remembered_size_too_big_for_the_monitor_is_fitted() {
     use eframe::egui::{Vec2, ViewportCommand, ViewportId};
     let (_dir, gui) = fixture(&["one"]);
-    let window = crate::Window::new(crate::Boot::Ready(Box::new(gui)), false);
+    let saved = crate::geometry::Geometry {
+        size: Vec2::new(2400.0, 1400.0),
+        maximized: false,
+    };
+    let window = crate::Window::new(crate::Boot::Ready(Box::new(gui)), Some(saved));
     let mut harness = egui_kittest::Harness::builder()
         .with_size(Vec2::new(2400.0, 1400.0))
         .build_eframe(|_cc| window);
@@ -839,7 +843,8 @@ fn preferences_size_the_window() {
     harness.run();
     let shown = harness.state().prefs.as_ref().and_then(|p| p.window_size);
     assert!(shown.is_some(), "the dialog shows the window's size");
-    harness.state_mut().prefs.as_mut().unwrap().window_size = Some(Vec2::new(1100.0, 720.0));
+    // What the sliders hold, let go of.
+    harness.state_mut().prefs.as_mut().unwrap().window_size_edit = Some(Vec2::new(1100.0, 720.0));
     harness.step();
     let commands = &harness.output().viewport_output[&ViewportId::ROOT].commands;
     assert!(
@@ -847,6 +852,44 @@ fn preferences_size_the_window() {
             .iter()
             .any(|c| *c == ViewportCommand::InnerSize(Vec2::new(1100.0, 720.0))),
         "{commands:?}"
+    );
+}
+
+/// The size sliders stop at the screen: a size past it (typed, or
+/// from a bigger screen) comes back within the room the fit allows,
+/// and that is what the window is asked for. They are sliders, named
+/// for what they size.
+#[test]
+fn preferences_size_the_window_within_the_screen() {
+    use eframe::egui::{Vec2, ViewportId};
+    use egui_kittest::kittest::Queryable as _;
+    let (_dir, mut gui) = fixture(&["one"]);
+    gui.prefs = Some(crate::app::Prefs::from_config(&gui.session.config));
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(Vec2::new(1000.0, 700.0));
+    harness
+        .input_mut()
+        .viewports
+        .entry(ViewportId::ROOT)
+        .or_default()
+        .monitor_size = Some(Vec2::new(1600.0, 900.0));
+    harness.run();
+    for what in ["wide", "high"] {
+        assert!(
+            harness
+                .query_by_role_and_label(eframe::egui::accesskit::Role::Slider, what)
+                .is_some(),
+            "a slider for how {what}"
+        );
+    }
+    harness.state_mut().prefs.as_mut().unwrap().window_size_edit = Some(Vec2::new(3000.0, 3000.0));
+    harness.step();
+    harness.step();
+    let asked = harness.state().prefs.as_ref().unwrap().window_size;
+    assert_eq!(
+        asked,
+        Some(Vec2::new(1520.0, 855.0)),
+        "the room: 95% of 1600x900"
     );
 }
 

@@ -4,7 +4,7 @@
 //! the choices make. Apply and Save do what the classic dialog's do.
 //! Keys lists the bindings in force; they are the muttrc's to change.
 
-use eframe::egui::{self, CornerRadius, FontId, RichText, Stroke};
+use eframe::egui::{self, CornerRadius, FontId, RichText, Stroke, Vec2};
 use rmut_core::config::{Appearance, GuiLayout, GuiLook};
 
 use crate::app::{EditorMode, Gui, Prefs};
@@ -142,39 +142,52 @@ pub(crate) fn window_row(
         ui.label("maximized: restore the window to size it here");
         return;
     }
-    let Some(size) = prefs.window_size.as_mut() else {
+    let (Some(size), Some(edit)) = (prefs.window_size, prefs.window_size_edit.as_mut()) else {
         return;
     };
-    ui.add(
-        egui::DragValue::new(&mut size.x)
-            .range(480.0..=8000.0)
-            .speed(4.0)
-            .suffix(" wide"),
-    );
-    ui.label("×");
-    ui.add(
-        egui::DragValue::new(&mut size.y)
-            .range(320.0..=8000.0)
-            .speed(4.0)
-            .suffix(" high"),
-    );
-    if let Some(monitor) = info.monitor_size.map(|m| m * zoom)
-        && ui
-            .button("Default")
-            .on_hover_text("most of the screen, as a first run opens")
-            .clicked()
-    {
-        *size = crate::geometry::first_size(monitor).round();
-    }
-    // The whole screen is the desktop's to give: a window asking for
-    // nearly all of it is maximized anyway (GNOME's auto-maximize).
-    if ui
-        .button("Maximize")
-        .on_hover_text("the whole screen; remembered as maximized")
-        .clicked()
-    {
-        ui.ctx()
-            .send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+    // No bigger than the room the first frame would fit it to.
+    let room = info
+        .monitor_size
+        .map_or(Vec2::splat(8000.0), |m| (m * zoom * 0.95).floor());
+    let mut held = false;
+    ui.vertical(|ui| {
+        for (value, max, min, what) in [
+            (&mut edit.x, room.x, 480.0, "wide"),
+            (&mut edit.y, room.y, 320.0, "high"),
+        ] {
+            *value = value.clamp(min, max.max(min));
+            let slider = ui.add(
+                egui::Slider::new(value, min..=max.max(min))
+                    .step_by(1.0)
+                    .text(what),
+            );
+            held |= slider.dragged() || slider.has_focus();
+        }
+        ui.horizontal(|ui| {
+            if let Some(monitor) = info.monitor_size.map(|m| m * zoom)
+                && ui
+                    .button("Default")
+                    .on_hover_text("most of the screen, as a first run opens")
+                    .clicked()
+            {
+                *edit = crate::geometry::first_size(monitor).round();
+            }
+            // The whole screen is the desktop's to give: a window
+            // asking for nearly all of it is maximized anyway (GNOME's
+            // auto-maximize).
+            if ui
+                .button("Maximize")
+                .on_hover_text("the whole screen; remembered as maximized")
+                .clicked()
+            {
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            }
+        });
+    });
+    // Let go: the window takes the size.
+    if !held && *edit != size {
+        prefs.window_size = Some(*edit);
     }
 }
 

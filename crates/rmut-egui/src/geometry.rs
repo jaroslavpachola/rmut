@@ -93,17 +93,26 @@ pub fn fit(size: Vec2, monitor: Vec2) -> Option<Vec2> {
 #[derive(Default)]
 pub struct Tracker {
     fitted: bool,
-    /// Nothing was remembered: the first frame sizes the window to
-    /// its monitor rather than only fitting it.
-    fresh: bool,
+    /// What the window opened at, if anything was remembered: None
+    /// sizes it to its monitor on the first frame rather than only
+    /// fitting it.
+    opened: Option<Geometry>,
     seen: Option<Geometry>,
+    /// The size to ask for once the window, un-maximized at our asking,
+    /// says it is: asked with the un-maximize, the desktop's own
+    /// restore would overrule it.
+    pending: Option<Vec2>,
 }
 
 impl Tracker {
-    /// `fresh`: no size was remembered for this run to open at.
-    pub fn new(fresh: bool) -> Tracker {
+    /// `saved`: what this run opens at, if a size was remembered.
+    pub fn new(saved: Option<Geometry>) -> Tracker {
         Tracker {
-            fresh,
+            opened: saved,
+            // Until the window says otherwise, what it opened at is
+            // what it has: a window the desktop maximizes before its
+            // first frame keeps the size it should come back to.
+            seen: saved,
             ..Tracker::default()
         }
     }
@@ -114,14 +123,9 @@ impl Tracker {
     /// window has a place, which under Wayland it never has. What
     /// comes back is to be sent to the window: the size it should have
     /// to fit its monitor.
-    pub fn observe(
-        &mut self,
-        info: &ViewportInfo,
-        inner: Vec2,
-        zoom: f32,
-    ) -> Option<ViewportCommand> {
+    pub fn observe(&mut self, info: &ViewportInfo, inner: Vec2, zoom: f32) -> Vec<ViewportCommand> {
         if inner.x <= 0.0 || inner.y <= 0.0 {
-            return None;
+            return Vec::new();
         }
         let maximized = info.maximized.unwrap_or(false) || info.fullscreen.unwrap_or(false);
         // A maximized window keeps the size it had before, to come
@@ -134,14 +138,31 @@ impl Tracker {
             size: size.max(MIN),
             maximized,
         });
-        if self.fitted || maximized {
-            return None;
+        if !maximized && let Some(size) = self.pending.take() {
+            return vec![ViewportCommand::InnerSize(size)];
         }
-        let monitor = info.monitor_size?;
+        if self.fitted {
+            return Vec::new();
+        }
+        let Some(monitor) = info.monitor_size else {
+            return Vec::new();
+        };
         self.fitted = true;
-        match self.fresh {
-            true => Some(ViewportCommand::InnerSize(first_size(monitor))),
-            false => fit(inner, monitor).map(ViewportCommand::InnerSize),
+        match (maximized, self.opened) {
+            // Maximized by the desktop, not by the user: GNOME's
+            // auto-maximize takes a window that opens about as big as
+            // the screen. It gets its size back, fitted.
+            (true, Some(opened)) if !opened.maximized => {
+                let size = opened.size / zoom;
+                self.pending = Some(fit(size, monitor).unwrap_or(size));
+                vec![ViewportCommand::Maximized(false)]
+            }
+            (true, _) => Vec::new(),
+            (false, None) => vec![ViewportCommand::InnerSize(first_size(monitor))],
+            (false, Some(_)) => fit(inner, monitor)
+                .map(ViewportCommand::InnerSize)
+                .into_iter()
+                .collect(),
         }
     }
 
@@ -200,7 +221,9 @@ mod tests {
     /// A frame of a window whose size the made-up info carries.
     fn observe_info(t: &mut Tracker, info: &ViewportInfo, zoom: f32) -> Option<ViewportCommand> {
         let inner = info.inner_rect.map_or(Vec2::ZERO, |r| r.size());
-        t.observe(info, inner, zoom)
+        let mut cmds = t.observe(info, inner, zoom);
+        assert!(cmds.len() <= 1, "{cmds:?}");
+        cmds.pop()
     }
 
     fn info(inner: Vec2, monitor: Option<Vec2>, maximized: bool) -> ViewportInfo {
@@ -235,7 +258,10 @@ mod tests {
     /// opened on, once; one that fits is left alone.
     #[test]
     fn a_window_too_big_for_its_monitor_is_fitted_once() {
-        let mut t = Tracker::default();
+        let mut t = Tracker::new(Some(Geometry {
+            size: DEFAULT,
+            maximized: false,
+        }));
         // No monitor known yet: nothing to fit against.
         assert_eq!(
             observe_info(&mut t, &info(Vec2::new(2400.0, 1400.0), None, false), 1.0),
@@ -267,7 +293,10 @@ mod tests {
             ),
             None
         );
-        let mut t = Tracker::default();
+        let mut t = Tracker::new(Some(Geometry {
+            size: DEFAULT,
+            maximized: false,
+        }));
         assert_eq!(
             observe_info(
                 &mut t,
@@ -286,7 +315,10 @@ mod tests {
     /// shrink with the zoom), and a maximized window's size from before.
     #[test]
     fn the_size_remembered_is_the_desktops_and_the_unmaximized_one() {
-        let mut t = Tracker::default();
+        let mut t = Tracker::new(Some(Geometry {
+            size: DEFAULT,
+            maximized: false,
+        }));
         let monitor = Some(Vec2::new(2560.0, 1440.0));
         observe_info(&mut t, &info(Vec2::new(500.0, 400.0), monitor, false), 2.0);
         assert_eq!(t.seen().map(|g| g.size), Some(Vec2::new(1000.0, 800.0)));
@@ -313,14 +345,14 @@ mod tests {
     #[test]
     fn a_first_run_takes_most_of_the_screen() {
         let monitor = Some(Vec2::new(1920.0, 1080.0));
-        let mut t = Tracker::new(true);
+        let mut t = Tracker::new(None);
         let cmd = observe_info(&mut t, &info(DEFAULT, monitor, false), 1.0);
         assert_eq!(
             cmd,
             Some(ViewportCommand::InnerSize(Vec2::new(1536.0, 864.0)))
         );
         // A big screen: within reason.
-        let mut t = Tracker::new(true);
+        let mut t = Tracker::new(None);
         let cmd = observe_info(
             &mut t,
             &info(DEFAULT, Some(Vec2::new(3840.0, 2160.0)), false),
@@ -330,7 +362,10 @@ mod tests {
             cmd,
             Some(ViewportCommand::InnerSize(Vec2::new(1680.0, 1050.0)))
         );
-        let mut t = Tracker::new(false);
+        let mut t = Tracker::new(Some(Geometry {
+            size: DEFAULT,
+            maximized: false,
+        }));
         assert_eq!(
             observe_info(&mut t, &info(DEFAULT, monitor, false), 1.0),
             None
@@ -348,10 +383,13 @@ mod tests {
             maximized: Some(false),
             ..Default::default()
         };
-        let mut t = Tracker::new(false);
+        let mut t = Tracker::new(Some(Geometry {
+            size: DEFAULT,
+            maximized: false,
+        }));
         let cmd = t.observe(&wayland, Vec2::new(2400.0, 1400.0), 1.0);
         assert!(
-            matches!(cmd, Some(ViewportCommand::InnerSize(_))),
+            matches!(cmd.as_slice(), [ViewportCommand::InnerSize(_)]),
             "{cmd:?}"
         );
         t.observe(&wayland, Vec2::new(1100.0, 720.0), 1.0);
@@ -382,6 +420,47 @@ mod tests {
             let b = builder(egui::ViewportBuilder::default(), g);
             assert_eq!(b.clamp_size_to_monitor_size, Some(false));
         }
+    }
+
+    /// A window the desktop maximized on its own (GNOME's
+    /// auto-maximize, for one that opens about as big as the screen,
+    /// or bigger) is given back its size, fitted; one that was
+    /// maximized when it closed stays so. Either way the size kept is
+    /// the one it had, not the maximized one.
+    #[test]
+    fn a_window_the_desktop_maximized_gets_its_size_back() {
+        let monitor = Some(Vec2::new(2048.0, 1152.0));
+        let saved = Geometry {
+            size: Vec2::new(1800.0, 1200.0),
+            maximized: false,
+        };
+        let mut t = Tracker::new(Some(saved));
+        let maxed = info(Vec2::new(2040.0, 1088.0), monitor, true);
+        let cmds = t.observe(&maxed, Vec2::new(2040.0, 1088.0), 1.0);
+        assert_eq!(cmds, [ViewportCommand::Maximized(false)]);
+        // The desktop puts back a size of its own as it lets go: the
+        // size is asked for once the window is no longer maximized,
+        // or the un-maximize would overrule it.
+        let freed = info(Vec2::new(1823.2, 1215.2), monitor, false);
+        let cmds = t.observe(&freed, Vec2::new(1823.2, 1215.2), 1.0);
+        let [ViewportCommand::InnerSize(size)] = cmds.as_slice() else {
+            panic!("{cmds:?}");
+        };
+        assert!(size.x == 1800.0 && size.y <= 1095.0, "fitted: {size:?}");
+        let cmds = t.observe(&freed, Vec2::new(1800.0, 1094.0), 1.0);
+        assert!(cmds.is_empty(), "asked once: {cmds:?}");
+        assert_eq!(t.seen().map(|g| g.size), Some(Vec2::new(1800.0, 1094.0)));
+        let mut t = Tracker::new(Some(Geometry {
+            maximized: true,
+            ..saved
+        }));
+        let cmds = t.observe(
+            &info(Vec2::new(2040.0, 1088.0), monitor, true),
+            Vec2::new(2040.0, 1088.0),
+            1.0,
+        );
+        assert!(cmds.is_empty(), "{cmds:?}");
+        assert_eq!(t.seen().map(|g| g.size), Some(Vec2::new(1800.0, 1200.0)));
     }
 
     #[test]
