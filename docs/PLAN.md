@@ -3939,8 +3939,15 @@ Decisions, made going in:
       actions (headers, quoted text, scrolling) nor the window's
       (Preferences, zoom, the file chooser)
 - [ ] Preferences has no Keys section (the proposal had one)
-- [ ] Progress notes ("fetching…") become toasts like any note, which
+- [x] Progress notes ("fetching…") become toasts like any note, which
       may be noisy beside the busy bar and its footer text
+      Done: `Session::progress` gives the progress line, without its
+      abort hint, while nothing said since covers it (`note_progress`
+      adds the hint itself now); the footer's busy corner shows it
+      beside the spinner and Cancel, and no toast is made of it while
+      that footer is up. Elsewhere (a status format of one's own, the
+      other screens) it is still a toast. A session test holds when
+      a line counts as progress
 - [ ] Checked only headless (kittest renders): the real window on
       Wayland and X11, the desktop's light/dark switch at runtime,
       drag-and-drop from the list to the sidebar by mouse, and the

@@ -637,6 +637,8 @@ struct Network {
     /// Whether the message line is showing a progress line, so it can
     /// be taken back down when the job it belongs to is done.
     progress_noted: bool,
+    /// That progress line, without its abort hint.
+    progress_line: String,
     /// Whether the message line holds something the user was told
     /// and has not moved past: a progress line does not cover it.
     /// Kept here, since a sink need not say what it shows.
@@ -1334,7 +1336,7 @@ impl Session {
                 let _ = tell.send(opened);
             }
         });
-        self.note_progress("opening the folder... (Ctrl+G aborts)".into());
+        self.note_progress("opening the folder...".into());
         self.net.opening = Some(Opening {
             spec: spec.to_string(),
             read_only,

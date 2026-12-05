@@ -149,7 +149,7 @@ impl Session {
             // After an abort the line is stale news, and picking it
             // up would take the abort's own note off the screen.
             if !self.net.aborted {
-                self.note_progress(format!("{line} (Ctrl+G aborts)"));
+                self.note_progress(line);
             }
         }
         let Some(done) = self.imap_mut().and_then(Imap::collect) else {
@@ -192,7 +192,7 @@ impl Session {
             Ok(answer) => answer,
             Err(TryRecvError::Empty) => {
                 if let Some(line) = line {
-                    self.note_progress(format!("{line} (Ctrl+G aborts)"));
+                    self.note_progress(line);
                 }
                 return;
             }
@@ -219,6 +219,14 @@ impl Session {
             return Some("opening the folder");
         }
         self.imap().and_then(Imap::busy)
+    }
+
+    /// The progress line on the message line, without its abort hint,
+    /// while nothing said since has covered it: a window shows it
+    /// beside its own busy mark and Cancel button rather than as a
+    /// note.
+    pub fn progress(&self) -> Option<&str> {
+        (self.net.progress_noted && !self.net.spoken).then_some(self.net.progress_line.as_str())
     }
 
     /// Whether Ctrl+G has anything to give up on: the connection at
@@ -299,7 +307,7 @@ impl Session {
                 // Say what is happening before the connection has
                 // anything of its own to report, so a slow server
                 // never looks like a hung one.
-                self.note_progress(format!("{what}... (Ctrl+G aborts)"));
+                self.note_progress(format!("{what}..."));
                 self.net.pending = Some(pending);
                 true
             }
@@ -318,9 +326,11 @@ impl Session {
     /// A progress line on the message line, unless something the
     /// user has not read yet is there: a progress line only ever
     /// replaces another, or nothing.
+    /// `line` says what is going on; the abort hint is added here.
     pub(crate) fn note_progress(&mut self, line: String) {
         if self.net.progress_noted || !self.net.spoken {
-            self.note(line);
+            self.note(format!("{line} (Ctrl+G aborts)"));
+            self.net.progress_line = line;
             self.net.spoken = false;
             self.net.progress_noted = true;
         }

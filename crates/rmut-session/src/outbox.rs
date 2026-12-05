@@ -267,7 +267,7 @@ impl Session {
         std::thread::spawn(move || {
             let _ = tx.send(list.iter().try_for_each(|t| t.send(&cut)));
         });
-        self.note_progress(format!("{what}... (Ctrl+G aborts)"));
+        self.note_progress(format!("{what}..."));
         self.net.sending = Some(Sending {
             answer,
             cutoff,

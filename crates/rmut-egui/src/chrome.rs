@@ -272,7 +272,10 @@ pub fn footer(ui: &mut egui::Ui, gui: &mut Gui, look: &Look, size: f32) {
                     cancel = true;
                 }
                 ui.add(egui::Spinner::new().size(size).color(look.accent));
-                ui.label(RichText::new(what).color(look.weak).size(size * 0.85));
+                // The connection's own words where it has some (how far
+                // a fetch is), else what the job is.
+                let doing = session.progress().unwrap_or(what);
+                ui.label(RichText::new(doing).color(look.weak).size(size * 0.85));
             } else if let Mode::Pager(pager) = &gui.mode {
                 let at = session.sel + 1;
                 ui.label(
@@ -314,9 +317,20 @@ pub fn busy_bar(ui: &egui::Ui, look: &Look, rect: egui::Rect) {
 
 /// The message line's note as a toast in the corner, fading after a
 /// while; an error stays (with its mark) until a key clears it. A
-/// prompt has the command bar instead.
-pub fn toast(ctx: &egui::Context, gui: &mut Gui, look: &Look, size: f32, above: f32) {
+/// prompt has the command bar instead, and a progress line the
+/// footer's busy corner when `footer_busy` says it is showing.
+pub fn toast(
+    ctx: &egui::Context,
+    gui: &mut Gui,
+    look: &Look,
+    size: f32,
+    above: f32,
+    footer_busy: bool,
+) {
     if gui.prompt.is_some() {
+        return;
+    }
+    if footer_busy && gui.session.busy().is_some() && gui.session.progress().is_some() {
         return;
     }
     let (notice, given) = gui.notices.latest_given();

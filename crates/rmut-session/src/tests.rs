@@ -4571,3 +4571,27 @@ fn a_new_message_goes_by_recall_first() {
     assert!(is_to(&f.session.start_compose(ComposeKind::New)));
     assert!(!recalled(&mut f));
 }
+
+/// A progress line is told apart from what the user was told: the
+/// window shows it beside its spinner rather than as a note, so it
+/// needs the line without the abort hint, and only while nothing said
+/// since has covered it.
+#[test]
+fn a_progress_line_is_known_for_what_it_is() {
+    let mut f = Fixture::new(&["one"]);
+    assert_eq!(f.session.progress(), None);
+    f.session.note_progress("fetching the message...".into());
+    assert_eq!(f.session.progress(), Some("fetching the message..."));
+    assert!(f.log.said("fetching the message... (Ctrl+G aborts)"));
+    f.session.note("saved");
+    assert_eq!(f.session.progress(), None, "a note covers it");
+    f.session.clear_notice();
+    f.session
+        .note_progress("fetching message headers... 100/400".into());
+    assert_eq!(
+        f.session.progress(),
+        Some("fetching message headers... 100/400")
+    );
+    f.session.clear_notice();
+    assert_eq!(f.session.progress(), None);
+}

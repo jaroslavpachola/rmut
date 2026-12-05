@@ -522,7 +522,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
         });
     if look.modern {
         let ctx = root.ctx().clone();
-        crate::chrome::toast(&ctx, gui, &look, size, footer_height);
+        crate::chrome::toast(&ctx, gui, &look, size, footer_height, chips);
         crate::chrome::command_bar(&ctx, gui, &look, size, footer_height);
     }
     if gui.palette.is_some() {
