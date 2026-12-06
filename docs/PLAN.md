@@ -4232,7 +4232,7 @@ round at a time, only as asked.
   notmuch are the light stand-ins. Nor a learning junk filter,
   S/MIME, calendar or chat
 
-## R126: the window's cheap gaps (done, unreleased; asked for by name, 2026-12-06)
+## R126: the window's cheap gaps (done, 2.36.0; asked for by name, 2026-12-06)
 
 Goal: T0 of the Thunderbird proposal, the parts worth doing whatever
 comes after.
@@ -4272,7 +4272,7 @@ comes after.
       and the D-Bus exchange against a fake daemon on a private bus.
       `notify-send` stays the fallback without a session bus
 
-## R127: a quick filter bar (done, unreleased; asked for by name, 2026-12-06)
+## R127: a quick filter bar (done, 2.36.0; asked for by name, 2026-12-06)
 
 Goal: T2 of the Thunderbird proposal. Type and the list narrows, with
 toggles: how most Thunderbird users search.
@@ -4964,6 +4964,28 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.36.0 (released 2026-12-06)
+
+The window, a step toward a desktop mail client (R126, R127):
+
+- A filter bar over the list, in the modern look: type and the list
+  narrows to messages whose sender, recipients or subject hold every
+  word, with toggles for unread, flagged and mail to you, and a count
+  of what is left. Ctrl+Shift+K, a click, Mailbox → Quick filter or
+  the palette give it the keyboard; Enter hands it back, Esc empties
+  it. A limit set with `l` stays under it.
+- New mail while the window is in the background is a desktop
+  notification naming the new messages, with Open (the window
+  forward, on the first of them) and Mark read (those messages only;
+  `u` takes it back). A newer one replaces the last.
+- JPEG, GIF and WebP pictures show in messages and in the image view;
+  only PNG did.
+- `rmut-egui mailto:...` starts that draft, and the menu entry offers
+  the window as the desktop's handler for mail links
+  (`xdg-mime default rmut-egui.desktop x-scheme-handler/mailto`).
+- Screen readers: the window now speaks AT-SPI when the desktop has
+  accessibility on.
 
 ## 2.35.0 (released 2026-12-05)
 
@@ -5675,6 +5697,10 @@ Easy to lose under a (done, x.y) heading:
   switching light and dark while it runs, nor with a message dragged
   to the sidebar by mouse; and its position under Wayland waits on
   GNOME offering xdg-session-management and winit using it
+- R126: the window's AT-SPI tree not yet heard through Orca (the
+  desktop it was built on has accessibility off)
+- R127: no attachments toggle on the filter bar (it needs `~X`), and
+  no body text in it (a server search per word on IMAP)
 
 ## The GUI front end (proposed, 2026-08-27)
 
