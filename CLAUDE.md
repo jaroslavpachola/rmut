@@ -36,7 +36,9 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   done (2.30.0 to 2.33.0), and **R124 (what it left out)** done
   (2.34.0), checked on a GNOME/Wayland desktop: their decisions are
   in the plan, and the classic look and layout stay one setting away.
-  No round is queued:
+  **The window, on par with Thunderbird** (proposed 2026-12-06,
+  T0 to T9, each picked up only as asked): T0 as R126 and T2 as R127
+  done (2.36.0). No round is queued:
   bugs and paper cuts from daily use come first, then whatever the
   plan's "Still open" list holds.
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or
