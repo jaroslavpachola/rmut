@@ -2389,6 +2389,26 @@ fn reply_crypto_defaults_from_the_original() {
     );
 }
 
+/// The window's filter bar sets the limit as it is typed: quietly
+/// (the bar shows its own "no matches"), with a bad pattern handed
+/// back and the limit left as it was, and None lifting it.
+#[test]
+fn a_quick_limit_narrows_quietly() {
+    let mut f = Fixture::new(&["lunch", "budget", "lunch again"]);
+    f.session.set_quick_limit(Some("~s lunch")).unwrap();
+    assert_eq!(f.subjects(), ["lunch", "lunch again"]);
+    f.session.set_quick_limit(Some("~s nothing-here")).unwrap();
+    assert!(f.subjects().is_empty());
+    assert!(f.log.notices().is_empty(), "{:?}", f.log.notices());
+    f.session.set_quick_limit(Some("~s lunch")).unwrap();
+    assert!(f.session.set_quick_limit(Some("~s (")).is_err());
+    assert_eq!(f.subjects(), ["lunch", "lunch again"], "kept");
+    assert!(f.log.notices().is_empty(), "{:?}", f.log.notices());
+    f.session.set_quick_limit(None).unwrap();
+    assert_eq!(f.subjects().len(), 3);
+    assert!(f.session.limit.is_none());
+}
+
 #[test]
 fn simple_search_expands_a_bare_word() {
     // Three messages: the word "budget" appears in one subject, one

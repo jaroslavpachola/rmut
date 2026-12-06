@@ -480,6 +480,9 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
             .show(root, |ui| {
                 let mut rows_ui = inset_for_divider(ui);
                 let ui = &mut rows_ui;
+                if gui.quick_shown() {
+                    quick_bar(gui, ui, &look, size);
+                }
                 let rows = (ui.available_height() / index_row).max(1.0) as usize;
                 let width = ((ui.available_width() / char_w) as usize).max(20);
                 draw_index(gui, ui, rows, width, size);
@@ -490,6 +493,9 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
         .show(root, |ui| {
             if look.modern && gui.session.busy().is_some() {
                 crate::chrome::busy_bar(ui, &look, ui.max_rect());
+            }
+            if matches!(gui.mode, Mode::Index) && gui.quick_shown() {
+                quick_bar(gui, ui, &look, size);
             }
             // The index's rows are taller in the modern look: the page
             // is counted in them.
@@ -1904,6 +1910,7 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
     let mut prefs = false;
     let mut choose = false;
     let composing = matches!(gui.mode, Mode::Compose { .. });
+    let quick = gui.quick_shown();
     let session = &gui.session;
     let thread_fold = fold_label(session.thread_folded(session.sel));
     let all_fold = if session.any_folded() {
@@ -1937,6 +1944,9 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
             item(&mut fire, ui, "Open…", "c");
             item(&mut fire, ui, "Browse folders", "y");
             item(&mut fire, ui, "Limit…", "l");
+            if quick {
+                item(&mut fire, ui, "Quick filter", "<ctrl+K>");
+            }
             item(&mut fire, ui, "Mark all read", "<alt+a>");
             item_in(&mut fire, ui, "Triage…", "<alt+i>", triage);
             ui.separator();
@@ -2684,6 +2694,19 @@ const QUERY_HELP: &str = "q:Back j/k:Move Enter:Compose";
 const URLS_HELP: &str = "q:Back j/k:Move Enter:Open y:Copy";
 const FILES_HELP: &str = "q:Back j/k:Move Enter:Select t:Tag c:Chdir";
 const IMAGE_HELP: &str = "q:Back";
+
+/// The quick filter bar over the index, and what a click on it asked.
+fn quick_bar(gui: &mut Gui, ui: &mut egui::Ui, look: &crate::look::Look, size: f32) {
+    use crate::chrome::QuickClick;
+    let Some(click) = crate::chrome::quick_bar(ui, gui, look, size) else {
+        return;
+    };
+    match click {
+        QuickClick::Focus => gui.quick_focus(),
+        QuickClick::Toggle(which) => gui.quick_toggle(which),
+        QuickClick::Clear => gui.quick_clear(),
+    }
+}
 
 #[cfg(test)]
 mod tests {

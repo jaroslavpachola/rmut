@@ -4272,11 +4272,38 @@ comes after.
       and the D-Bus exchange against a fake daemon on a private bus.
       `notify-send` stays the fallback without a session bus
 
-## R127: a quick filter bar (unreleased; asked for by name, 2026-12-06)
+## R127: a quick filter bar (done, unreleased; asked for by name, 2026-12-06)
 
 Goal: T2 of the Thunderbird proposal. Type and the list narrows, with
-toggles for unread, starred and attachments: how most Thunderbird
-users search.
+toggles: how most Thunderbird users search.
+
+- [x] The filter (`rmut_front::quick`): each word must match the
+      sender, a recipient or the subject (`~L` or `~s`), taken as a
+      literal (regex characters escaped, quotes as hex escapes, since
+      a quoted argument has none); toggles for unread `~U`, flagged
+      `~F` and to me `~p`; a limit set with `l` stays under it as
+      `(base) filter`. Unit tests for the pattern, the literals
+      against real matching, the base, and the keys
+- [x] The session sets it quietly (`set_quick_limit`): no "no messages
+      match" on every keystroke, a bad pattern handed back with the
+      limit kept. A session test
+- [x] The bar (modern look, over the index and beside an open
+      message): drawn, not an egui text field, so its keys come
+      through the window's key handling as the palette's do and the
+      keymap keeps the keyboard otherwise. Ctrl+Shift+K, a click,
+      Mailbox → Quick filter or the palette give it the keys; Enter,
+      Down, Tab, a row clicked or a menu hand them back; Esc empties
+      the text, then the toggles. `l` or another mailbox ends the
+      bar's filter. A count says how many are left. Narrow, the
+      toggles keep their icons only. Window tests for typing, a toggle
+      clicked through the accessibility tree, the limit under it and
+      `l` taking over, the menu and palette, and the classic look
+      without it. Found on the way: the text face has no caret glyph
+      (the palette uses the monospace one), so the caret is drawn
+- [ ] Left for later: an attachments toggle, which needs mutt's `~X`
+      (rmut keeps only whether a message has attachments, not how
+      many); body text in the bar, which on IMAP is a server search
+      per word and wants a debounce
 
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 

@@ -315,6 +315,194 @@ pub fn busy_bar(ui: &egui::Ui, look: &Look, rect: egui::Rect) {
     ui.ctx().request_repaint_after(Duration::from_millis(30));
 }
 
+/// What a click on the quick filter bar asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuickClick {
+    /// The text field: the bar takes the keyboard.
+    Focus,
+    Toggle(crate::app::Toggle),
+    /// The clear button.
+    Clear,
+}
+
+/// The quick filter bar over the index: a search field, the unread,
+/// flagged and to-me toggles, how many messages are left and a clear
+/// button. It only draws and reports a click; the keys reach the
+/// filter through the window's key handling, as the palette's do.
+pub fn quick_bar(ui: &mut egui::Ui, gui: &Gui, look: &Look, size: f32) -> Option<QuickClick> {
+    use crate::app::Toggle;
+    let bar = &gui.quick;
+    let height = (size * 2.1).round();
+    let mut clicked = None;
+    Frame::new()
+        .fill(look.canvas)
+        .inner_margin(Margin::symmetric(8, 6))
+        .show(ui, |ui| {
+            // Right to left: the clear button, the count and the
+            // toggles take what they need, and the field the rest.
+            let row = egui::vec2(ui.available_width(), height);
+            // A narrow index (beside an open message) keeps the
+            // toggles' icons and drops their words.
+            let compact = look.faces && row.x < size * 36.0;
+            ui.allocate_ui_with_layout(
+                row,
+                egui::Layout::right_to_left(egui::Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if !bar.filter.is_empty() {
+                        let clear = ui.add(
+                            egui::Button::new(icon_text(icon::CLOSE, size, look.weak)).frame(false),
+                        );
+                        clear.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Button, true, "Clear filter")
+                        });
+                        if clear.clicked() {
+                            clicked = Some(QuickClick::Clear);
+                        }
+                        let shown = gui.session.visible.len();
+                        let all = gui.session.msgs.len();
+                        let said = match (&bar.error, shown) {
+                            (Some(_), _) => "cannot filter".to_string(),
+                            (None, 0) => "no matches".to_string(),
+                            (None, n) => format!("{n} of {all}"),
+                        };
+                        ui.label(RichText::new(said).size(size * 0.85).color(look.weak));
+                    }
+                    let toggles = [
+                        (Toggle::ToMe, icon::AT, "To me", bar.filter.to_me),
+                        (Toggle::Flagged, icon::FLAG, "Flagged", bar.filter.flagged),
+                        (Toggle::Unread, icon::DOT, "Unread", bar.filter.unread),
+                    ];
+                    for (which, glyph, label, on) in toggles {
+                        if quick_toggle(ui, look, size, height, (glyph, label), on, compact) {
+                            clicked = Some(QuickClick::Toggle(which));
+                        }
+                    }
+                    let width = ui.available_width().max(size * 6.0);
+                    if quick_field(ui, bar, look, size, egui::vec2(width, height)) {
+                        clicked = Some(QuickClick::Focus);
+                    }
+                },
+            );
+        });
+    clicked
+}
+
+/// One of the bar's toggles: an icon and its word, filled while on.
+/// True when clicked.
+fn quick_toggle(
+    ui: &mut egui::Ui,
+    look: &Look,
+    size: f32,
+    height: f32,
+    (glyph, label): (&str, &str),
+    on: bool,
+    compact: bool,
+) -> bool {
+    let (fill, tint) = match on {
+        true => (look.accent.gamma_multiply(0.25), look.accent),
+        false => (Color32::TRANSPARENT, look.weak),
+    };
+    let text: egui::WidgetText = match look.faces {
+        true if compact => icon_text(glyph, size, tint).into(),
+        true => {
+            let mut job = egui::text::LayoutJob::default();
+            for part in [
+                icon_text(glyph, size, tint),
+                RichText::new(format!(" {label}"))
+                    .size(size * 0.9)
+                    .color(tint),
+            ] {
+                part.append_to(
+                    &mut job,
+                    ui.style(),
+                    egui::FontSelection::Default,
+                    egui::Align::Center,
+                );
+            }
+            job.into()
+        }
+        false => RichText::new(label).size(size * 0.9).color(tint).into(),
+    };
+    let response = ui.add(
+        egui::Button::new(text)
+            .fill(fill)
+            .stroke(Stroke::new(1.0, look.border))
+            .corner_radius(CornerRadius::same(look.radius as u8))
+            .min_size(egui::vec2(0.0, height)),
+    );
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
+    response.clicked()
+}
+
+/// The bar's text: what is typed, with a caret while the bar has the
+/// keyboard, or a hint. Drawn rather than an egui text field, so the
+/// keys reach it the way they reach the palette. True when clicked.
+fn quick_field(
+    ui: &mut egui::Ui,
+    bar: &crate::app::QuickBar,
+    look: &Look,
+    size: f32,
+    want: egui::Vec2,
+) -> bool {
+    let (rect, field) = ui.allocate_exact_size(want, Sense::click());
+    let painter = ui.painter();
+    let stroke = match bar.focused {
+        true => Stroke::new(1.5, look.accent),
+        false => Stroke::new(1.0, look.border),
+    };
+    painter.rect(
+        rect,
+        CornerRadius::same(look.radius as u8),
+        look.sunken,
+        stroke,
+        egui::StrokeKind::Inside,
+    );
+    let mid = rect.center().y;
+    let mut x = rect.left() + 8.0;
+    if look.faces {
+        let glass = painter.layout_no_wrap(
+            icon::SEARCH.to_string(),
+            FontId::new(size, FontFamily::Name(crate::look::ICONS.into())),
+            look.weak,
+        );
+        let w = glass.size().x;
+        painter.galley(egui::pos2(x, mid - glass.size().y / 2.0), glass, look.weak);
+        x += w + 6.0;
+    }
+    let (text, color) = match (bar.filter.text.is_empty(), bar.focused) {
+        (true, false) => ("Filter messages  Ctrl+Shift+K".to_string(), look.weak),
+        _ => (bar.filter.text.clone(), look.text),
+    };
+    let galley = painter.layout_no_wrap(text, FontId::proportional(size), color);
+    let (text_w, text_h) = (galley.size().x, galley.size().y.max(size));
+    let clip = rect.shrink2(egui::vec2(8.0, 0.0));
+    painter
+        .with_clip_rect(clip)
+        .galley(egui::pos2(x, mid - galley.size().y / 2.0), galley, color);
+    // The caret is drawn, not typed: the text face has no glyph for
+    // one.
+    if bar.focused {
+        let at = (x + text_w + 1.0).min(clip.right());
+        painter.line_segment(
+            [
+                egui::pos2(at, mid - text_h / 2.0),
+                egui::pos2(at, mid + text_h / 2.0),
+            ],
+            Stroke::new(1.5, look.accent),
+        );
+    }
+    field.widget_info(|| {
+        let mut info = egui::WidgetInfo::text_edit(true, "", &bar.filter.text, "");
+        info.label = Some("Filter messages".into());
+        info
+    });
+    if field.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
+    }
+    field.clicked()
+}
+
 /// The message line's note as a toast in the corner, fading after a
 /// while; an error stays (with its mark) until a key clears it. A
 /// prompt has the command bar instead, and a progress line the

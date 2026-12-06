@@ -1479,6 +1479,32 @@ impl Session {
         rmut_core::config::expand_folder(input, self.config.mail.folder.as_deref())
     }
 
+    /// The limit a front end sets as it is typed (the window's filter
+    /// bar): no note when nothing matches, since the bar says so
+    /// itself, and a bad pattern handed back with the limit left as it
+    /// was. None lifts the limit.
+    pub fn set_quick_limit(&mut self, input: Option<&str>) -> Result<(), String> {
+        let keep = self.selected_path();
+        match input {
+            None => self.limit = None,
+            Some(input) => {
+                let patterns = self.compile_search(input)?;
+                let redo = input.to_string();
+                if !self.body_terms_ready(
+                    &patterns,
+                    Box::new(move |session| {
+                        let _ = session.set_quick_limit(Some(&redo));
+                    }),
+                ) {
+                    return Ok(());
+                }
+                self.limit = Some((input.to_string(), patterns));
+            }
+        }
+        self.rebuild_visible(keep);
+        Ok(())
+    }
+
     /// The limit pattern, or none of it when the answer is empty or
     /// mutt's "all".
     fn set_limit(&mut self, input: &str) {

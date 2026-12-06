@@ -60,8 +60,11 @@ inline images and an embedded Neovim. It has a look of its own: light
 or dark with your desktop, the message beside the list, a sidebar of
 mailboxes with their new counts (drop a message on one to save it
 there), the keys as clickable hints, a command palette on
-Ctrl+Shift+P, and lists, forms and dialogs drawn as a desktop app
-draws them, in Inter and JetBrains Mono. The keys are still mutt's,
+Ctrl+Shift+P, a filter bar over the list (Ctrl+Shift+K: type and the
+list narrows, with unread, flagged and to-me toggles), new-mail
+notifications with Open and Mark read, and lists, forms and dialogs
+drawn as a desktop app draws them, in Inter and JetBrains Mono. It
+can be your desktop's mail handler for mailto: links. The keys are still mutt's,
 and the classic look, the terminal in a window, is one setting away
 (`[gui] look = "classic"`). Both read the same config and open the
 same maildirs, mbox files and IMAP accounts, so you can move between

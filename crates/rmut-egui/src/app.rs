@@ -12,6 +12,8 @@ mod prefs;
 pub(crate) use prefs::prefs_toml;
 mod prompt;
 mod query;
+mod quick;
+pub(crate) use quick::{QuickBar, Toggle};
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
@@ -197,6 +199,8 @@ pub struct Gui {
     minimize: bool,
     /// The command palette (Ctrl+Shift+P), while it is open.
     pub(crate) palette: Option<PaletteState>,
+    /// The quick filter bar over the index (the modern look).
+    pub(crate) quick: QuickBar,
     /// A zoom the palette asked for, made at the next frame (the
     /// context is the frame's).
     zoom_step: Option<ZoomStep>,
@@ -330,6 +334,7 @@ impl Gui {
             number_jump: Default::default(),
             minimize: false,
             palette: None,
+            quick: QuickBar::default(),
             zoom_step: None,
             look_applied: None,
             fonts_for: None,
@@ -829,13 +834,18 @@ impl Gui {
             });
             return;
         }
+        // A menu item is its keys, for the index: never typed into
+        // the filter bar.
+        self.quick.focused = false;
         if let Some(seq) = parse_sequence(keys) {
             self.pending_keys.extend(seq);
         }
     }
 
-    /// Select by index-row position (a click on the row).
+    /// Select by index-row position (a click on the row): the keys go
+    /// back to the list, as in any mail window.
     pub fn click_row(&mut self, vi: usize) {
+        self.quick.focused = false;
         self.session.select(vi);
     }
 
@@ -844,6 +854,21 @@ impl Gui {
         // opens on Ctrl+Shift+P, over the index or a message.
         if self.palette.is_some() {
             self.palette_key(key);
+            return;
+        }
+        // The quick filter bar has the keyboard while it is focused;
+        // Ctrl+Shift+K (Thunderbird's key for it) gives it the
+        // keyboard, over the index or beside an open message.
+        if self.quick.focused {
+            self.quick_key(key);
+            return;
+        }
+        if key.code == KeyCode::Char('K')
+            && key.modifiers.contains(rmut_front::KeyModifiers::CONTROL)
+            && self.prompt.is_none()
+            && self.quick_shown()
+        {
+            self.quick_focus();
             return;
         }
         if key.code == KeyCode::Char('P')
@@ -1316,6 +1341,7 @@ impl Gui {
                 }
             });
         }
+        self.quick_sync();
         if !keys.is_empty() {
             if let Some((Editor::Terminal(_), what)) = &self.editor {
                 self.note(match what {
@@ -1381,7 +1407,7 @@ pub(crate) enum ZoomStep {
 
 /// The window's own palette entries: what its menus do that no mail
 /// function does.
-pub(crate) const WINDOW_ENTRIES: [rmut_front::palette::Extra; 6] = [
+pub(crate) const WINDOW_ENTRIES: [rmut_front::palette::Extra; 7] = [
     rmut_front::palette::Extra {
         name: "preferences",
         describe: "the window's preferences: look, layout, text size, font",
@@ -1401,6 +1427,11 @@ pub(crate) const WINDOW_ENTRIES: [rmut_front::palette::Extra; 6] = [
         name: "zoom-reset",
         describe: "the window back at its usual size",
         keys: "Ctrl+0",
+    },
+    rmut_front::palette::Extra {
+        name: "quick-filter",
+        describe: "narrow the index as you type, with unread, flagged and to-me toggles",
+        keys: "Ctrl+Shift+K",
     },
     rmut_front::palette::Extra {
         name: "choose-files",
@@ -1430,6 +1461,7 @@ impl Gui {
             .into_iter()
             .filter(|e| match e.name {
                 "choose-files" => composing,
+                "quick-filter" => self.quick_shown(),
                 n if n.starts_with("zoom-") => !self.hosted,
                 _ => true,
             })
@@ -1451,6 +1483,7 @@ impl Gui {
             Pick::Window("zoom-reset") => self.zoom_step = Some(ZoomStep::Reset),
             Pick::Window("choose-files") => self.choose_files(),
             Pick::Window("about") => self.about = true,
+            Pick::Window("quick-filter") => self.quick_focus(),
             Pick::Window(other) => self.error(format!("{other}: no such palette entry")),
         }
     }

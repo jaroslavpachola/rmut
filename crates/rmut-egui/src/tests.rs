@@ -3460,3 +3460,152 @@ fn the_preferences_file_loads_back() {
     assert_eq!(back.terminal, gui.terminal);
     assert_eq!(back.html, None);
 }
+
+fn ctrl_shift_k() -> KeyEvent {
+    KeyEvent::new(KeyCode::Char('K'), KeyModifiers::CONTROL)
+}
+
+fn shown_subjects(gui: &Gui) -> Vec<String> {
+    gui.session
+        .visible
+        .iter()
+        .map(|&i| gui.session.msgs[i].env.subject.clone())
+        .collect()
+}
+
+/// The quick filter bar: Ctrl+Shift+K gives it the keyboard, typing
+/// narrows the index as it goes (sender or subject, every word),
+/// Enter hands the keys back to the index with the filter kept, and
+/// Esc empties it and then leaves.
+#[test]
+fn the_quick_filter_narrows_as_it_is_typed() {
+    let (_dir, mut gui) = fixture(&["lunch plans", "budget", "lunch again"]);
+    gui.handle_keys(vec![ctrl_shift_k()]);
+    assert!(gui.quick.focused);
+    press(&mut gui, "lun");
+    assert_eq!(shown_subjects(&gui), ["lunch plans", "lunch again"]);
+    press(&mut gui, "ch again");
+    assert_eq!(shown_subjects(&gui), ["lunch again"]);
+    // A sender's name finds too.
+    gui.handle_keys(vec![KeyEvent::new(
+        KeyCode::Char('u'),
+        KeyModifiers::CONTROL,
+    )]);
+    press(&mut gui, "sender 1");
+    assert_eq!(shown_subjects(&gui), ["budget"]);
+    key(&mut gui, KeyCode::Enter);
+    assert!(!gui.quick.focused, "Enter: back to the index");
+    assert_eq!(shown_subjects(&gui), ["budget"], "the filter kept");
+    // The keys are the index's again: q is not typed.
+    gui.handle_keys(vec![ctrl_shift_k()]);
+    key(&mut gui, KeyCode::Esc);
+    assert!(gui.quick.focused, "the first Esc empties the text");
+    assert_eq!(shown_subjects(&gui).len(), 3);
+    key(&mut gui, KeyCode::Esc);
+    assert!(!gui.quick.focused);
+    assert!(gui.session.limit.is_none());
+    // A menu item is its keys for the index, never typed into the bar;
+    // a click on a row takes the keyboard back too.
+    gui.session.sel = 0;
+    gui.handle_keys(vec![ctrl_shift_k()]);
+    gui.click("j");
+    assert!(!gui.quick.focused);
+    gui.handle_keys(Vec::new());
+    assert_eq!(gui.session.sel, 1, "j moved the cursor");
+    assert!(gui.quick.filter.text.is_empty());
+    gui.handle_keys(vec![ctrl_shift_k()]);
+    gui.click_row(0);
+    assert!(!gui.quick.focused);
+    // The Mailbox menu's item and the palette's entry open it too.
+    gui.click("<ctrl+K>");
+    gui.handle_keys(Vec::new());
+    assert!(gui.quick.focused, "the menu item");
+    key(&mut gui, KeyCode::Enter);
+    gui.run_pick(rmut_front::palette::Pick::Window("quick-filter"));
+    assert!(gui.quick.focused, "the palette entry");
+}
+
+/// A toggle on the bar, clicked as a pointer would (found by the name
+/// a screen reader hears), narrows to unread mail; the count beside
+/// it says how many are left.
+#[test]
+fn a_quick_filter_toggle_is_a_click() {
+    use egui_kittest::kittest::Queryable as _;
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    for (i, subject) in ["read one", "unread one", "read two"].iter().enumerate() {
+        write_message(dir.path(), i, subject);
+    }
+    for i in [0, 2] {
+        let from = dir.path().join("cur").join(format!("{i:04}.rmut:2,"));
+        fs::rename(
+            &from,
+            dir.path().join("cur").join(format!("{i:04}.rmut:2,S")),
+        )
+        .unwrap();
+    }
+    let (session, _) = open_here(dir.path(), Config::default()).unwrap();
+    let gui = Gui::new(session, Vec::new(), false);
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.run();
+    harness.get_by_label("Unread").click();
+    harness.run();
+    assert_eq!(shown_subjects(harness.state()), ["unread one"]);
+    assert!(
+        harness.query_all_by_label("1 of 3").next().is_some(),
+        "the count beside the bar"
+    );
+    harness.get_by_label("Clear filter").click();
+    harness.run();
+    assert_eq!(shown_subjects(harness.state()).len(), 3);
+}
+
+/// A limit set with `l` stays under the bar, and comes back when the
+/// bar is emptied; a new `l` takes over from the bar.
+#[test]
+fn the_quick_filter_narrows_a_limit_and_gives_way_to_one() {
+    let (_dir, mut gui) = fixture(&["lunch plans", "budget lunch", "lunch again", "budget"]);
+    press(&mut gui, "l");
+    press(&mut gui, "~s lunch");
+    key(&mut gui, KeyCode::Enter);
+    assert_eq!(shown_subjects(&gui).len(), 3);
+    gui.handle_keys(vec![ctrl_shift_k()]);
+    press(&mut gui, "budget");
+    assert_eq!(shown_subjects(&gui), ["budget lunch"]);
+    key(&mut gui, KeyCode::Esc);
+    assert_eq!(shown_subjects(&gui).len(), 3, "l's limit is back");
+    press(&mut gui, "again");
+    key(&mut gui, KeyCode::Enter);
+    assert_eq!(shown_subjects(&gui), ["lunch again"]);
+    // l takes over: the bar lets go of its filter. (Its prompt starts
+    // on the limit in place, the bar's included.)
+    press(&mut gui, "l");
+    gui.handle_keys(vec![KeyEvent::new(
+        KeyCode::Char('u'),
+        KeyModifiers::CONTROL,
+    )]);
+    press(&mut gui, "all");
+    key(&mut gui, KeyCode::Enter);
+    gui.quick_sync();
+    assert!(gui.quick.filter.is_empty());
+    assert_eq!(shown_subjects(&gui).len(), 4);
+}
+
+/// The classic look is mutt's screen: no bar, and Ctrl+Shift+K is
+/// left to the keymap.
+#[test]
+fn the_classic_look_has_no_quick_filter() {
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    write_message(dir.path(), 0, "one");
+    let config: Config = toml::from_str("[gui]\nlook = \"classic\"\n").unwrap();
+    let (session, _) = open_here(dir.path(), config).unwrap();
+    let mut gui = Gui::new(session, Vec::new(), false);
+    assert!(!gui.quick_shown());
+    gui.handle_keys(vec![ctrl_shift_k()]);
+    assert!(!gui.quick.focused);
+}

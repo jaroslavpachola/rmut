@@ -199,10 +199,26 @@ Ctrl+Shift+P (or Help \(-> Command palette) lists every index function
 by name, what it does and its keys; over a message the pager's own
 actions (full headers, quoted text, scrolling) come first, with the
 pager's keys. The window's own entries are there too: preferences,
-zoom in, out and back (not in a host's window), about, and on the
+zoom in, out and back (not in a host's window), about, the quick
+filter in the modern look, and on the
 compose menu, where the palette opens as well, the desktop's file
 chooser. Typing narrows it, Up and Down move, Enter runs the one
 chosen as its key would, Esc closes it.
+.TP
+.B Quick filter
+In the modern look, a bar over the index narrows it as you type:
+every word must match the sender, a recipient or the subject, taken
+literally (not as a pattern). Its toggles keep only unread, flagged,
+or mail to you; the count beside them says how many are left.
+Ctrl+Shift+K (or Mailbox \(-> Quick filter, or the palette) gives it
+the keyboard and a click on it does too; Enter, Down or Tab hand the
+keys back to the index with the filter kept, as does a click on a
+row or a menu; Esc empties the text, and a second Esc the toggles.
+Underneath it is the limit: a limit set with
+.B l
+stays under the bar and is back when the bar is emptied, and a new
+.B l
+(or another mailbox) ends the bar's filter.
 .TP
 .B Sidebar
 Its edge drags to make it wider or narrower, from

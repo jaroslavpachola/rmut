@@ -17,6 +17,7 @@ pub mod list;
 pub mod pager;
 pub mod palette;
 pub mod prompt;
+pub mod quick;
 pub mod signals;
 pub mod status;
 pub mod style;
