@@ -25,6 +25,7 @@ workspace = true
 anyhow = { workspace = true }
 eframe = { workspace = true }
 egui_extras = { workspace = true }
+image = { workspace = true }
 regex-lite = { workspace = true }
 rmpv = { workspace = true }
 rmut-core = { workspace = true }

@@ -26,10 +26,13 @@ pub struct Plan {
     pub postponed: bool,
     pub folders: bool,
     pub config_warning: Option<String>,
+    /// A mailto: URL given where a mailbox goes: the draft it
+    /// describes, started once the mailbox is open.
+    pub mailto: Option<Box<rmut_core::mailto::Mailto>>,
 }
 
 /// The session into its window: warnings said, -e commands run,
-/// -p / -y opening what they name.
+/// -p / -y opening what they name, a mailto: URL its draft.
 pub fn ready_gui(session: rmut_session::Session, warnings: Vec<String>, plan: &Plan) -> Gui {
     let mut app = Gui::new(session, warnings, plan.read_only);
     if let Some(warning) = &plan.config_warning {
@@ -38,7 +41,9 @@ pub fn ready_gui(session: rmut_session::Session, warnings: Vec<String>, plan: &P
     for command in &plan.commands {
         app.run_startup_command(command);
     }
-    if plan.postponed {
+    if let Some(mailto) = &plan.mailto {
+        app.start_mailto(mailto);
+    } else if plan.postponed {
         app.open_postponed();
     } else if plan.folders {
         app.open_folder_browser();

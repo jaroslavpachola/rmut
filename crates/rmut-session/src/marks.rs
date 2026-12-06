@@ -207,6 +207,54 @@ impl Session {
         self.note(format!("{} marked read", targets.len()));
     }
 
+    /// The messages the last new-mail announcement in this mailbox
+    /// was about, handed over once: a front end keeps them with the
+    /// desktop notice it shows.
+    pub fn take_arrivals(&mut self) -> Vec<Arrival> {
+        std::mem::take(&mut self.arrivals)
+    }
+
+    /// Mark these arrivals read, as one undo step: a desktop notice's
+    /// "Mark read". One that has gone since (deleted, or the mailbox
+    /// changed) is passed over.
+    pub fn mark_arrivals_read(&mut self, arrivals: &[Arrival]) {
+        if self.deny_readonly() {
+            return;
+        }
+        let mut targets: Vec<usize> = arrivals
+            .iter()
+            .filter_map(|a| {
+                self.msgs
+                    .iter()
+                    .position(|m| m.env.file.path == a.path)
+                    .or_else(|| {
+                        let id = a.msg_id.as_ref()?;
+                        self.msgs
+                            .iter()
+                            .position(|m| m.env.msg_id.as_ref() == Some(id))
+                    })
+            })
+            .filter(|&i| {
+                let f = &self.msgs[i].env.file;
+                !f.flags.seen || f.is_new
+            })
+            .collect();
+        targets.sort_unstable();
+        targets.dedup();
+        if targets.is_empty() {
+            self.note("nothing left to mark read");
+            return;
+        }
+        self.push_undo("mark read", &targets);
+        for &i in &targets {
+            let m = &mut self.msgs[i];
+            m.env.file.flags.seen = true;
+            m.env.file.is_new = false;
+            m.dirty = true;
+        }
+        self.note(format!("{} marked read", targets.len()));
+    }
+
     /// Tag every visible message between the two positions
     /// (inclusive, either order): the pointer's range gesture
     /// (shift+click in the window). One undo step, like any sweep.

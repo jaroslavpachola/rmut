@@ -62,6 +62,14 @@ impl Session {
             }
         }
         if arrived > 0 {
+            self.arrivals = arrivals
+                .iter()
+                .filter_map(|path| self.msgs.iter().find(|m| &m.env.file.path == path))
+                .map(|m| Arrival {
+                    path: m.env.file.path.clone(),
+                    msg_id: m.env.msg_id.clone(),
+                })
+                .collect();
             let title = self.title.clone();
             self.notify(Notice::NewMail(format!("new mail in {title} (+{arrived})")));
             self.run_new_mail_command(&title, arrived);
@@ -534,6 +542,8 @@ impl Session {
         }
         // The open mailbox's own announcement (from the rescan) wins.
         if !grew.is_empty() && self.notice().is_none() {
+            // About other mailboxes: nothing here to mark read.
+            self.arrivals.clear();
             self.notify(Notice::NewMail(format!("new mail in {}", grew.join(", "))));
         }
     }

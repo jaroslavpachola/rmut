@@ -1002,6 +1002,53 @@ fn an_arrival_says_so_as_an_arrival() {
     assert!(f.log.said("new mail in"), "and it still reads as prose");
 }
 
+/// A desktop notice's "Mark read" acts on the mail it announced: the
+/// session keeps the arrivals of its last announcement, and marking
+/// them read leaves older unread mail alone, as one undo step.
+#[test]
+fn the_announced_arrivals_can_be_marked_read() {
+    let mut f = Fixture::new(&["read"]);
+    // Unread before the arrivals: not theirs to mark.
+    let unread = f._dir.path().join("cur").join("0009.rmut:2,");
+    fs::write(&unread, "From: s@example.com\nSubject: older\n\nbody\n").unwrap();
+    touch_dirs(f._dir.path());
+    f.session.check_new_mail();
+    f.session.take_arrivals();
+    for (i, subject) in ["fresh", "fresher"].iter().enumerate() {
+        fs::write(
+            f._dir.path().join("new").join(format!("12{i}.rmut")),
+            format!("From: sam@example.com\nSubject: {subject}\nMessage-ID: <a{i}@example.com>\n\nbody\n"),
+        )
+        .unwrap();
+    }
+    let now = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
+    for sub in ["new", "cur"] {
+        fs::File::open(f._dir.path().join(sub))
+            .unwrap()
+            .set_modified(now)
+            .unwrap();
+    }
+    f.session.check_new_mail();
+    let arrivals = f.session.take_arrivals();
+    assert_eq!(arrivals.len(), 2, "{arrivals:?}");
+    assert!(f.session.take_arrivals().is_empty(), "taken once");
+    f.session.mark_arrivals_read(&arrivals);
+    assert!(f.log.said("2 marked read"), "{}", f.log.last_text());
+    let unread_subjects = |f: &Fixture| -> Vec<String> {
+        f.session
+            .msgs
+            .iter()
+            .filter(|m| !m.env.file.flags.seen || m.env.file.is_new)
+            .map(|m| m.env.subject.clone())
+            .collect()
+    };
+    let mut left = unread_subjects(&f);
+    left.sort();
+    assert_eq!(left, ["older", "read"], "older unread mail stays unread");
+    f.run("undo");
+    assert_eq!(unread_subjects(&f).len(), 4, "one undo step");
+}
+
 #[test]
 fn the_print_question_takes_mutts_four_answers() {
     let printed = tempfile::tempdir().unwrap();

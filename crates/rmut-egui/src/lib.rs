@@ -17,10 +17,13 @@ pub mod geometry;
 mod input;
 mod lists;
 pub mod look;
+mod notify;
 mod nvim;
 mod paint;
 mod prefs_view;
 mod rows;
+#[cfg(all(test, target_os = "linux"))]
+mod testbus;
 #[cfg(test)]
 mod tests;
 

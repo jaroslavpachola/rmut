@@ -10,6 +10,7 @@ rmut\-egui \- rmut, the mutt-like mail client, in a window
 .RB [ \-z | \-Z ]
 .RB [[ \-f ]
 .IR MAILDIR " | " MBOX " | " imap:ACCOUNT [/ FOLDER ]]
+.RI [ mailto:URL ]
 .br
 .B rmut\-egui
 .B \-V
@@ -65,9 +66,17 @@ Send mode
 .RB ( \-s ", " \-a ", " \-c ", " \-b ", " \-i ", " \-\- )
 needs a terminal and is refused here; use
 .BR rmut (1).
-So is a
+A
 .I mailto:
-URL: the window takes a mailbox, not a draft.
+URL starts the draft it describes, over the mailbox that would open
+without it (or the one named): this is how the desktop hands the
+window a mail link. The menu entry offers the window for
+.BR x\-scheme\-handler/mailto ;
+to make it the default,
+.B xdg\-mime default rmut\-egui.desktop x\-scheme\-handler/mailto
+after
+.BR "just install\-desktop" .
+Each link starts a window of its own.
 .SH THE WINDOW
 The four regions of
 .BR rmut (1)
@@ -216,6 +225,26 @@ to you (+, T, C: hovering says which), an arrow for mail from you, a
 group for a subscribed list. A wide row also shows the body's lines,
 or the size until the body is fetched.
 .TP
+.B New mail
+Mail that arrives while the window is not focused goes up as a
+desktop notification, unless
+.B [mail] new_mail_command
+is set (that command runs instead). It names up to three of the new
+messages by sender and subject. A click on it, or its Open button,
+brings the window forward on the first of them; Mark read marks
+those messages read (one
+.B u
+takes it back), leaving older unread mail alone. A newer
+notification replaces the last one. Without a session bus,
+.B notify\-send
+puts up the same text, without buttons.
+.TP
+.B Screen readers
+When the desktop has accessibility on, the window speaks AT\-SPI
+through AccessKit: its menus, dialogs and buttons, and each index row
+by its sender, subject and date, are there for Orca and the other
+screen readers.
+.TP
 .B Suspend
 Ctrl+Z, mutt's suspend, minimizes the window: there is no shell to
 drop to. A compositor that does not minimize windows (some Wayland
@@ -314,7 +343,7 @@ indented (preformatted) lines stay monospace. Off by default.
 .B inline_images
 image/* parts drawn in the message, under their
 .B [\-\- Type: image/... \-\-]
-markers. On by default.
+markers: PNG, JPEG, GIF (its first frame) and WebP. On by default.
 .TP
 .B html
 The window's own say over

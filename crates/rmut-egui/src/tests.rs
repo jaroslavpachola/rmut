@@ -1188,6 +1188,23 @@ fn pager_decodes_image_parts_for_inlining() {
     );
 }
 
+/// The formats mail carries pictures in decode, not PNG alone: the
+/// window's image loader is the `image` crate's, and it decodes only
+/// the formats whose features the build turned on.
+#[test]
+fn inline_images_decode_jpeg_gif_and_webp() {
+    for (name, bytes) in [
+        ("png", &include_bytes!("../testdata/red.png")[..]),
+        ("jpeg", &include_bytes!("../testdata/red.jpg")[..]),
+        ("gif", &include_bytes!("../testdata/red.gif")[..]),
+        ("webp", &include_bytes!("../testdata/red.webp")[..]),
+    ] {
+        let image = egui_extras::image::load_image_bytes(bytes)
+            .unwrap_or_else(|e| panic!("{name} does not decode: {e}"));
+        assert_eq!(image.resolution(), [2, 2], "{name}");
+    }
+}
+
 #[test]
 fn attach_menu_views_through_mailcap_and_as_text() {
     let dir = tempfile::tempdir().unwrap();
@@ -1489,6 +1506,35 @@ fn an_external_editor_hands_the_draft_back_when_it_closes() {
     let draft = gui.session.draft().expect("the draft is back");
     let text = fs::read_to_string(&draft.path).unwrap();
     assert!(text.contains("typed in the editor"), "{text}");
+}
+
+/// `rmut-egui mailto:...`, as the desktop runs its mail handler: the
+/// window opens the mailbox and starts the draft the URL describes.
+#[test]
+fn a_mailto_url_at_startup_opens_its_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    write_message(dir.path(), 0, "one");
+    let config: Config = toml::from_str("[gui]\neditor = \"builtin\"\n").unwrap();
+    let (session, _) = open_here(dir.path(), config).unwrap();
+    let plan = crate::Plan {
+        mailto: rmut_core::mailto::parse("mailto:sam@example.com?subject=lunch").map(Box::new),
+        ..Default::default()
+    };
+    let gui = crate::boot::ready_gui(session, Vec::new(), &plan);
+    let Mode::Edit {
+        target: crate::app::EditTarget::Draft(compose),
+        ..
+    } = &gui.mode
+    else {
+        panic!("the mailto draft opened in the editor");
+    };
+    // The headers are withheld from the editor (no $edit_headers).
+    let head = compose.hidden_head.as_deref().unwrap_or_default();
+    assert!(head.contains("To: sam@example.com"), "{head}");
+    assert!(head.contains("Subject: lunch"), "{head}");
 }
 
 #[test]
@@ -2092,6 +2138,7 @@ fn the_window_opens_before_the_session() {
             postponed: false,
             folders: false,
             config_warning: None,
+            mailto: None,
         },
         failed: Default::default(),
         gui: Default::default(),
@@ -2452,6 +2499,95 @@ fn each_arrival_is_notified_once() {
     );
     arrive(&mut gui);
     assert!(gui.new_mail_to_notify(true).is_none(), "focused: nothing");
+    assert!(
+        gui.new_mail_to_notify(false).is_none(),
+        "seen while focused, not announced once focus goes"
+    );
+}
+
+/// The desktop notice names what arrived and carries two buttons:
+/// Mark read marks those arrivals (and nothing older), Open brings
+/// the window up on the first of them. A press on a notice since
+/// replaced, or after the mailbox changed, does nothing.
+#[test]
+fn a_new_mail_notice_names_its_mail_and_answers_its_buttons() {
+    use crate::notify::{Event, Notifier};
+    let (dir, mut gui) = fixture(&["one"]);
+    let (notifier, shown, daemon) = Notifier::detached();
+    gui.notifier = Some(notifier);
+    fs::write(
+        dir.path().join("new").join("77.rmut"),
+        "From: Sam <sam@example.com>\nSubject: R&D lunch\nMessage-ID: <n1@example.com>\n\nbody\n",
+    )
+    .unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
+    for sub in ["new", "cur"] {
+        fs::File::open(dir.path().join(sub))
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+    }
+    gui.session.check_new_mail();
+    let show = gui.new_mail_to_notify(false).expect("announced");
+    assert!(show.summary.contains("new mail"), "{}", show.summary);
+    assert!(show.body.contains("Sam: R&D lunch"), "{}", show.body);
+    assert_eq!(show.replaces, 0);
+    assert_eq!(
+        show.actions,
+        [("default", "Open"), ("mark-read", "Mark read")]
+    );
+    gui.notifier.as_ref().unwrap().show(show);
+    assert!(shown.try_recv().is_ok());
+    let unread = |gui: &Gui| {
+        gui.session
+            .msgs
+            .iter()
+            .filter(|m| !m.env.file.flags.seen || m.env.file.is_new)
+            .count()
+    };
+    let before = unread(&gui);
+    // A press before the daemon's id came back is no press on this.
+    assert!(!gui.notice_event(Event::Action {
+        id: 5,
+        key: "mark-read".into()
+    }));
+    assert_eq!(unread(&gui), before);
+    daemon.send(Event::Shown(5)).unwrap();
+    gui.drain_notifier();
+    assert!(
+        !gui.notice_event(Event::Action {
+            id: 4,
+            key: "mark-read".into()
+        }),
+        "another notice's button"
+    );
+    assert_eq!(unread(&gui), before);
+    assert!(!gui.notice_event(Event::Action {
+        id: 5,
+        key: "mark-read".into()
+    }));
+    assert_eq!(unread(&gui), before - 1, "the arrival, and only it");
+    // Open: the window comes up, on the arrival.
+    gui.session.sel = 0;
+    let focus = gui.notice_event(Event::Action {
+        id: 5,
+        key: "default".into(),
+    });
+    assert!(focus, "Open raises the window");
+    let at = gui.session.visible[gui.session.sel];
+    assert_eq!(gui.session.msgs[at].env.subject, "R&D lunch");
+    // The next notice replaces this one rather than stacking.
+    use rmut_core::notice::NoticeSink as _;
+    gui.notices.notice(rmut_core::notice::Notice::NewMail(
+        "new mail in elsewhere".into(),
+    ));
+    let next = gui.new_mail_to_notify(false).expect("announced");
+    assert_eq!(next.replaces, 5);
+    assert_eq!(
+        next.actions,
+        [("default", "Open")],
+        "no arrivals here to mark"
+    );
 }
 
 #[test]

@@ -55,7 +55,7 @@ install-desktop:
     [ -x "$bin" ] || { echo "no rmut-egui binary: cargo install rmut-egui" >&2; exit 1; }
     apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
     mkdir -p "$apps"
-    sed "s|^Exec=rmut-egui$|Exec=$bin|; s|^TryExec=rmut-egui$|TryExec=$bin|" \
+    sed "s|^Exec=rmut-egui |Exec=$bin |; s|^TryExec=rmut-egui$|TryExec=$bin|" \
         crates/rmut-egui/dist/rmut-egui.desktop > "$apps/rmut-egui.desktop"
     # a rewritten file leaves the directory's mtime alone, and that mtime is
     # what invalidates GLib's app-info cache: without this a running

@@ -4174,6 +4174,110 @@ Goal: the paper cuts reported after 2.34.0, as they come.
       holds every label, failing on the old code; the tag-prefix e2e
       scenario expects both lines on the terminal
 
+## The window, on par with Thunderbird (proposed, 2026-12-06)
+
+Asked for by name: what a window as good as Thunderbird would take.
+Five reviews (the window today, Thunderbird 128 to 154, the layers
+under the screen, HTML and rich text in egui, the desktop) found
+three walls in front of most of it: one `Session` per process (one
+mailbox, one IMAP connection with one job in flight, unread counts
+for the open account only); a pager counted in equal rows, so nothing
+laid out (HTML, a header area, images at their size) fits it; and
+the plan's own "HTML engine rejected" and frozen "Beyond mutt". The
+terminal stays mutt; this is the window going past it, picked up a
+round at a time, only as asked.
+
+- [x] T0: the cheap gaps (R126)
+- [x] T2: a quick filter bar (R127)
+- [ ] T1: a layer above the session (L): one shared context (config,
+      aliases, outbox, drafts, PGP cache), a manager per account
+      owning its connections, IDLE on each account's inbox and STATUS
+      on the rest; live unread counts on every folder of every
+      account (the terminal's sidebar gains them too); move and copy
+      across accounts (today "can only save to a folder of the open
+      account"); a hook for rules on arrival
+- [ ] T3: a pager that lays out (L): blocks of their own height in
+      place of counted rows, selection and scroll rebuilt over them; a
+      header area with initials, expandable recipients and the reply
+      and archive buttons. The terminal's pager is untouched
+- [ ] T4: HTML mail, a safe subset (M, after T3): sanitized and laid
+      out by egui (paragraphs, headings, emphasis, links, lists,
+      quotes, simple tables, inline colours, cid: images); remote
+      content blocked behind a bar, with a per-sender allow list; the
+      text conversion stays the fallback and the terminal's. Blitz
+      behind a feature only if newsletters still read too plain;
+      never a webview (on Wayland it cannot sit in the window)
+- [ ] T5: tabs and a compose window (M to L, after T1): a folder or
+      message in a tab, restored at start; compose in a viewport of
+      its own; unified Inbox, Sent and Drafts
+- [ ] T6: compose like a GUI (M): recipient pills with completion as
+      typed; a Markdown-backed rich editor with a toolbar, sent as
+      text/plain plus HTML through pulldown-cmark, still editable in
+      nvim; a forgotten-attachment reminder
+- [ ] T7: setup and secrets (L): a wizard (autoconfig URLs, Mozilla's
+      ISPDB, DNS SRV, then guessing and probing), passwords in the
+      Secret Service, OAuth by loopback redirect (Microsoft first;
+      Gmail's verified client ID is policy more than code), account
+      pages in Preferences
+- [ ] T8: organising (M): archive by year or month on `A`, an address
+      book that collects, a rule editor over patterns and actions,
+      junk by the server's spam headers
+- [ ] T9: a desktop app (M to L): one instance, a mailto: handed to
+      the running window (focus needs the activation token eframe
+      drops), print through the portal with a PDF of rmut's own, an
+      app id, icon, AppStream and Flatpak; a tray and running in the
+      background last, as they need a separate checker process
+- Not proposed: full-text search over every folder (a persistent
+  index means SQLite or tantivy); server SEARCH across folders and
+  notmuch are the light stand-ins. Nor a learning junk filter,
+  S/MIME, calendar or chat
+
+## R126: the window's cheap gaps (done, unreleased; asked for by name, 2026-12-06)
+
+Goal: T0 of the Thunderbird proposal, the parts worth doing whatever
+comes after.
+
+- [x] Inline images and the image view decoded PNG only: the `image`
+      crate decodes the formats its features name, and egui_extras
+      named png alone, so a JPEG photo showed as its marker
+      Done: `image` with png, jpeg, gif and webp (all pure Rust; the
+      crate's own allocation cap stays). A GIF shows its first frame.
+      A window test decodes one of each, failing on jpeg with the old
+      build
+- [x] Screen readers got nothing: eframe was built without its
+      `accesskit` feature, so the accessible names the rows and
+      buttons carry reached only the tests
+      Done: the feature is on; it rides on the zbus 5 the window
+      already has, no async runtime. Not checked with Orca: the
+      desktop here has accessibility off, and turning it on is the
+      user's to do
+- [x] The window as the desktop's mail handler: `rmut-egui mailto:...`
+      was refused, and the desktop file named no scheme
+      Done: a mailto: URL where the mailbox goes starts its draft over
+      the mailbox that would open without it (or the one named), as
+      the terminal does; the desktop file has `MimeType=
+      x-scheme-handler/mailto;` and `%u`, and `just install-desktop`
+      keeps both. Each link starts a window of its own until T9's
+      single instance. Tests for the parse and for the draft at start
+- [x] New-mail notices ran `notify-send`, text only
+      Done: org.freedesktop.Notifications over zbus (`notify.rs`, on
+      threads of its own), naming up to three arrivals by sender and
+      subject, with Open (the window forward, on the first arrival)
+      and Mark read (those arrivals only, one undo step); a newer
+      notice replaces the last. The session keeps the arrivals of its
+      last announcement (`take_arrivals`, `mark_arrivals_read`).
+      Found on the way: an arrival seen while the window had focus
+      was announced later, once focus moved away; it no longer is.
+      Tests: the session's marking, the window's notice and buttons,
+      and the D-Bus exchange against a fake daemon on a private bus.
+      `notify-send` stays the fallback without a session bus
+
+## R127: a quick filter bar (unreleased; asked for by name, 2026-12-06)
+
+Goal: T2 of the Thunderbird proposal. Type and the list narrows, with
+toggles for unread, starred and attachments: how most Thunderbird
+users search.
+
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
 Goal: the leftovers R117 and R118 named open, and anything found on

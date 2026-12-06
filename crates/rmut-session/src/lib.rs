@@ -331,6 +331,14 @@ impl Security {
 }
 
 /// A draft file going through editor → send/postpone/discard.
+/// A message that arrived, as a later look finds it again: by its
+/// file, or by its Message-ID once a sync has renamed the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arrival {
+    pub path: PathBuf,
+    pub msg_id: Option<String>,
+}
+
 pub struct Compose {
     pub path: PathBuf,
     /// Postponed original to delete once the message is sent.
@@ -720,6 +728,10 @@ pub struct Session {
     /// The mailboxes announced under $mail_check_recent = false, so
     /// each is said once while it holds new mail.
     mailbox_announced: HashSet<String>,
+    /// The messages the last new-mail announcement in this mailbox
+    /// was about, until a front end takes them (a desktop notice's
+    /// "Mark read" acts on these, and on nothing older).
+    arrivals: Vec<Arrival>,
     /// Unread counts of the open account's folders, as of the last
     /// time the connection was free to count them.
     unseen: HashMap<String, usize>,
@@ -979,6 +991,7 @@ impl Session {
             mailbox_new: HashMap::new(),
             error_history: std::collections::VecDeque::new(),
             mailbox_announced: HashSet::new(),
+            arrivals: Vec::new(),
             unseen: HashMap::new(),
             read_only: false,
             read_only_session: false,

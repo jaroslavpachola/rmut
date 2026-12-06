@@ -14,6 +14,7 @@ mod prompt;
 mod query;
 
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
@@ -237,6 +238,14 @@ pub struct Gui {
     last_zoom: f32,
     /// Which notice the last desktop notification was for (its count).
     last_notified: u64,
+    /// The line to the desktop's notification daemon, started with
+    /// the first notice (None until then, or where there is no bus).
+    pub(crate) notifier: Option<crate::notify::Notifier>,
+    /// Whether starting it was tried: once is enough.
+    notifier_tried: bool,
+    /// The notice last put on the desktop: its id once the daemon
+    /// gave one, the mailbox and the arrivals it was about.
+    shown_notice: Option<ShownNotice>,
     /// How long the visible list was at the last draw, so an arrival
     /// below a view already showing the tail scrolls into sight.
     pub index_len: usize,
@@ -339,6 +348,9 @@ impl Gui {
             editor: None,
             viewers: Vec::new(),
             last_notified: 0,
+            notifier: None,
+            notifier_tried: false,
+            shown_notice: None,
             index_len: 0,
             about: false,
             prefs: None,
@@ -409,18 +421,111 @@ impl Gui {
     /// the window is unfocused, and only when no $new_mail_command
     /// runs instead. Each notice counts, not its words: two arrivals
     /// of one message each read "+1" alike.
-    pub(crate) fn new_mail_to_notify(&mut self, focused: bool) -> Option<String> {
+    /// The notice names up to three arrivals (sender and subject) and
+    /// offers Open, and Mark read where there are arrivals here to
+    /// mark; it replaces the last one rather than stacking under it.
+    /// An arrival seen while focused is done with: it is not announced
+    /// later, once focus moves away.
+    pub(crate) fn new_mail_to_notify(&mut self, focused: bool) -> Option<crate::notify::Show> {
         let (notice, given) = self.notices.latest_given();
         let notice = notice?;
-        if focused
-            || !notice.is_new_mail()
-            || self.session.config.mail.new_mail_command.is_some()
-            || given == self.last_notified
-        {
+        if !notice.is_new_mail() || given == self.last_notified {
             return None;
         }
         self.last_notified = given;
-        Some(notice.text())
+        let arrivals = self.session.take_arrivals();
+        if focused || self.session.config.mail.new_mail_command.is_some() {
+            return None;
+        }
+        let mut body = String::new();
+        let found: Vec<&rmut_session::Msg> = arrivals
+            .iter()
+            .filter_map(|a| self.session.msgs.iter().find(|m| m.env.file.path == a.path))
+            .collect();
+        for m in found.iter().take(3) {
+            if !body.is_empty() {
+                body.push('\n');
+            }
+            let _ = write!(body, "{}: {}", m.env.from, m.env.subject);
+        }
+        if found.len() > 3 {
+            let _ = write!(body, "\nand {} more", found.len() - 3);
+        }
+        let mut actions = vec![("default", "Open")];
+        if !arrivals.is_empty() && !self.session.read_only {
+            actions.push(("mark-read", "Mark read"));
+        }
+        let replaces = self.shown_notice.as_ref().and_then(|s| s.id).unwrap_or(0);
+        self.shown_notice = Some(ShownNotice {
+            id: None,
+            dir: self.session.dir.clone(),
+            arrivals,
+        });
+        Some(crate::notify::Show {
+            summary: notice.text(),
+            body,
+            replaces,
+            actions,
+        })
+    }
+
+    /// What the notification daemon has said since the last frame;
+    /// true when the window should come forward.
+    pub(crate) fn drain_notifier(&mut self) -> bool {
+        let events: Vec<crate::notify::Event> = match &self.notifier {
+            Some(n) => n.events.try_iter().collect(),
+            None => return false,
+        };
+        let mut focus = false;
+        for event in events {
+            focus |= self.notice_event(event);
+        }
+        focus
+    }
+
+    /// One answer from the daemon: the id of the notice just shown,
+    /// or a press on one of its buttons. Only the latest notice's
+    /// buttons count, and only while its mailbox is the one open.
+    /// True when the window should come forward (Open).
+    pub(crate) fn notice_event(&mut self, event: crate::notify::Event) -> bool {
+        use crate::notify::Event;
+        let Some(shown) = &mut self.shown_notice else {
+            return false;
+        };
+        let key = match event {
+            Event::Shown(id) => {
+                if shown.id.is_none() {
+                    shown.id = Some(id);
+                }
+                return false;
+            }
+            Event::Action { id, key } if shown.id == Some(id) => key,
+            Event::Action { .. } => return false,
+        };
+        let here = shown.dir == self.session.dir;
+        match key.as_str() {
+            "mark-read" if here => {
+                let arrivals = shown.arrivals.clone();
+                self.session.mark_arrivals_read(&arrivals);
+                false
+            }
+            "default" => {
+                let first = here
+                    .then(|| shown.arrivals.first())
+                    .flatten()
+                    .and_then(|a| {
+                        self.session
+                            .visible
+                            .iter()
+                            .position(|&mi| self.session.msgs[mi].env.file.path == a.path)
+                    });
+                if let Some(vi) = first {
+                    self.session.select(vi);
+                }
+                true
+            }
+            _ => false,
+        }
     }
 
     fn history_path(&self) -> Option<std::path::PathBuf> {
@@ -1162,19 +1267,33 @@ impl Gui {
         // unfocused becomes a desktop notice - only as the fallback,
         // when no $new_mail_command is configured (the session runs
         // that one itself, whatever the front end).
-        if let Some(text) = self.new_mail_to_notify(ctx.input(|i| i.focused)) {
-            // Waited for on a thread of its own: a dropped `Child` is
-            // neither waited for nor killed, and would stay a zombie
-            // until the window closed.
-            if let Ok(mut child) = std::process::Command::new("notify-send")
-                .arg("rmut")
-                .arg(&text)
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-            {
-                std::thread::spawn(move || child.wait());
+        if let Some(show) = self.new_mail_to_notify(ctx.input(|i| i.focused)) {
+            if !self.notifier_tried {
+                self.notifier_tried = true;
+                let wake = ctx.clone();
+                self.notifier = crate::notify::Notifier::start(move || wake.request_repaint());
             }
+            match &self.notifier {
+                Some(notifier) => notifier.show(show),
+                // No bus to the daemon: notify-send, without buttons.
+                // Waited for on a thread of its own: a dropped `Child`
+                // is neither waited for nor killed, and would stay a
+                // zombie until the window closed.
+                None => {
+                    if let Ok(mut child) = std::process::Command::new("notify-send")
+                        .arg(&show.summary)
+                        .arg(&show.body)
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
+                    {
+                        std::thread::spawn(move || child.wait());
+                    }
+                }
+            }
+        }
+        if self.drain_notifier() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         // While the keymap owns the keyboard, egui must not run its
         // own focus traversal: Tab is completion here, not
@@ -1232,6 +1351,16 @@ impl Gui {
             poll_every
         });
     }
+}
+
+/// The new-mail notice on the desktop, as far as its buttons need.
+struct ShownNotice {
+    /// The daemon's id for it, once it said.
+    id: Option<u32>,
+    /// The mailbox open when it went up: its buttons act there only.
+    dir: std::path::PathBuf,
+    /// The messages it announced.
+    arrivals: Vec<rmut_session::Arrival>,
 }
 
 /// The command palette's state: what is typed, and the entry the

@@ -5,7 +5,8 @@
 use anyhow::{Result, bail};
 use rmut_egui::{Boot, Plan, app, boot, rmut_session};
 
-const USAGE: &str = "usage: rmut-egui [-R] [-y] [-p] [-z|-Z] [-e CMD]... [-f MAILBOX | mailbox]";
+const USAGE: &str =
+    "usage: rmut-egui [-R] [-y] [-p] [-z|-Z] [-e CMD]... [-f MAILBOX | mailbox | mailto:URL]";
 
 struct Cli {
     spec: Option<String>,
@@ -15,6 +16,9 @@ struct Cli {
     exit_unless_new: bool,
     commands: Vec<String>,
     postponed: bool,
+    /// A mailto: URL where the mailbox goes: the desktop's mail
+    /// handler hands one over, and the window starts its draft.
+    mailto: Option<rmut_egui::rmut_core::mailto::Mailto>,
 }
 
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Cli> {
@@ -26,6 +30,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Cli> {
         exit_unless_new: false,
         commands: Vec::new(),
         postponed: false,
+        mailto: None,
     };
     while let Some(arg) = args.next() {
         // A value-taking option, given as -f BOX or -fBOX.
@@ -53,6 +58,11 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Cli> {
             "-p" => cli.postponed = true,
             _ if arg.starts_with("-e") => cli.commands.push(value("-e", &arg)?),
             _ if arg.starts_with("-f") => cli.spec = Some(value("-f", &arg)?),
+            // A mailto: URL is a draft to start, not a mailbox: the
+            // default mailbox opens under it.
+            other if let Some(mailto) = rmut_egui::rmut_core::mailto::parse(other) => {
+                cli.mailto = Some(mailto)
+            }
             other if !other.starts_with('-') => cli.spec = Some(other.to_string()),
             other => bail!("unknown option {other}\n{USAGE}"),
         }
@@ -88,6 +98,7 @@ fn run() -> Result<()> {
         postponed: cli.postponed,
         folders: cli.folders,
         config_warning,
+        mailto: cli.mailto.clone().map(Box::new),
     };
     let gui_config = config.gui.clone();
     // -z / -Z answer through the exit code, window or no window:
@@ -148,4 +159,27 @@ fn run() -> Result<()> {
         std::process::exit(1);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_args;
+
+    fn parse(args: &[&str]) -> anyhow::Result<super::Cli> {
+        parse_args(args.iter().map(|a| a.to_string()))
+    }
+
+    #[test]
+    fn a_mailto_url_is_a_draft_not_a_mailbox() {
+        let cli = parse(&["mailto:sam@example.com?subject=lunch"]).unwrap();
+        assert!(cli.spec.is_none(), "the default mailbox opens");
+        let mailto = cli.mailto.expect("the URL is kept as a draft");
+        assert_eq!(mailto.subject, "lunch");
+        // With a mailbox named too, that one opens under the draft.
+        let cli = parse(&["-f", "~/Mail/work", "MAILTO:sam@example.com"]).unwrap();
+        assert_eq!(cli.spec.as_deref(), Some("~/Mail/work"));
+        assert!(cli.mailto.is_some());
+        let cli = parse(&["~/Mail/work"]).unwrap();
+        assert!(cli.mailto.is_none());
+    }
 }
