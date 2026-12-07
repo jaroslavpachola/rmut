@@ -4400,3 +4400,57 @@ fn every_window_entry_is_in_the_help() {
         .collect();
     assert_eq!(missing, Vec::<&str>::new());
 }
+
+/// R141: a menu item runs its function, not the key it was written
+/// with: with `;` rebound, Tagged > Delete still deletes the tagged
+/// messages through the key tag-prefix has now, and an item whose
+/// function has no key left runs it by name.
+#[test]
+fn menu_items_follow_a_rebound_key() {
+    use egui_kittest::kittest::Queryable as _;
+    let (_dir, mut gui) = fixture(&["one", "two", "three"]);
+    for bind in [
+        ":bind index , tag-prefix",
+        ":bind index ; flag",
+        ":bind index V flag",
+    ] {
+        press(&mut gui, bind);
+        key(&mut gui, KeyCode::Enter);
+    }
+    gui.session.msgs[2].env.tagged = true;
+    gui.session.sel = 0;
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 500.0));
+    harness.run();
+    harness.get_by_label("Tagged").click();
+    harness.run();
+    harness.get_by_label_contains("Delete").click();
+    harness.run();
+    harness.run();
+    let flags = |gui: &Gui, i: usize| gui.session.msgs[i].env.file.flags;
+    assert!(
+        flags(harness.state(), 2).deleted,
+        "the tagged message is deleted"
+    );
+    assert!(
+        !flags(harness.state(), 0).flagged,
+        "the menu typed ; and flagged"
+    );
+    assert!(!flags(harness.state(), 0).deleted);
+    // show-version has no key now: Help > Version runs it by name.
+    harness.get_by_label("Help").click();
+    harness.run();
+    harness.get_by_label_contains("Version").click();
+    harness.run();
+    harness.run();
+    assert!(
+        !flags(harness.state(), 0).flagged,
+        "the menu typed V and flagged"
+    );
+    let said = harness.state().notice().map(|n| n.text().to_string());
+    assert!(
+        said.as_deref()
+            .is_some_and(|s| s.contains(env!("CARGO_PKG_VERSION"))),
+        "{said:?}"
+    );
+}

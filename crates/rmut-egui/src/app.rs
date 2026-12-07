@@ -180,6 +180,42 @@ pub enum PendingEdit {
 
 pub use rmut_front::prompt::{KeyKind, LineKind, Prompt};
 
+/// What a menu item runs: an index function, on the tagged messages
+/// for the Tagged menu, then keys that answer the prompt it asks (the
+/// sort's `d`), which are the prompt's own and never rebound.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Act {
+    pub run: Function,
+    pub tagged: bool,
+    pub then: &'static str,
+}
+
+impl Act {
+    pub const fn run(run: Function) -> Act {
+        Act {
+            run,
+            tagged: false,
+            then: "",
+        }
+    }
+
+    pub const fn tagged(run: Function) -> Act {
+        Act {
+            run,
+            tagged: true,
+            then: "",
+        }
+    }
+
+    pub const fn then(run: Function, then: &'static str) -> Act {
+        Act {
+            run,
+            tagged: false,
+            then,
+        }
+    }
+}
+
 pub struct Gui {
     pub session: Session,
     pub mode: Mode,
@@ -974,26 +1010,80 @@ impl Gui {
     /// typed key is: a Reply started under the editor would start a
     /// second one and lose the first one's draft.
     pub fn click(&mut self, keys: &str) {
+        if self.ready_for_click() {
+            self.answer(keys);
+        }
+    }
+
+    /// Whether a click may act now, saying why not; a click that may
+    /// closes the palette and leaves the filter bar.
+    fn ready_for_click(&mut self) -> bool {
         if let Some((_, what)) = &self.editor {
             self.note(match what {
                 PendingEdit::Shell(_) => "running in the terminal; close it to continue",
                 _ => "editing; close the editor to continue",
             });
-            return;
+            return false;
         }
         // The keys go where the keyboard is, and under an open
         // prompt that is the prompt: a menu's Reply would type an `r`
         // into To, a double click would answer it. The menus grey
         // their key items out meanwhile; anything else is refused.
         if self.prompt_first() {
-            return;
+            return false;
         }
         // A click elsewhere closes the palette, as it closes any
         // popup, and a menu item is its keys for the index: never
         // typed into the palette's query or the filter bar.
         self.palette = None;
         self.quick.focused = false;
-        self.answer(keys);
+        true
+    }
+
+    /// A menu item's function, through the keys bound to it now (so a
+    /// `bind` that moves it moves the item along, and the item does
+    /// what those keys do on this screen), or by name, as the palette
+    /// runs it, when no key is bound to it.
+    pub fn act(&mut self, act: Act) {
+        if let Some(keys) = self.act_keys(act) {
+            self.click(&keys);
+            return;
+        }
+        if !self.ready_for_click() {
+            return;
+        }
+        match (&self.mode, PagerAction::from_name(act.run.name())) {
+            (Mode::Pager(_), Some(action)) if !act.tagged => self.run_pager_action(action),
+            _ => self.run_index_action(act.run, act.tagged),
+        }
+        if !act.then.is_empty() {
+            self.answer(act.then);
+        }
+    }
+
+    /// The keys a menu item queues now, as a macro writes them: the
+    /// pager's own key on the pager when it has the function, else
+    /// the index's; tag-prefix first for the Tagged menu. None when
+    /// one of them has no key.
+    pub fn act_keys(&self, act: Act) -> Option<String> {
+        let bound = |function: Function| -> Option<String> {
+            let pager = match (&self.mode, PagerAction::from_name(function.name())) {
+                (Mode::Pager(_), Some(action)) => {
+                    self.keymap.pager.iter().find(|&&(_, a)| a == action)
+                }
+                _ => None,
+            };
+            let key = match pager {
+                Some((key, _)) => key,
+                None => &self.keymap.index.iter().find(|&&(_, f)| f == function)?.0,
+            };
+            Some(key.sequence())
+        };
+        let prefix = match act.tagged {
+            true => bound(Function::TagPrefix)?,
+            false => String::new(),
+        };
+        Some(format!("{prefix}{}{}", bound(act.run)?, act.then))
     }
 
     /// The modern look's question dialog: a button is its answer's

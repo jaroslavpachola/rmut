@@ -6,9 +6,9 @@ use eframe::egui::{self, Color32, FontId, RichText, TextFormat, text::LayoutJob}
 use rmut_front::pager::{Menu, PagerStyle, RowKind, recenter};
 use rmut_front::status;
 use rmut_front::style::{Color, Style};
-use rmut_session::SortKey;
+use rmut_session::{Function as F, SortKey};
 
-use crate::app::{Gui, Mode, Prompt};
+use crate::app::{Act, Gui, Mode, Prompt};
 
 /// A named color as the window paints it: in the modern look, a
 /// palette tuned to its surfaces; in the classic one, xterm's shades.
@@ -1684,7 +1684,7 @@ fn draw_index(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
     let id_counts = rmut_front::index::id_counts(&gui.session, &gui.index_rules);
     ui.spacing_mut().item_spacing.y = 0.0;
     let mut clicked: Option<(usize, bool)> = None;
-    let mut ctx_fire: Option<(usize, &str)> = None;
+    let mut ctx_fire: Option<(usize, Act)> = None;
     let mut ctx_copy: Option<usize> = None;
     for (vi, &mi) in gui
         .session
@@ -1746,11 +1746,14 @@ fn draw_index(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
         if response.clicked() || response.secondary_clicked() {
             clicked = Some((vi, response.double_clicked()));
         }
-        let items = row_items(&gui.session, vi);
+        let items: Vec<_> = row_items(&gui.session, vi)
+            .into_iter()
+            .map(|(label, act, state)| (label, act, state, gui.act_keys(act).unwrap_or_default()))
+            .collect();
         response.context_menu(|ui| {
-            for (label, keys, state) in items {
-                if menu_item_in(ui, label, keys, state) {
-                    ctx_fire = Some((vi, keys));
+            for (label, act, state, keys) in &items {
+                if menu_item_in(ui, label, keys, *state) {
+                    ctx_fire = Some((vi, *act));
                 }
             }
             // copy-body has no index key to fire (y is the mailbox
@@ -1778,7 +1781,7 @@ fn draw_index(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
             // (it advances afterwards, as t does).
             _ if mods.ctrl => {
                 gui.click_row(vi);
-                gui.click("t");
+                gui.act(Act::run(F::Tag));
             }
             // Shift+click: tag the run from the cursor to the
             // click, one undo step; the cursor lands on the click.
@@ -1790,14 +1793,14 @@ fn draw_index(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
             _ => {
                 gui.click_row(vi);
                 if open {
-                    gui.click("<enter>");
+                    gui.act(Act::run(F::View));
                 }
             }
         }
     }
-    if let Some((vi, keys)) = ctx_fire {
+    if let Some((vi, act)) = ctx_fire {
         gui.click_row(vi);
-        gui.click(keys);
+        gui.act(act);
     }
     if let Some(vi) = ctx_copy {
         gui.click_row(vi);
@@ -1860,33 +1863,46 @@ fn marks(session: &rmut_session::Session, pos: usize) -> (bool, bool, bool) {
 fn message_items(
     session: &rmut_session::Session,
     pos: usize,
-) -> Vec<(&'static str, &'static str, ItemState)> {
+) -> Vec<(&'static str, Act, ItemState)> {
     let (tagged, flagged, deleted) = marks(session, pos);
     vec![
-        (if tagged { "Untag" } else { "Tag" }, "t", ItemState::ON),
-        (if flagged { "Unflag" } else { "Flag" }, "F", ItemState::ON),
-        ("Delete", "d", ItemState::unless(deleted, "already deleted")),
-        ("Undelete", "u", ItemState::unless(!deleted, "not deleted")),
+        (
+            if tagged { "Untag" } else { "Tag" },
+            Act::run(F::Tag),
+            ItemState::ON,
+        ),
+        (
+            if flagged { "Unflag" } else { "Flag" },
+            Act::run(F::Flag),
+            ItemState::ON,
+        ),
+        (
+            "Delete",
+            Act::run(F::Delete),
+            ItemState::unless(deleted, "already deleted"),
+        ),
+        (
+            "Undelete",
+            Act::run(F::Undelete),
+            ItemState::unless(!deleted, "not deleted"),
+        ),
     ]
 }
 
-/// The row's operations, each item firing the keys it stands for.
-fn row_items(
-    session: &rmut_session::Session,
-    pos: usize,
-) -> Vec<(&'static str, &'static str, ItemState)> {
+/// The row's operations, each item running the function it names.
+fn row_items(session: &rmut_session::Session, pos: usize) -> Vec<(&'static str, Act, ItemState)> {
     let threaded = session.sort == SortKey::Threads;
     let mut items = vec![
-        ("Open", "<enter>", ItemState::ON),
-        ("Reply", "r", ItemState::ON),
-        ("Reply to all", "g", ItemState::ON),
-        ("Forward", "f", ItemState::ON),
+        ("Open", Act::run(F::View), ItemState::ON),
+        ("Reply", Act::run(F::Reply), ItemState::ON),
+        ("Reply to all", Act::run(F::GroupReply), ItemState::ON),
+        ("Forward", Act::run(F::Forward), ItemState::ON),
     ];
     items.extend(message_items(session, pos));
-    items.push(("Save…", "s", ItemState::ON));
+    items.push(("Save…", Act::run(F::Save), ItemState::ON));
     items.push((
         fold_label(session.thread_folded(pos)),
-        "<alt+v>",
+        Act::run(F::FoldThread),
         ItemState::unless(!threaded, NEEDS_THREADS),
     ));
     items
@@ -1935,6 +1951,29 @@ fn wheel_rows(gui: &mut Gui, ui: &egui::Ui, size: f32, region: egui::Rect) -> i6
     -rows
 }
 
+/// Keys as a macro writes them (`;d`, `<alt+v>`), as a menu shows
+/// them: `;d`, `Alt+v`, and a key with a name apart from its
+/// neighbours (`; Alt+d`).
+fn shortcut(keys: &str) -> String {
+    let Some(events) = rmut_front::parse_sequence(keys) else {
+        return keys.to_string();
+    };
+    let named: Vec<String> = events
+        .iter()
+        .map(|e| {
+            rmut_front::KeyPattern {
+                code: e.code,
+                mods: e.modifiers,
+            }
+            .display()
+        })
+        .collect();
+    match named.iter().all(|n| n.chars().count() == 1) {
+        true => named.concat(),
+        false => named.join(" "),
+    }
+}
+
 /// A button labelled with the key it queues, so the pointer and the
 /// keyboard can never disagree.
 fn menu_item(ui: &mut egui::Ui, label: &str, keys: &str) -> bool {
@@ -1944,12 +1983,7 @@ fn menu_item(ui: &mut egui::Ui, label: &str, keys: &str) -> bool {
 /// [`menu_item`] in a given state: a greyed-out item tells why on
 /// hover and cannot be clicked; a ticked one is drawn selected.
 fn menu_item_in(ui: &mut egui::Ui, label: &str, keys: &str, state: ItemState) -> bool {
-    let shortcut = match keys.strip_prefix('<').and_then(|k| k.strip_suffix('>')) {
-        Some(name) => rmut_front::parse_key(name)
-            .map(|p| p.display())
-            .unwrap_or_default(),
-        None => keys.to_string(),
-    };
+    let shortcut = shortcut(keys);
     let mut button = egui::Button::new(label);
     if !shortcut.is_empty() {
         button = button.shortcut_text(shortcut);
@@ -1968,7 +2002,8 @@ fn menu_item_in(ui: &mut egui::Ui, label: &str, keys: &str, state: ItemState) ->
 /// menus are the keymap made clickable, never a second list of what
 /// rmut can do.
 fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
-    let mut fire: Option<&'static str> = None;
+    let mut fire: Option<Act> = None;
+    let mut fire_keys: Option<&'static str> = None;
     let mut about = false;
     let mut prefs = false;
     let mut choose = false;
@@ -1976,7 +2011,8 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
     let mut guide = false;
     let composing = matches!(gui.mode, Mode::Compose { .. });
     let quick = gui.quick_shown();
-    let session = &gui.session;
+    let view: &Gui = gui;
+    let session = &view.session;
     let thread_fold = fold_label(session.thread_folded(session.sel));
     let all_fold = if session.any_folded() {
         "Expand all threads"
@@ -1996,7 +2032,7 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
                 Some("address_history is off in [mail]")
             }
             _ if session.learning() => Some("learning already"),
-            _ if gui.prompt.is_some() => Some(crate::app::PROMPT_FIRST),
+            _ if view.prompt.is_some() => Some(crate::app::PROMPT_FIRST),
             _ => None,
         },
         ticked: None,
@@ -2008,33 +2044,44 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
     };
     // Under an open prompt an item's keys would be typed into it:
     // every key item is off, saying why (the window's chrome is not).
-    let prompt_open = gui.prompt.is_some();
+    let prompt_open = view.prompt.is_some();
+    let under_prompt = |state: ItemState| match prompt_open {
+        true => ItemState {
+            off: Some(crate::app::PROMPT_FIRST),
+            ..state
+        },
+        false => state,
+    };
+    // An item shows the keys bound to its function now, and runs
+    // the function, never a key it was written with.
     let item_in =
-        |target: &mut Option<&'static str>, ui: &mut egui::Ui, label, keys, state: ItemState| {
-            let state = match prompt_open {
-                true => ItemState {
-                    off: Some(crate::app::PROMPT_FIRST),
-                    ..state
-                },
-                false => state,
-            };
-            if menu_item_in(ui, label, keys, state) {
+        |target: &mut Option<Act>, ui: &mut egui::Ui, label, act: Act, state: ItemState| {
+            let keys = view.act_keys(act).unwrap_or_default();
+            if menu_item_in(ui, label, &keys, under_prompt(state)) {
+                *target = Some(act);
+            }
+        };
+    let item = |target: &mut Option<Act>, ui: &mut egui::Ui, label, act: Act| {
+        item_in(target, ui, label, act, ItemState::ON);
+    };
+    // The window's own keys and the compose menu's, which no `bind`
+    // moves.
+    let item_keys =
+        |target: &mut Option<&'static str>, ui: &mut egui::Ui, label, keys: &'static str| {
+            if menu_item_in(ui, label, keys, under_prompt(ItemState::ON)) {
                 *target = Some(keys);
             }
         };
-    let item = |target: &mut Option<&'static str>, ui: &mut egui::Ui, label, keys| {
-        item_in(target, ui, label, keys, ItemState::ON);
-    };
     egui::MenuBar::new().ui(ui, |ui| {
         ui.menu_button("Mailbox", |ui| {
-            item(&mut fire, ui, "Open…", "c");
-            item(&mut fire, ui, "Browse folders", "y");
-            item(&mut fire, ui, "Limit…", "l");
+            item(&mut fire, ui, "Open…", Act::run(F::ChangeMailbox));
+            item(&mut fire, ui, "Browse folders", Act::run(F::Folders));
+            item(&mut fire, ui, "Limit…", Act::run(F::Limit));
             if quick {
-                item(&mut fire, ui, "Quick filter", "<ctrl+K>");
+                item_keys(&mut fire_keys, ui, "Quick filter", "<ctrl+K>");
             }
-            item(&mut fire, ui, "Mark all read", "<alt+a>");
-            item_in(&mut fire, ui, "Triage…", "<alt+i>", triage);
+            item(&mut fire, ui, "Mark all read", Act::run(F::MarkAllRead));
+            item_in(&mut fire, ui, "Triage…", Act::run(F::Triage), triage);
             if menu_item_in(ui, "Learn addresses from sent mail", "", learn_state) {
                 learn = true;
             }
@@ -2044,78 +2091,108 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
                 prefs = true;
             }
             ui.separator();
-            item(&mut fire, ui, "Quit", "q");
+            item(&mut fire, ui, "Quit", Act::run(F::Quit));
         });
         ui.menu_button("Message", |ui| {
-            item(&mut fire, ui, "Open", "<enter>");
-            item(&mut fire, ui, "Reply", "r");
-            item(&mut fire, ui, "Reply to all", "g");
-            item(&mut fire, ui, "Forward", "f");
+            item(&mut fire, ui, "Open", Act::run(F::View));
+            item(&mut fire, ui, "Reply", Act::run(F::Reply));
+            item(&mut fire, ui, "Reply to all", Act::run(F::GroupReply));
+            item(&mut fire, ui, "Forward", Act::run(F::Forward));
             ui.separator();
-            for &(label, keys, state) in &message {
-                item_in(&mut fire, ui, label, keys, state);
+            for &(label, act, state) in &message {
+                item_in(&mut fire, ui, label, act, state);
             }
-            item(&mut fire, ui, "Save…", "s");
+            item(&mut fire, ui, "Save…", Act::run(F::Save));
         });
         // The `;` sweeps: every item is tag-prefix plus the key, so
         // the menu can never do what the keyboard cannot.
         ui.menu_button("Tagged", |ui| {
-            item(&mut fire, ui, "Delete", ";d");
-            item(&mut fire, ui, "Undelete", ";u");
-            item(&mut fire, ui, "Flag", ";F");
-            item(&mut fire, ui, "Save…", ";s");
-            item(&mut fire, ui, "Untag", ";t");
+            item(&mut fire, ui, "Delete", Act::tagged(F::Delete));
+            item(&mut fire, ui, "Undelete", Act::tagged(F::Undelete));
+            item(&mut fire, ui, "Flag", Act::tagged(F::Flag));
+            item(&mut fire, ui, "Save…", Act::tagged(F::Save));
+            item(&mut fire, ui, "Untag", Act::tagged(F::Tag));
             ui.separator();
-            item(&mut fire, ui, "Tag matching…", "T");
-            item(&mut fire, ui, "Untag matching…", "<ctrl+t>");
+            item(&mut fire, ui, "Tag matching…", Act::run(F::TagPattern));
+            item(&mut fire, ui, "Untag matching…", Act::run(F::UntagPattern));
         });
         ui.menu_button("Thread", |ui| {
-            item_in(&mut fire, ui, thread_fold, "<alt+v>", threads);
-            item_in(&mut fire, ui, all_fold, "<alt+V>", threads);
-            item_in(&mut fire, ui, "Next", "<alt+n>", threads);
-            item_in(&mut fire, ui, "Previous", "<alt+p>", threads);
-            item_in(&mut fire, ui, "Parent message", "P", threads);
+            item_in(&mut fire, ui, thread_fold, Act::run(F::FoldThread), threads);
+            item_in(&mut fire, ui, all_fold, Act::run(F::FoldAll), threads);
+            item_in(&mut fire, ui, "Next", Act::run(F::NextThread), threads);
+            item_in(&mut fire, ui, "Previous", Act::run(F::PrevThread), threads);
+            item_in(
+                &mut fire,
+                ui,
+                "Parent message",
+                Act::run(F::ParentMessage),
+                threads,
+            );
         });
         ui.menu_button("Sort", |ui| {
             // The sort in force is ticked.
-            item_in(&mut fire, ui, "Date", "od", sorted(SortKey::Date, false));
-            item_in(&mut fire, ui, "From", "of", sorted(SortKey::From, false));
+            item_in(
+                &mut fire,
+                ui,
+                "Date",
+                Act::then(F::Sort, "d"),
+                sorted(SortKey::Date, false),
+            );
+            item_in(
+                &mut fire,
+                ui,
+                "From",
+                Act::then(F::Sort, "f"),
+                sorted(SortKey::From, false),
+            );
             item_in(
                 &mut fire,
                 ui,
                 "Subject",
-                "os",
+                Act::then(F::Sort, "s"),
                 sorted(SortKey::Subject, false),
             );
-            item_in(&mut fire, ui, "Size", "oz", sorted(SortKey::Size, false));
+            item_in(
+                &mut fire,
+                ui,
+                "Size",
+                Act::then(F::Sort, "z"),
+                sorted(SortKey::Size, false),
+            );
             item_in(
                 &mut fire,
                 ui,
                 "Threads",
-                "ot",
+                Act::then(F::Sort, "t"),
                 sorted(SortKey::Threads, false),
             );
-            item_in(&mut fire, ui, "Label", "oy", sorted(SortKey::Label, false));
+            item_in(
+                &mut fire,
+                ui,
+                "Label",
+                Act::then(F::Sort, "y"),
+                sorted(SortKey::Label, false),
+            );
             ui.separator();
             item_in(
                 &mut fire,
                 ui,
                 "Reverse date",
-                "oD",
+                Act::then(F::Sort, "D"),
                 sorted(SortKey::Date, true),
             );
         });
         // The compose menu's own, while it is on screen.
         if composing {
             ui.menu_button("Draft", |ui| {
-                item(&mut fire, ui, "Attach file…", "a");
+                item_keys(&mut fire_keys, ui, "Attach file…", "a");
                 // Window chrome: the desktop's dialog, no key.
                 if ui.button("Choose files to attach…").clicked() {
                     choose = true;
                 }
                 ui.separator();
-                item(&mut fire, ui, "Send", "y");
-                item(&mut fire, ui, "Postpone", "P");
+                item_keys(&mut fire_keys, ui, "Send", "y");
+                item_keys(&mut fire_keys, ui, "Postpone", "P");
             });
         }
         ui.menu_button("Help", |ui| {
@@ -2123,9 +2200,9 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
             if menu_item(ui, "Rmut Help", "F1") {
                 guide = true;
             }
-            item(&mut fire, ui, "Keys", "?");
-            item(&mut fire, ui, "Command palette", "<ctrl+P>");
-            item(&mut fire, ui, "Version", "V");
+            item(&mut fire, ui, "Keys", Act::run(F::Help));
+            item_keys(&mut fire_keys, ui, "Command palette", "<ctrl+P>");
+            item(&mut fire, ui, "Version", Act::run(F::ShowVersion));
             ui.separator();
             // Window chrome, not a mail function: no key to queue.
             if ui.button("About rmut-egui").clicked() {
@@ -2133,7 +2210,10 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
             }
         });
     });
-    if let Some(keys) = fire {
+    if let Some(act) = fire {
+        gui.act(act);
+    }
+    if let Some(keys) = fire_keys {
         gui.click(keys);
     }
     if learn {

@@ -4831,7 +4831,26 @@ menus type default keys a `bind` may have moved.
       configured). Found: started from the desktop with no mail
       anywhere, the window's error goes to stderr and it exits with
       no window at all; see below
-- [ ] The menus run functions, not default keys
+- [x] The menus run functions, not default keys
+      Done: a menu item names an index function (`app::Act`: the
+      function, on the tagged set for the Tagged menu, then the sort
+      prompt's answer for the Sort menu); `Gui::act_keys` finds the
+      key bound to it now (the pager's own key over a message, the
+      index's otherwise, tag-prefix's first for Tagged) and queues
+      that, so the item does what the keys do on the screen as
+      before, and shows those keys; with no key left it runs the
+      function by name, as the palette does. The right-click menu,
+      Ctrl+click (tag) and the double click (view) go the same way.
+      `KeyPattern::sequence` writes a key as a macro does, with a test
+      that every default key reads back. The window's own keys (the
+      palette, the quick filter) and the compose menu's, which no
+      `bind` moves, stay keys. A kittest with `;` and V rebound fails
+      on the old menus. rmut-egui.1 says so. Not touched: the modern
+      look's hint chips and the classic help line still show and
+      click the default keys (they are mutt's fixed `$help` text)
+- [ ] Started from the desktop with no mailbox found, the window
+      writes its error to stderr and exits: no window, nothing seen.
+      It should open and say what it says in the terminal
 
 ## R140: try it, a welcome, one search, nothing left out (done, 2.44.0; asked for by name, 2026-12-07)
 
@@ -4936,10 +4955,11 @@ them to what exists.
       rmut-egui.1 says it opens "the one rmut(1) would". One
       function in `rmut-front` for both, and a test
       Done in R141
-- [ ] The window's menus queue default keys (the Tagged menu `;d`,
+- [x] The window's menus queue default keys (the Tagged menu `;d`,
       the Thread menu `<alt+v>`): a `bind` that moves `;` or Alt+v
       makes an item run something else. They should run the function
       by name, as the palette does; a kittest with a rebound key
+      Done in R141
 - [ ] rmut.1 `[mail] folder` cites an imported
       `"<save-message>=archive<enter>"` macro landing correctly, while
       the importer says macros naming mutt functions do not translate:

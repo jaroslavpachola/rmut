@@ -80,6 +80,34 @@ impl KeyPattern {
     }
 }
 
+impl KeyPattern {
+    /// The key as a macro writes it (`d`, `<alt+v>`, `<enter>`), so
+    /// that [`parse_sequence`] reads it back as this key.
+    pub fn sequence(&self) -> String {
+        if self.mods == KeyModifiers::NONE
+            && let KeyCode::Char(c) = self.code
+            && c != '<'
+            && c != ' '
+        {
+            return c.to_string();
+        }
+        let mut out = String::from("<");
+        if self.mods.contains(KeyModifiers::CONTROL) {
+            out.push_str("ctrl+");
+        }
+        if self.mods.contains(KeyModifiers::ALT) {
+            out.push_str("alt+");
+        }
+        match self.code {
+            KeyCode::Char(' ') => out.push_str("space"),
+            KeyCode::Char(c) => out.push(c),
+            code => out.push_str(&KeyPattern::plain(code).display().to_lowercase()),
+        }
+        out.push('>');
+        out
+    }
+}
+
 fn strip_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
     (s.len() >= prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix))
         .then(|| &s[prefix.len()..])
@@ -1069,5 +1097,20 @@ mod tests {
             &HashMap::new(),
         );
         assert_eq!(map.lookup_index(&ev), Some(Function::Flag));
+    }
+
+    #[test]
+    fn a_key_reads_back_from_its_sequence() {
+        let all = index_defaults()
+            .into_iter()
+            .map(|(k, _)| k)
+            .chain(pager_defaults().into_iter().map(|(k, _)| k))
+            .chain([KeyPattern::ch('<'), KeyPattern::plain(KeyCode::F(5))]);
+        for key in all {
+            let seq = key.sequence();
+            let back = parse_sequence(&seq).unwrap_or_else(|| panic!("{seq} does not parse"));
+            assert_eq!(back.len(), 1, "{seq}");
+            assert!(key.matches(&back[0]), "{seq} reads back as {:?}", back[0]);
+        }
     }
 }
