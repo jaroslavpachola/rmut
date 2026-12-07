@@ -4199,13 +4199,15 @@ fn the_help_opens_on_f1_and_gives_the_screen_back() {
     assert!(matches!(harness.state().mode, Mode::Guide { .. }));
     // The page's title, and its place in the tree.
     assert_eq!(harness.query_all_by_label("About this help").count(), 2);
-    harness.get_by_label("The index").click();
+    // The tree follows the open page (About, at its end): the page
+    // above it is in view.
+    harness.get_by_label("The window's files").click();
     harness.run();
     let page_id = |h: &egui_kittest::Harness<'_, Gui>| match &h.state().mode {
         Mode::Guide { view, .. } => h.state().guide.pages.pages[view.page].id.clone(),
         _ => panic!("the help"),
     };
-    assert_eq!(page_id(&harness), "keys-index");
+    assert_eq!(page_id(&harness), "ref-window-files");
     let state = harness.state_mut();
     press(state, "/mouse");
     key(state, KeyCode::Enter);
@@ -4213,7 +4215,7 @@ fn the_help_opens_on_f1_and_gives_the_screen_back() {
     assert_eq!(page_id(&harness), "keys-window");
     harness.get_by_label("Back").click();
     harness.run();
-    assert_eq!(page_id(&harness), "keys-index");
+    assert_eq!(page_id(&harness), "ref-window-files");
 }
 
 /// R138: F1 opens the page for what is on screen: a pattern prompt

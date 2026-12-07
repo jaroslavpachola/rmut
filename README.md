@@ -125,8 +125,8 @@ just install-desktop                   # and a menu entry for it
 [crates/rmut-egui/dist](crates/rmut-egui/dist), pinning `Exec` to the
 installed binary because a desktop session rarely carries
 `~/.cargo/bin` on its `PATH`; a packager installs the file as it
-stands. The entry claims no `mailto:` handler on purpose: the window
-takes a mailbox, not a draft, and `mailto:` is the terminal binary's. The
+stands. The entry offers the window as the desktop's `mailto:`
+handler: a link starts its draft over the mailbox that would open. The
 window's own options and its `[gui]` settings (font, colors, the
 built-in or embedded Neovim editor, inline images) are in
 [rmut-egui(1)](docs/rmut-egui.1).
@@ -281,7 +281,8 @@ open account, or the filesystem for a local maildir. `T` shows only
 the subscribed folders (LSUB) and back; `imap_list_subscribed = true`
 starts the browser that way. Messages are mirrored into a cache maildir
 under `~/.cache/rmut/imap/` (headers up front, full bodies fetched on
-first view), so the index is fast and old mail reopens offline. `$`
+first view), so the index is fast and a message read once opens
+from the cache. `$`
 pushes your changes to the server (flags via UID STORE, deletes via
 EXPUNGE). New mail is announced by **IDLE** (RFC 2177, on a second
 connection) and shows up within a second; when the server doesn't

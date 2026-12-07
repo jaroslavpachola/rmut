@@ -132,6 +132,136 @@ pub struct Page {
 /// section: (id, section, text).
 const WRITTEN: &[(&str, Section, &str)] = &[
     (
+        "start-welcome",
+        Section::Start,
+        include_str!("../guide/start-welcome.md"),
+    ),
+    (
+        "start-window",
+        Section::Start,
+        include_str!("../guide/start-window.md"),
+    ),
+    (
+        "start-account",
+        Section::Start,
+        include_str!("../guide/start-account.md"),
+    ),
+    (
+        "start-reading",
+        Section::Start,
+        include_str!("../guide/start-reading.md"),
+    ),
+    (
+        "start-writing",
+        Section::Start,
+        include_str!("../guide/start-writing.md"),
+    ),
+    (
+        "start-finding",
+        Section::Start,
+        include_str!("../guide/start-finding.md"),
+    ),
+    (
+        "howto-tags",
+        Section::HowTo,
+        include_str!("../guide/howto-tags.md"),
+    ),
+    (
+        "howto-threads",
+        Section::HowTo,
+        include_str!("../guide/howto-threads.md"),
+    ),
+    (
+        "howto-filing",
+        Section::HowTo,
+        include_str!("../guide/howto-filing.md"),
+    ),
+    (
+        "howto-deleting",
+        Section::HowTo,
+        include_str!("../guide/howto-deleting.md"),
+    ),
+    (
+        "howto-undo",
+        Section::HowTo,
+        include_str!("../guide/howto-undo.md"),
+    ),
+    (
+        "howto-flags",
+        Section::HowTo,
+        include_str!("../guide/howto-flags.md"),
+    ),
+    (
+        "howto-attachments",
+        Section::HowTo,
+        include_str!("../guide/howto-attachments.md"),
+    ),
+    (
+        "howto-addresses",
+        Section::HowTo,
+        include_str!("../guide/howto-addresses.md"),
+    ),
+    (
+        "howto-identities",
+        Section::HowTo,
+        include_str!("../guide/howto-identities.md"),
+    ),
+    (
+        "howto-imap",
+        Section::HowTo,
+        include_str!("../guide/howto-imap.md"),
+    ),
+    (
+        "howto-lists",
+        Section::HowTo,
+        include_str!("../guide/howto-lists.md"),
+    ),
+    (
+        "howto-html",
+        Section::HowTo,
+        include_str!("../guide/howto-html.md"),
+    ),
+    (
+        "howto-pgp",
+        Section::HowTo,
+        include_str!("../guide/howto-pgp.md"),
+    ),
+    (
+        "howto-notmuch",
+        Section::HowTo,
+        include_str!("../guide/howto-notmuch.md"),
+    ),
+    (
+        "howto-triage",
+        Section::HowTo,
+        include_str!("../guide/howto-triage.md"),
+    ),
+    (
+        "howto-keys",
+        Section::HowTo,
+        include_str!("../guide/howto-keys.md"),
+    ),
+    (
+        "howto-look",
+        Section::HowTo,
+        include_str!("../guide/howto-look.md"),
+    ),
+    (
+        "howto-editor",
+        Section::HowTo,
+        include_str!("../guide/howto-editor.md"),
+    ),
+    (
+        "howto-print",
+        Section::HowTo,
+        include_str!("../guide/howto-print.md"),
+    ),
+    (
+        "howto-command-line",
+        Section::HowTo,
+        include_str!("../guide/howto-command-line.md"),
+    ),
+    (
         "keys-window",
         Section::Keys,
         include_str!("../guide/keys-window.md"),
@@ -798,12 +928,31 @@ mod tests {
     pub(crate) fn context_parts() -> (Keymap, Vec<Screen>) {
         let empty = std::collections::HashMap::new();
         let (keymap, _) = Keymap::with_config(&empty, &empty, &empty, &empty);
-        let screens = vec![Screen {
+        // The window's screens (rmut-egui's paint::guide_screens), so
+        // links to their pages resolve here as they do there.
+        let mut screens = vec![Screen {
             id: "book",
             title: "The address book",
             about: "What rmut knows.",
             help: crate::book::HELP,
         }];
+        for id in [
+            "compose",
+            "attach",
+            "postponed",
+            "urls",
+            "folders",
+            "files",
+            "triage",
+            "editor",
+        ] {
+            screens.push(Screen {
+                id,
+                title: id,
+                about: "",
+                help: "q:Back",
+            });
+        }
         (keymap, screens)
     }
 
@@ -837,6 +986,21 @@ mod tests {
             name: "zoom-reset",
             describe: "usual size",
             keys: "Ctrl+0",
+        },
+        Extra {
+            name: "preferences",
+            describe: "the preferences",
+            keys: "",
+        },
+        Extra {
+            name: "about",
+            describe: "about",
+            keys: "",
+        },
+        Extra {
+            name: "choose-files",
+            describe: "the file chooser",
+            keys: "",
         },
     ];
 
@@ -1054,6 +1218,29 @@ mod tests {
         for prompt in &prompts {
             let page = prompt_page(prompt);
             assert!(g.target(0, page).is_some(), "{page}");
+        }
+    }
+
+    /// R139: the search finds a task by the words a reader would use,
+    /// its page among the first hits.
+    #[test]
+    fn the_search_finds_a_task() {
+        let g = guide();
+        for (query, page) in [
+            ("attach a file", "howto-attachments"),
+            ("undo", "howto-undo"),
+            ("encrypt", "howto-pgp"),
+            ("trash", "howto-deleting"),
+            ("alias", "howto-addresses"),
+            ("password", "start-account"),
+        ] {
+            let hits = g.search(query);
+            let top: Vec<&str> = hits
+                .iter()
+                .take(5)
+                .map(|h| g.pages[h.page].id.as_str())
+                .collect();
+            assert!(top.contains(&page), "{query}: {top:?}");
         }
     }
 

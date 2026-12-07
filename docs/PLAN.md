@@ -4821,20 +4821,54 @@ feature not there is not written about), keys and settings never
 spelled out but named (`{key:..}`, `{set:..}`), so the check holds
 them to what exists.
 
-- [ ] Getting started, six pages: welcome (what rmut is, the two
+- [x] Getting started, six pages: welcome (what rmut is, the two
       looks), the parts of the window, setting up your mail (the
       config file, an IMAP and SMTP account, a password command,
       importing a muttrc), reading, writing, finding
-- [ ] How to, twenty pages: tag and act on many; threads; save, copy
+      Done: `start-*.md`, written by four writers in parallel from one
+      brief (every fact from the man pages or the code, keys and
+      settings named, generic example data), then checked: every
+      claim spot-checked against the code (config keys and defaults,
+      the undo limits, the address files), no table row out of step
+- [x] How to, twenty pages: tag and act on many; threads; save, copy
       and file; delete, purge and the trash; undo; flags and labels;
       attachments in and out; the address book, aliases and the
       history; identities and hooks; IMAP offline and new mail;
       mailing lists; HTML mail and images; PGP; notmuch; triage; keys
       and macros; colors and the look; the editor; printing; the
       command line and mailto:
-- [ ] Each page reviewed against its sources; the guide's check
+      Done: `howto-*.md`, 26 written pages in all (about 2,500 lines)
+- [x] Each page reviewed against its sources; the guide's check
       passes over all of them; the search finds a task by its words
       (a test with a few: "attach a file", "undo", "encrypt")
+      Done: `the_search_finds_a_task`; the window's tree now scrolls to
+      the open page (F1 on the index opens a page far down it). Found
+      by the writers and fixed, the sources being wrong: the README
+      said the desktop entry claims no mailto: handler (it does) and
+      that "old mail reopens offline" (opening a folder connects; a
+      message read once opens from the cache); rmut-egui.1 and the
+      Preferences dialog said keys are bound "in the muttrc" (they are
+      bound in `[keys.*]` or at `:`; a muttrc only through
+      `--import-muttrc`); rmut-egui.1 listed four of the nine
+      terminals tried and said `u` takes a notification's Mark read
+      back (it is undo, `z`); rmut.1's list of what `;` reaches left
+      out Y, the decode and decrypt saves and copies, and Ctrl+K.
+      Found and not fixed: see below
+- [ ] The window, with no mailbox named and none configured, gives up
+      ("no mailbox configured", `boot::default_mailbox`) where the
+      terminal goes on to $MAIL, ~/Maildir, ~/Mail and the spool;
+      rmut-egui.1 says it opens "the one rmut(1) would". One
+      function in `rmut-front` for both, and a test
+- [ ] The window's menus queue default keys (the Tagged menu `;d`,
+      the Thread menu `<alt+v>`): a `bind` that moves `;` or Alt+v
+      makes an item run something else. They should run the function
+      by name, as the palette does; a kittest with a rebound key
+- [ ] rmut.1 `[mail] folder` cites an imported
+      `"<save-message>=archive<enter>"` macro landing correctly, while
+      the importer says macros naming mutt functions do not translate:
+      check which is true and fix the other
+- [ ] rmut.1's SYNOPSIS leaves out `--read-only`, `--help`,
+      `--version` and `-w` of `--import-muttrc`, which main.rs takes
 
 ## R138: the man pages in the help, and help where you are (done, 2.42.0; asked for by name, 2026-12-07)
 
@@ -6549,6 +6583,11 @@ scenario_password_command_in_the_open.
 ## Still open inside rounds marked done
 
 Easy to lose under a (done, x.y) heading:
+
+- R139: four found while writing the help: the window's missing
+  fallback mailboxes, menu items that queue default keys, rmut.1's
+  `<save-message>` macro claim, rmut.1's SYNOPSIS (items at the end of
+  the round)
 
 - R138: `set NAME?` (rmut_core::command::query) reads an optional flag
   left unset as off (`FlagOpt` with `unwrap_or(false)`), so

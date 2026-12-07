@@ -164,11 +164,16 @@ never in the hand-written configuration; a dialog closed with nothing
 changed writes nothing. Reset to defaults puts back the built-in
 settings at once. In the modern look its Keys
 section lists the keys in force, the index's, the message's and the
-window's own, narrowed by what is typed; they are changed with
+window's own, narrowed by what is typed; they are changed in
+.B [keys.index]
+and
+.B [keys.pager]
+of the configuration, or for a session with
 .B bind
 and
 .B macro
-lines in the muttrc, as in mutt.
+at the : prompt (a muttrc's come in through
+.BR "rmut \-\-import\-muttrc" ).
 .TP
 .B Attaching
 On the compose menu a Draft menu joins the menu bar; its
@@ -291,8 +296,8 @@ desktop notification, unless
 is set (that command runs instead). It names up to three of the new
 messages by sender and subject. A click on it, or its Open button,
 brings the window forward on the first of them; Mark read marks
-those messages read (one
-.B u
+those messages read (one undo,
+.BR z ,
 takes it back), leaving older unread mail alone. A newer
 notification replaces the last one. Without a session bus,
 .B notify\-send
@@ -390,7 +395,9 @@ The emulator that hosts
 .B !
 commands and terminal viewers
 .RB ( $TERMINAL ,
-then foot, alacritty, kitty, xterm).
+then foot, alacritty, kitty, gnome-terminal, konsole,
+xfce4-terminal, terminator, xterm, x-terminal-emulator: the first
+installed).
 .TP
 .BR background ", " foreground
 The canvas and its default ink, as color names or

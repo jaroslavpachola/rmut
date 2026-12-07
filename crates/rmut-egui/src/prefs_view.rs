@@ -351,8 +351,9 @@ fn keys_section(ui: &mut egui::Ui, look: &Look, filter: &mut String, groups: &[K
     });
     ui.label(
         RichText::new(
-            "Keys are bound in the muttrc, with bind and macro lines, as in mutt; \
-             what is shown here is what they come to.",
+            "Keys are bound in [keys.index] and [keys.pager] of the configuration, \
+             or with bind and macro at the : prompt; what is shown here is what \
+             they come to.",
         )
         .color(look.weak)
         .size(12.0),

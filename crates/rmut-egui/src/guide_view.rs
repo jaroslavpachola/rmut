@@ -133,6 +133,7 @@ pub fn draw(gui: &mut Gui, ui: &mut egui::Ui, look: &Look, size: f32) {
         let page_at = view.page;
         let anchor = view.anchor.clone();
         let tree_width = 230.0;
+        let tree_follows = gui.guide.drawn != Some(page_at);
         ui.horizontal_top(|ui| {
             // The tree.
             egui::ScrollArea::vertical()
@@ -160,16 +161,20 @@ pub fn draw(gui: &mut Gui, ui: &mut egui::Ui, look: &Look, size: f32) {
                                     });
                                     first = false;
                                 }
-                                let picked = ui
+                                let item = ui
                                     .push_id(("guide-tree-page", i), |ui| {
                                         ui.selectable_label(
                                             i == page_at,
                                             RichText::new(&page.title).size(size),
                                         )
                                     })
-                                    .inner
-                                    .clicked();
-                                if picked {
+                                    .inner;
+                                // A page opened elsewhere (F1, a link)
+                                // is brought into view in the tree.
+                                if i == page_at && tree_follows {
+                                    item.scroll_to_me(Some(egui::Align::Center));
+                                }
+                                if item.clicked() {
                                     click = Some(Click::Page(i));
                                 }
                             }
