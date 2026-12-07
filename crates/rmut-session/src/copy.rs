@@ -280,6 +280,49 @@ impl Session {
         }
     }
 
+    /// R136: the address book's `d` on a history entry: the address
+    /// out of the history (a typo once sent stays otherwise).
+    pub fn forget_address(&mut self, addr: &str) {
+        let Some(path) = self.config.address_history_path() else {
+            self.error("address_history is off: nothing is kept");
+            return;
+        };
+        let mut history = rmut_core::addresses::History::load(&path);
+        if !history.forget(addr) {
+            self.error(format!("{addr} is not in the address history"));
+            return;
+        }
+        match history.save(&path, rmut_core::addresses::now()) {
+            Ok(()) => self.note(format!("forgot {addr}")),
+            Err(err) => self.error(format!("cannot write the address history: {err:#}")),
+        }
+    }
+
+    /// R136: the address book's `d` on an alias: mutt's unalias, out
+    /// of the alias file.
+    pub fn remove_alias(&mut self, nick: &str) {
+        match alias::remove_from(self.config.mail.alias_file.as_deref(), &[nick.to_string()]) {
+            Ok(0) => self.error("no such alias"),
+            Ok(_) => self.note(format!("removed alias {nick}")),
+            Err(err) => self.error(format!("cannot rewrite the alias file: {err:#}")),
+        }
+    }
+
+    /// R136: the address book's `a`: create-alias with the address
+    /// known, as mutt's query menu calls mutt_create_alias with the
+    /// entry's address; "Alias as: " is the one question.
+    pub fn ask_alias_of(&self, address: &str) -> crate::ask::Ask {
+        crate::ask::Ask::Line {
+            label: "Alias as: ".into(),
+            prefill: alias::nick_for(address),
+            wants: crate::ask::Wants::Other,
+            what: crate::ask::LineAsk::AliasNick {
+                offer: Vec::new(),
+                addr: Some(address.to_string()),
+            },
+        }
+    }
+
     /// Pipe the raw message to a shell command, like mutt's |. With
     /// `;` the tagged messages are concatenated into one run of the
     /// command, which is what mutt does with $pipe_split unset.

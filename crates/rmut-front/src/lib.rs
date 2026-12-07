@@ -4,6 +4,7 @@
 //! session into rows of text. Nothing in here draws.
 
 pub mod attach;
+pub mod book;
 pub mod compose;
 pub mod copy;
 pub mod derived;

@@ -144,15 +144,29 @@ pub fn remove_from(configured: Option<&str>, nicks: &[String]) -> anyhow::Result
     Ok(removed)
 }
 
-/// Completion candidates for a partial address (R130): the aliases
-/// whose nick `word` begins, or a word of whose expansion it begins;
-/// then the address history's people it begins a word of (in the name
-/// or the address), most used first; then query_command's answers.
-/// Case and accents aside; an address offered once, by whichever
-/// comes first. `sort` is mutt's $sort_alias over the aliases:
-/// "address" (by the expansion; the default), "alias" (by nick;
-/// "unsorted" reads the same, the file being a map), with "reverse-"
-/// flipping either.
+/// Where an address in the address book comes from (R136).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// An alias, by its nick.
+    Alias(String),
+    /// The address history: mail sent to it.
+    History,
+    /// query_command's answer.
+    Query,
+}
+
+/// One address rmut knows (R136): as it goes into a To line, where it
+/// is from, and how many messages went to it (0 for a group alias or
+/// one never written to).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Known {
+    pub address: String,
+    pub source: Source,
+    pub sent: u32,
+}
+
+/// Completion candidates for a partial address (R130): the addresses
+/// of [`book`].
 pub fn complete(
     word: &str,
     aliases: &HashMap<String, String>,
@@ -161,11 +175,38 @@ pub fn complete(
     query_command: Option<&str>,
     sort: Option<&str>,
 ) -> Vec<String> {
+    book(word, aliases, history, now, query_command, sort)
+        .into_iter()
+        .map(|known| known.address)
+        .collect()
+}
+
+/// What rmut knows that `word` matches (R130's Tab, R136's address
+/// book): the aliases whose nick `word` begins, or a word of whose
+/// expansion it begins; then the address history's people it begins
+/// a word of (in the name or the address), most used first; then
+/// query_command's answers. Case and accents aside; an address
+/// offered once, by whichever comes first. An empty word is every
+/// alias and every address in the history, and runs no query. `sort`
+/// is mutt's $sort_alias over the aliases: "address" (by the
+/// expansion; the default), "alias" (by nick; "unsorted" reads the
+/// same, the file being a map), with "reverse-" flipping either.
+pub fn book(
+    word: &str,
+    aliases: &HashMap<String, String>,
+    history: &crate::addresses::History,
+    now: i64,
+    query_command: Option<&str>,
+    sort: Option<&str>,
+) -> Vec<Known> {
     use crate::addresses::{fold, word_starts};
     let folded = fold(word.trim());
+    let every = folded.is_empty();
     let mut hits: Vec<(&String, &String)> = aliases
         .iter()
-        .filter(|(nick, expansion)| fold(nick).starts_with(&folded) || word_starts(expansion, word))
+        .filter(|(nick, expansion)| {
+            every || fold(nick).starts_with(&folded) || word_starts(expansion, word)
+        })
         .collect();
     let crate::config::SortSpec { reverse, key, .. } =
         crate::config::SortSpec::parse(sort.unwrap_or("address"));
@@ -176,32 +217,47 @@ pub fn complete(
     if reverse {
         hits.reverse();
     }
+    // How often one address was written to; a group is none.
+    let sent_to = |addrs: &[String]| match addrs {
+        [one] => history.find(one).map_or(0, |e| e.count),
+        _ => 0,
+    };
     let mut seen = std::collections::HashSet::new();
-    let mut out: Vec<String> = Vec::new();
+    let mut out: Vec<Known> = Vec::new();
     // An address seen before (in an alias, or earlier in the list)
     // is not offered again; an alias is offered whole whatever it
     // shares, as it is the user's own.
-    let mut offer = |candidate: String, alias: bool, out: &mut Vec<String>| {
-        let addrs = crate::compose::addresses(&candidate);
+    let mut offer = |address: String, source: Source, out: &mut Vec<Known>| {
+        let addrs = crate::compose::addresses(&address);
+        let alias = matches!(source, Source::Alias(_));
         let fresh = addrs
             .iter()
             .any(|a| !seen.contains(&a.to_ascii_lowercase()));
         if alias || fresh || addrs.is_empty() {
             seen.extend(addrs.iter().map(|a| a.to_ascii_lowercase()));
-            if !out.contains(&candidate) {
-                out.push(candidate);
+            if !out.iter().any(|k| k.address == address) {
+                let sent = sent_to(&addrs);
+                out.push(Known {
+                    address,
+                    source,
+                    sent,
+                });
             }
         }
     };
-    for (_, expansion) in hits {
-        offer(expansion.clone(), true, &mut out);
+    for (nick, expansion) in hits {
+        offer(expansion.clone(), Source::Alias(nick.clone()), &mut out);
     }
-    for entry in history.matching(word, now) {
-        offer(entry.mailbox(), false, &mut out);
+    let people = match every {
+        true => history.ranked(now),
+        false => history.matching(word, now),
+    };
+    for entry in people {
+        offer(entry.mailbox(), Source::History, &mut out);
     }
-    if let Some(command) = query_command {
+    if let Some(command) = query_command.filter(|_| !every) {
         for found in query(command, word) {
-            offer(found, false, &mut out);
+            offer(found, Source::Query, &mut out);
         }
     }
     out
@@ -321,6 +377,53 @@ mod tests {
             "an alias's expansion is searched too"
         );
         assert!(complete("etr", &map, &history, now, None, None).is_empty());
+    }
+
+    /// R136: the address book is what Tab offers, each entry saying
+    /// where it is from and how often it was written to; an empty word
+    /// lists every alias and every address in the history.
+    #[test]
+    fn the_book_says_where_each_address_is_from() {
+        let map = parse(
+            "alias boss Jana Svobodova <jana@example.com>\nalias team a@example.com, b@example.com\n",
+        );
+        let now = 100 * 86_400;
+        let mut history = History::default();
+        history.floor("Jana S", "jana@example.com", 9, now);
+        history.floor("Novák, Petr", "petr@example.com", 5, now);
+        let jana = book("jana", &map, &history, now, None, None);
+        assert_eq!(
+            jana,
+            [Known {
+                address: "Jana Svobodova <jana@example.com>".into(),
+                source: Source::Alias("boss".into()),
+                sent: 9,
+            }]
+        );
+        // The query would answer, but an empty word runs none.
+        let query = "printf 'found\\nq@example.com\\n'";
+        assert_eq!(book("q", &map, &history, now, Some(query), None).len(), 1);
+        let all = book("", &map, &history, now, Some(query), None);
+        let shown: Vec<(&str, &Source, u32)> = all
+            .iter()
+            .map(|k| (k.address.as_str(), &k.source, k.sent))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (
+                    "Jana Svobodova <jana@example.com>",
+                    &Source::Alias("boss".into()),
+                    9
+                ),
+                (
+                    "a@example.com, b@example.com",
+                    &Source::Alias("team".into()),
+                    0
+                ),
+                ("\"Novák, Petr\" <petr@example.com>", &Source::History, 5),
+            ]
+        );
     }
 
     #[test]

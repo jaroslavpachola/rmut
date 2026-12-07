@@ -21,7 +21,6 @@ const FOLDERS_HELP: &str = "q:Back j/k:Move Enter:Open c:Browse C:Create d:Del r
 const COMPOSE_HELP: &str = "y:Send e:Edit Enter:View t:To c:Cc b:Bcc s:Subj a:Attach A:AttMsg n:New D:Detach d:Desc ^T:Type ^O:Name u:Unlink K/J:Move w:Write i:Spell f:Fcc p:PGP M:Markdown P:Postpone q:Quit";
 const HELP_HELP: &str = "q:Back j/k:Scroll Space/-:Page";
 const POSTPONED_HELP: &str = "q:Back j/k:Move Enter:Recall d:Del u:Undel";
-const QUERY_HELP: &str = "q:Back j/k:Move Enter:Compose";
 const URLS_HELP: &str = "q:Back j/k:Move Enter:Open y:Copy";
 const FILES_HELP: &str = "q:Back j/k:Move Enter:Select t:Tag c:Chdir";
 
@@ -91,7 +90,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Mode::Compose { .. } => COMPOSE_HELP,
         Mode::Folders(_) => FOLDERS_HELP,
         Mode::Postponed { .. } => POSTPONED_HELP,
-        Mode::Query { .. } => QUERY_HELP,
+        Mode::Query { .. } => rmut_front::book::HELP,
         Mode::Urls { .. } => URLS_HELP,
         Mode::Help { .. } => HELP_HELP,
         Mode::Files { .. } => FILES_HELP,
@@ -164,7 +163,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 sel,
                 deleted,
             } => draw_postponed(frame, content_area, drafts, *sel, deleted, &app.theme),
-            Mode::Query { results, sel } => draw_list(frame, content_area, results, *sel),
+            Mode::Query { book } => draw_list(frame, content_area, &book.rows(), book.sel),
             Mode::Urls { urls, sel, .. } => {
                 draw_list(frame, content_area, urls, *sel);
                 // Each entry is a link itself, after its number, on the
@@ -710,7 +709,9 @@ fn draw_status_bar(frame: &mut Frame, area: Rect, app: &App, content_height: u16
         Mode::Postponed { drafts, .. } => {
             format!("---rmut: postponed drafts [Found:{}]", drafts.len())
         }
-        Mode::Query { results, .. } => format!("---rmut: query results [Found:{}]", results.len()),
+        Mode::Query { book } => {
+            format!("---rmut: address book [Found:{}]", book.entries.len())
+        }
         Mode::Urls { urls, .. } => format!("---rmut: links [URLs:{}]", urls.len()),
         Mode::Help { .. } => "---rmut: help".to_string(),
         Mode::Triage { review } => review.status(),

@@ -4,36 +4,41 @@
 use super::*;
 
 impl App {
-    /// `Q` submitted: run query_command and list what it found.
+    /// `Q` submitted: the address book for the query (R136).
     pub(super) fn run_query(&mut self, input: &str) {
-        if input.is_empty() {
-            return;
+        match rmut_front::book::Book::open(&self.session, input) {
+            Ok(book) => self.mode = Mode::Query { book },
+            Err(said) => self.note(said),
         }
-        let Some(command) = self.session.config.mail.query_command.clone() else {
-            return;
-        };
-        let results = alias::query(&command, input);
-        if results.is_empty() {
-            self.note("query returned nothing");
-            return;
-        }
-        self.mode = Mode::Query { results, sel: 0 };
     }
 
     pub(super) fn handle_query_key(&mut self, key: KeyEvent) {
-        let Mode::Query { results, sel } = &mut self.mode else {
+        use rmut_front::book::BookKey;
+        let Mode::Query { book } = &mut self.mode else {
             return;
         };
-        match rmut_front::list::key(key.code, sel, results.len(), Some('m')) {
-            rmut_front::list::ListKey::Stay => {}
-            rmut_front::list::ListKey::Close => self.mode = Mode::Index,
-            rmut_front::list::ListKey::Pick(at) => {
-                let addr = results[at].clone();
+        match rmut_front::book::key(book, &self.session, key.code) {
+            BookKey::Stay => {}
+            BookKey::Close => self.mode = Mode::Index,
+            BookKey::Compose(addr) => {
                 self.mode = Mode::Index;
                 // The normal compose chain, with To prefilled.
                 let ask = self.session.start_compose_to(&addr);
                 self.open_ask(ask);
             }
+            BookKey::Ask(ask) => self.open_ask(Some(ask)),
+            BookKey::Prompt(prompt) => self.prompt = Some(prompt),
+            BookKey::Say(said) => self.note(said),
+        }
+    }
+
+    /// The address book read again once a question about it is
+    /// answered (an alias made, an entry gone).
+    pub(super) fn refresh_book(&mut self) {
+        if self.prompt.is_none()
+            && let Mode::Query { book } = &mut self.mode
+        {
+            book.refresh(&self.session);
         }
     }
 

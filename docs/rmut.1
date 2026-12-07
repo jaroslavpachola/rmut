@@ -534,8 +534,22 @@ message (an empty mailbox, or exec create\-alias at the : prompt) the
 address comes first, Tab completing it, then the nick.
 .TP
 .B Q
-look up addresses with query_command: the matches list in a menu,
-Enter starts a message to the picked address
+the address book: the aliases and the address history (see
+.BR address_history )
+that the query matches, as Tab matches them, then query_command's answers
+when it is set; an empty query lists every alias and every address
+written to, and runs no command. Each row says whether it is an alias
+(and its nick) and how many messages went to it. In the list, Enter
+or
+.B m
+starts a message to the entry,
+.B a
+makes an alias of it ("Alias as: "),
+.B d
+asks before it forgets a history entry (a typo once sent) or removes
+an alias from the alias file (Enter is no), and
+.B q
+leaves
 .TP
 .B X
 notmuch search: the query goes to
@@ -1239,8 +1253,10 @@ Default target offered by
 along as a message/rfc822 part, mutt's mime_forward).
 .TP
 .B query_command
-External address lookup for Tab completion at the To prompt (%s is
-the word, or it is appended), e.g. "khard email \-\-parsable %s".
+External address lookup for Tab completion at the To prompt and for
+the address book on
+.B Q
+(%s is the word, or it is appended), e.g. "khard email \-\-parsable %s".
 .TP
 .B alias_nudge
 rmut's own: when true, the third message sent to an address no alias

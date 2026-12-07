@@ -2440,11 +2440,18 @@ fn a_queried_address_survives_the_recall_question() {
         rmut_core::maildir::Flags::default(),
     )
     .unwrap();
-    let (_dir, mut gui) = fixture(&["one"]);
+    let (dir, mut gui) = fixture(&["one"]);
     gui.session.config.mail.postponed = Some(postponed.path().display().to_string());
+    // Never the user's own alias file.
+    gui.session.config.mail.alias_file = Some(dir.path().join("aliases").display().to_string());
+    let now = rmut_core::addresses::now();
+    let mut history = rmut_core::addresses::History::default();
+    history.record("Sam", "sam@example.com", now);
+    history
+        .save(&gui.session.config.address_history_path().unwrap(), now)
+        .unwrap();
     gui.mode = Mode::Query {
-        results: vec!["Sam <sam@example.com>".into()],
-        sel: 0,
+        book: rmut_front::book::Book::open(&gui.session, "sam").unwrap(),
     };
     key(&mut gui, KeyCode::Enter);
     press(&mut gui, "n");
@@ -4099,4 +4106,52 @@ fn the_mailbox_menu_learns_addresses() {
     harness.get_by_label("Mailbox").click();
     harness.run();
     assert!(harness.get_by_label(label).accesskit_node().is_disabled());
+}
+
+/// R136: Q with no query_command opens the address book over the
+/// history; its row says how often the address was written to, and
+/// d, y forgets it, the list read again.
+#[test]
+fn the_address_book_forgets_in_the_window() {
+    let (dir, mut gui) = fixture(&["one"]);
+    // Never the user's own alias file.
+    gui.session.config.mail.alias_file = Some(dir.path().join("aliases").display().to_string());
+    let path = gui.session.config.address_history_path().unwrap();
+    let now = rmut_core::addresses::now();
+    let mut history = rmut_core::addresses::History::default();
+    history.record("Sam Roe", "sam@exmaple.com", now);
+    history.record("Jane Doe", "jane@example.com", now);
+    history.record("Jane Doe", "jane@example.com", now);
+    history.save(&path, now).unwrap();
+    press(&mut gui, "Q");
+    assert!(gui.prompt.is_some(), "{:?}", gui.notice());
+    key(&mut gui, KeyCode::Enter);
+    let Mode::Query { book } = &gui.mode else {
+        panic!("the address book: {:?}", gui.notice());
+    };
+    assert_eq!(book.entries.len(), 2);
+    assert_eq!(
+        book.parts(0),
+        (
+            "Jane Doe".to_string(),
+            "jane@example.com \u{b7} 2 sent".to_string()
+        )
+    );
+    press(&mut gui, "j");
+    press(&mut gui, "d");
+    let Some(crate::app::Prompt::Key { label, .. }) = &gui.prompt else {
+        panic!("d asks");
+    };
+    assert_eq!(label, "Forget sam@exmaple.com? (y/n): ");
+    press(&mut gui, "y");
+    assert!(gui.prompt.is_none());
+    let Mode::Query { book } = &gui.mode else {
+        panic!("the address book stays");
+    };
+    assert_eq!(book.entries.len(), 1);
+    assert!(
+        rmut_core::addresses::History::load(&path)
+            .find("sam@exmaple.com")
+            .is_none()
+    );
 }

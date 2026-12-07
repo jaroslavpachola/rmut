@@ -142,6 +142,8 @@ pub enum KeyKind {
     /// R132: purge the drafts marked in the recall list on leaving
     /// it; Enter is yes, as $delete's ask is.
     PurgeDrafts { paths: Vec<std::path::PathBuf> },
+    /// R136: take an entry out of the address book; Enter is no.
+    Forget(crate::book::Forget),
 }
 
 impl KeyKind {
@@ -166,6 +168,8 @@ impl KeyKind {
             KeyKind::Ask(what) => what.choices(),
             KeyKind::PrintPart => yes_no("Print"),
             KeyKind::DeleteMailbox { .. } => yes_no("Delete"),
+            KeyKind::Forget(crate::book::Forget::Address(_)) => yes_no("Forget"),
+            KeyKind::Forget(crate::book::Forget::Alias(_)) => yes_no("Remove"),
             KeyKind::PurgeDrafts { .. } => {
                 let mut choices = yes_no("Purge");
                 choices[0].default = true;
@@ -688,7 +692,9 @@ mod tests {
     /// the history off, it says only that nothing matched.
     #[test]
     fn tab_with_nothing_learned_says_how_to_learn() {
-        let (_dir, mut s) = session(1);
+        let (dir, mut s) = session(1);
+        // Never the user's own alias file.
+        s.config.mail.alias_file = Some(dir.path().join("aliases").display().to_string());
         let to = |buf: &str| {
             Some(Prompt::line(
                 "To: ",

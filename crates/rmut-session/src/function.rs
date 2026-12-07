@@ -109,7 +109,7 @@ rmut_core::named_enum! {
         SidebarPrev => "sidebar-prev", "highlight the previous sidebar mailbox";
         SidebarOpen => "sidebar-open", "open the highlighted sidebar mailbox";
         CreateAlias => "create-alias", "add an address of the message to the alias file";
-        Query => "query", "look up addresses with query_command";
+        Query => "query", "the address book: aliases, addresses written to, query_command";
         Notmuch => "notmuch", "notmuch search into a read-only view";
         EnterCommand => "enter-command", "run a config command (set/bind/macro/color/...)";
         Shell => "shell-escape", "run a shell command";
@@ -235,7 +235,7 @@ pub enum FrontOp {
     Attachments,
     /// The folder browser.
     Folders,
-    /// `$query_command`, which is configured: ask for the terms.
+    /// The address book (R136): ask for the terms.
     Query,
     /// notmuch, which is not disabled: ask for the query.
     Notmuch,
@@ -512,13 +512,7 @@ impl Session {
                 }
                 return Outcome::Front(FrontOp::TagPrefix);
             }
-            Query => {
-                if self.config.mail.query_command.is_none() {
-                    self.error("no query_command configured");
-                    return Outcome::Done;
-                }
-                return Outcome::Front(FrontOp::Query);
-            }
+            Query => return Outcome::Front(FrontOp::Query),
             Notmuch => {
                 if self.config.mail.notmuch == Some(false) {
                     self.error("notmuch is disabled in the config");

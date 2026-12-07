@@ -19,7 +19,7 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 use rmut_core::config::Config;
 use rmut_core::notice::{MessageLine, Notice, NoticeSink};
 use rmut_core::pattern::{self, Pattern};
-use rmut_core::{alias, command, message};
+use rmut_core::{command, message};
 use rmut_front::compose::{Shown, View, run_file_filter};
 use rmut_front::{EscPrefix, KeyCode, KeyEvent, KeyModifiers};
 use rmut_session::{
@@ -73,10 +73,9 @@ pub enum Mode {
         /// The drafts marked with `d`, by index (R132).
         deleted: Vec<bool>,
     },
-    /// query_command results (`Q`); Enter composes to the pick.
+    /// The address book (`Q`, R136); Enter composes to the pick.
     Query {
-        results: Vec<String>,
-        sel: usize,
+        book: rmut_front::book::Book,
     },
     /// The message's links (`urls`): Enter opens one, y copies it.
     Urls {
@@ -284,6 +283,7 @@ impl App {
         let next = self.session.answer(answer);
         self.open_ask(next);
         self.leave_compose_without_draft();
+        self.refresh_book();
         if self.prompt.is_none() && matches!(&self.mode, Mode::Pager(p) if p.back.is_none()) {
             if self.session.selected_path() != before {
                 self.open_selected();

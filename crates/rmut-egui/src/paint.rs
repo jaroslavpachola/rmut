@@ -289,7 +289,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                 Mode::Edit { .. } => EDIT_HELP,
                 Mode::NvimEdit => NVIM_HELP,
                 Mode::Postponed { .. } => POSTPONED_HELP,
-                Mode::Query { .. } => QUERY_HELP,
+                Mode::Query { .. } => rmut_front::book::HELP,
                 Mode::Urls { .. } => URLS_HELP,
                 Mode::Files { .. } => FILES_HELP,
                 Mode::Triage { .. } => rmut_front::triage::HELP,
@@ -1171,7 +1171,7 @@ fn draw_list(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
         Mode::Postponed { drafts, sel, .. } => {
             (drafts.iter().map(|d| d.1.clone()).collect::<Vec<_>>(), *sel)
         }
-        Mode::Query { results, sel } => (results.clone(), *sel),
+        Mode::Query { book } => (book.rows(), book.sel),
         Mode::Urls { urls, sel, .. } => (urls.clone(), *sel),
         _ => return,
     };
@@ -1198,12 +1198,19 @@ fn draw_list(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
     {
         let response = match look.modern {
             true => {
-                // A query answer reads "name <address>": the name first.
-                let (name, address) = match text.rsplit_once(" <") {
-                    Some((name, rest)) if !name.trim().is_empty() => {
-                        (name.trim(), rest.trim_end_matches('>'))
-                    }
-                    _ => (text.as_str(), ""),
+                // An address book entry: the name first, then the
+                // address and what it is (R136).
+                let (name, address) = match &gui.mode {
+                    Mode::Query { book } => book.parts(i),
+                    // Any other row reading "name <address>": the
+                    // name first.
+                    _ => match text.rsplit_once(" <") {
+                        Some((name, rest)) if !name.trim().is_empty() => (
+                            name.trim().to_string(),
+                            rest.trim_end_matches('>').to_string(),
+                        ),
+                        _ => (text.clone(), String::new()),
+                    },
                 };
                 crate::lists::item(
                     ui,
@@ -1211,8 +1218,8 @@ fn draw_list(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
                     size,
                     &crate::lists::Item {
                         icon: Some((row_icon, look.weak)),
-                        title: name,
-                        detail: address,
+                        title: &name,
+                        detail: &address,
                         selected: i == sel,
                         mark: deleted.get(i).copied().unwrap_or(false).then_some((
                             icon::TRASH,
@@ -1241,7 +1248,7 @@ fn draw_list(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
     if let Some((i, open)) = clicked {
         match &mut gui.mode {
             Mode::Postponed { sel, .. } => *sel = i,
-            Mode::Query { sel, .. } => *sel = i,
+            Mode::Query { book } => book.sel = i,
             Mode::Urls { sel, .. } => *sel = i,
             _ => {}
         }
@@ -2749,7 +2756,6 @@ const COMPOSE_HELP: &str = "y:Send e:Edit Enter:View t:To c:Cc b:Bcc s:Subj a:At
 const POSTPONED_HELP: &str = "q:Back j/k:Move Enter:Recall d:Del u:Undel";
 const EDIT_HELP: &str = "Ctrl+Enter:Done Esc:Abandon (the draft is kept)";
 const NVIM_HELP: &str = "nvim owns the keyboard - :wq finishes, :q! abandons";
-const QUERY_HELP: &str = "q:Back j/k:Move Enter:Compose";
 const URLS_HELP: &str = "q:Back j/k:Move Enter:Open y:Copy";
 const FILES_HELP: &str = "q:Back j/k:Move Enter:Select t:Tag c:Chdir";
 const IMAGE_HELP: &str = "q:Back";

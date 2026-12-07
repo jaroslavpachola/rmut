@@ -2686,11 +2686,13 @@ fn what_only_a_front_end_can_do_comes_back_named() {
     ));
 }
 
+/// R136: with or without query_command, Q asks for the address book's
+/// query (it searches the aliases and the history too); until R136 it
+/// refused without one.
 #[test]
-fn an_unconfigured_query_says_so_instead_of_prompting() {
+fn a_query_asks_with_or_without_query_command() {
     let mut f = Fixture::new(&["one"]);
-    assert!(matches!(f.run("query"), Outcome::Done));
-    assert_eq!(f.log.last_text(), "no query_command configured");
+    assert!(matches!(front(f.run("query")), FrontOp::Query));
     f.session.config.mail.query_command = Some("lbdbq".into());
     assert!(matches!(front(f.run("query")), FrontOp::Query));
 }
@@ -5264,4 +5266,45 @@ fn a_first_start_learns_once() {
     assert!(rmut_core::addresses::History::load(&path).is_empty());
     f.session.learn_on_first_start();
     assert!(!f.session.learning());
+}
+
+/// R136: the address book forgets a history entry (the typo once
+/// sent) and removes an alias, saying so; one not there is said too.
+/// `a` on an entry asks "Alias as: " with the address known, and the
+/// nick ends it.
+#[test]
+fn the_address_book_forgets_and_aliases() {
+    let mut f = Fixture::with_config(&["Lunch on Friday?"], reply_config());
+    let aliases = f.session.dir.join("aliases");
+    fs::write(&aliases, "alias jane Jane Doe <jane@example.com>\n").unwrap();
+    f.session.config.mail.alias_file = Some(aliases.display().to_string());
+    let path = f.session.config.address_history_path().unwrap();
+    let now = rmut_core::addresses::now();
+    let mut history = rmut_core::addresses::History::default();
+    history.record("Sam", "sam@exmaple.com", now);
+    history.record("Sam", "sam@example.com", now);
+    history.save(&path, now).unwrap();
+
+    f.session.forget_address("sam@exmaple.com");
+    assert_eq!(f.log.last_text(), "forgot sam@exmaple.com");
+    let left = rmut_core::addresses::History::load(&path);
+    assert!(left.find("sam@exmaple.com").is_none());
+    assert!(left.find("sam@example.com").is_some());
+    f.session.forget_address("sam@exmaple.com");
+    assert!(f.log.last_text().contains("not in the address history"));
+
+    f.session.remove_alias("jane");
+    assert_eq!(f.log.last_text(), "removed alias jane");
+    assert!(rmut_core::alias::load(f.session.config.mail.alias_file.as_deref()).is_empty());
+    f.session.remove_alias("jane");
+    assert_eq!(f.log.last_text(), "no such alias");
+
+    let ask = Some(f.session.ask_alias_of("Sam <sam@example.com>"));
+    assert_eq!(ask_label(ask.as_ref().unwrap()), "Alias as: ");
+    let ask = f.answer_line(ask, "sam");
+    assert!(ask.is_none());
+    assert_eq!(
+        rmut_core::alias::load(f.session.config.mail.alias_file.as_deref())["sam"],
+        "Sam <sam@example.com>"
+    );
 }

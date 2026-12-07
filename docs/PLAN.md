@@ -4729,12 +4729,21 @@ is rmut's, as the history is.
       query) and how often it was written to. An empty word lists
       every alias and every history entry. Tab's `complete` becomes a
       view of it, its tests as they are. Unit tests
-- [ ] `Q` with no `query_command` asks "Query: " as before and lists
+      Done: `alias::Known` (address, `Source`, `sent`); a group alias
+      counts 0. The R130 tests pass unchanged; a new one for the
+      sources, the counts, and an empty word running no query
+- [x] `Q` with no `query_command` asks "Query: " as before and lists
       `book`; with one, its answers come after rmut's own (an empty
       query runs no command). Both front ends; the rows made once in
       `rmut-front`: the address, `alias NICK` for an alias, `N sent`
       for a count. "nothing found for X" when there is nothing
-- [ ] The list's keys, once in `rmut-front`: Enter and `m` compose to
+      Done: `rmut_front::book::Book` (`open`, `refresh`, `row`,
+      `parts`) in `Mode::Query` of both front ends; the window's modern
+      row has the name as its title and the address, the alias and
+      the count as its detail. The function no longer refuses without
+      a `query_command`: the session test that held the refusal now
+      holds the question, as the change means
+- [x] The list's keys, once in `rmut-front`: Enter and `m` compose to
       the entry (as now and as mutt's OP_MAIL), `a` makes an alias of
       it ("Alias as: " with the address known; an alias says it is one
       already), `d` asks "Forget ADDRESS?" for a history entry (the
@@ -4743,7 +4752,21 @@ is rmut's, as the history is.
       read again after an alias is made or an entry goes. The help
       line names the keys. Front tests, a session test for forgetting,
       a window test, and an e2e scenario
-- [ ] The man pages say all of it
+      Done: `book::key` and `book::answer_forget` (`KeyKind::Forget`,
+      the window's buttons Forget or Remove and Cancel);
+      `Session::forget_address`, `remove_alias`, `ask_alias_of`. Both
+      front ends read the book again after any answered question and
+      after a forget. A query's answers are kept, not asked for again,
+      and `d` on one says rmut does not keep it. Tests: front (rows,
+      keys, a kept answer), session, window, and the e2e scenario
+      `address_book`, which failed on the old code (no list without a
+      query_command). Found on the way: the front and window test
+      fixtures leave `alias_file` unset, so a test that reads aliases
+      without setting it reads the developer's own alias file; the
+      four tests here set it (see "Still open")
+- [x] The man pages say all of it
+      Done: rmut.1 under `Q` and `query_command`; rmut-egui.1 names the
+      address book among the lists
 
 ## R135: starting without knowing (done, 2.39.0; asked for by name, 2026-12-07)
 
@@ -6262,6 +6285,12 @@ scenario_password_command_in_the_open.
 ## Still open inside rounds marked done
 
 Easy to lose under a (done, x.y) heading:
+
+- R136: `testing::session` (rmut-front) and the window's `fixture`
+  leave `alias_file` unset, so a test that reads aliases without
+  setting it reads `$RMUT_ALIASES` or `~/.mutt/aliases` of whoever
+  runs it; the fixtures should point it into their temporary
+  directory
 
 - R42: next/previous-marked became next-tagged / previous-tagged in
   R100 (the tagged set, which is what was asked for; a deleted-mark

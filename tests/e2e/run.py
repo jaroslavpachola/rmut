@@ -2104,6 +2104,53 @@ def scenario_learning_from_the_start(tmp):
     r.close()
 
 
+def scenario_address_book(tmp):
+    """R136: Q with no query_command lists the aliases and the address
+    history (an empty query lists all), saying which is an alias and
+    how often each was written to; d forgets a typo once sent and
+    removes an alias, after a question; a makes an alias again; Enter
+    composes to the entry."""
+    md = make_maildir(tmp, "md")
+    write_msgs(md, ["jane"])
+    history = os.path.join(tmp, "data", "rmut", "addresses")
+    with open(history, "w") as f:
+        f.write("jane@example.com\tJane Doe\t3\t1772000000\n"
+                "sam@exmaple.com\tSam Roe\t1\t1772000000\n")
+    aliases = os.path.join(tmp, "no-aliases")
+    with open(aliases, "w") as f:
+        f.write("alias jane Jane Doe <jane@example.com>\n")
+    r = Rmut(md, base_env(tmp))
+    r.expect("Msgs:1")
+    r.keys(b"Q")
+    r.expect("Query:")
+    r.keys(b"\r")
+    r.expect("address book [Found:2]", "a:Alias d:Forget",
+             "Jane Doe <jane@example.com>  (alias jane, 3 sent)",
+             "Sam Roe <sam@exmaple.com>  (1 sent)")
+    r.keys(b"j")
+    r.keys(b"d")
+    r.expect("Forget sam@exmaple.com? (y/n)")
+    r.keys(b"y")
+    r.expect("forgot sam@exmaple.com", "[Found:1]")
+    assert "sam@exmaple.com" not in open(history).read()
+    r.keys(b"a")
+    r.expect("already an alias: jane")
+    r.keys(b"d")
+    r.expect("Remove alias jane? (y/n)")
+    r.keys(b"y")
+    r.expect("removed alias jane", "Jane Doe <jane@example.com>  (3 sent)")
+    assert "alias jane" not in open(aliases).read()
+    r.keys(b"a")
+    r.expect("Alias as: jane")
+    r.keys(b"\r")
+    r.expect("added: alias jane", "(alias jane, 3 sent)")
+    r.keys(b"\r")
+    r.expect("To: Jane Doe <jane@example.com>")
+    r.keys(b"\x07")
+    r.keys(b"q")
+    r.close()
+
+
 def scenario_alias_when_needed(tmp):
     """R131: Alt+a at To makes an alias of the address Tab filled in
     and gives the To line back; create-alias asks mutt's two questions
@@ -7106,6 +7153,7 @@ SCENARIOS = [
     scenario_learn_addresses,
     scenario_alias_when_needed,
     scenario_learning_from_the_start,
+    scenario_address_book,
     scenario_recall_list_deletes,
     scenario_enter_command,
     scenario_patterns_v3,

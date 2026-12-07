@@ -46,6 +46,13 @@ impl Gui {
                             self.session.clear_notice();
                         }
                     }
+                    KeyKind::Forget(what) => {
+                        if rmut_front::book::answer_forget(&what, key.code, &mut self.session) {
+                            self.refresh_book();
+                        } else {
+                            self.session.clear_notice();
+                        }
+                    }
                     KeyKind::DeleteMailbox { spec } => {
                         if key.code == KeyCode::Char('y') {
                             self.session.delete_folder(&spec);

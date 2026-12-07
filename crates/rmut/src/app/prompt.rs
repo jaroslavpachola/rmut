@@ -222,6 +222,13 @@ impl App {
                     self.note("");
                 }
             }
+            KeyKind::Forget(what) => {
+                if rmut_front::book::answer_forget(&what, code, &mut self.session) {
+                    self.refresh_book();
+                } else {
+                    self.note("");
+                }
+            }
         }
     }
 
