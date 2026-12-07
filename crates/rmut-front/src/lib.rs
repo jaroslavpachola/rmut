@@ -11,6 +11,7 @@ pub mod derived;
 pub mod editor;
 pub mod files;
 pub mod folders;
+pub mod guide;
 pub mod index;
 pub mod key;
 pub mod keymap;

@@ -213,6 +213,21 @@ look asks on the message line, as
 .BR rmut (1)
 does.
 .TP
+.B Help
+F1 (or Help \(-> Rmut Help, or guide in the command palette) opens the
+help over whatever is on screen: pages that teach rmut, listed on the
+left by kind, the page on the right. The keys of every screen are
+pages of their own, made from the keymap when the help opens, so a
+key changed with bind shows as it is bound. A key named on any page
+is drawn as the key bound now. / searches every page (every word must
+be there; Up and Down pick a hit, Enter opens it), n and p go to the
+next and the previous page, Alt+Left and Alt+Right (also Backspace,
+the Back and Forward buttons and the mouse's side buttons) go back and
+forward through the pages seen, j, k, Space and \- scroll, and Esc or
+q go back to the screen it was opened on, a question that was open
+with it. In an embedded Neovim F1 is Neovim's own. The short list of
+keys on ? stays.
+.TP
 .B Command palette
 Ctrl+Shift+P (or Help \(-> Command palette) lists every index function
 by name, what it does and its keys; over a message the pager's own

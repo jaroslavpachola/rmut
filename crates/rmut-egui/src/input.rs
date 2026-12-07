@@ -101,6 +101,18 @@ pub fn inputs(events: &[egui::Event]) -> Vec<Input> {
                     egui::Key::PageDown => Some(KeyCode::PageDown),
                     egui::Key::Home => Some(KeyCode::Home),
                     egui::Key::End => Some(KeyCode::End),
+                    egui::Key::F1 => Some(KeyCode::F(1)),
+                    egui::Key::F2 => Some(KeyCode::F(2)),
+                    egui::Key::F3 => Some(KeyCode::F(3)),
+                    egui::Key::F4 => Some(KeyCode::F(4)),
+                    egui::Key::F5 => Some(KeyCode::F(5)),
+                    egui::Key::F6 => Some(KeyCode::F(6)),
+                    egui::Key::F7 => Some(KeyCode::F(7)),
+                    egui::Key::F8 => Some(KeyCode::F(8)),
+                    egui::Key::F9 => Some(KeyCode::F(9)),
+                    egui::Key::F10 => Some(KeyCode::F(10)),
+                    egui::Key::F11 => Some(KeyCode::F(11)),
+                    egui::Key::F12 => Some(KeyCode::F(12)),
                     _ => None,
                 };
                 let paste_key = (*key == egui::Key::Insert && modifiers.shift)

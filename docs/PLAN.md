@@ -4820,7 +4820,7 @@ Goal: H0 and H1 of "The window's help", asked for with the rest of it
 the window only, the man pages as the settings reference). This round
 is the viewer and the pages that can be made from what exists.
 
-- [ ] Pages as data in `rmut-front` (`guide`): a page is blocks
+- [x] Pages as data in `rmut-front` (`guide`): a page is blocks
       (headings with anchors, paragraphs, lists, tables, code) of
       inlines (text, strong, emphasis, code, links, keys, settings),
       parsed from a Markdown subset of our own (no new dependency).
@@ -4830,12 +4830,22 @@ is the viewer and the pages that can be made from what exists.
       `crates/rmut-front/guide/` (inside the crate, so crates.io builds
       have them) and are built in. A check lists what does not
       resolve; a unit test holds it empty
-- [ ] The keys as pages (H1), made when the help opens: the index's and
+      Done: `guide::markdown` (blocks, inlines, `{#anchor}`, a backslash
+      escape), `Guide::build`, `problems`, `target`, `search` (every
+      word, a title before a heading before the text, a snippet).
+      Checked on the way: `cargo package` takes a symlink's content,
+      so R138 can build the man pages in from `docs/` through one
+- [x] The keys as pages (H1), made when the help opens: the index's and
       the pager's from the keymap (a `bind` shows), each other screen's
       from the help line the window shows on it, and written pages for
       the line editor and the window's own (the mouse, zoom, the
       palette, the quick filter, F1)
-- [ ] The viewer (H0): F1 anywhere (a prompt kept and given back on
+      Done: the index's and the pager's tables carry the name `bind`
+      and `:exec` take, and list what has no key; nine screens from
+      the window's help lines (`paint::guide_screens`), each with a
+      sentence on what it is. Duplicate keys in the keymap (Ctrl+k
+      twice for extract-keys) show once
+- [x] The viewer (H0): F1 anywhere (a prompt kept and given back on
       leaving), Help > Rmut Help, the palette's "guide": the pages in
       a tree on the left, the page on the right, Back and Forward (Alt+
       Left and Alt+Right, Backspace, the mouse's side buttons), `/` to
@@ -4844,7 +4854,20 @@ is the viewer and the pages that can be made from what exists.
       keys and the search once in `rmut-front`, the drawing in the
       window. `KeyCode` gains the function keys. Front tests and a
       kittest
-- [ ] rmut-egui.1 says how to open and use it
+      Done: `Mode::Guide` holds the screen and the prompt it came over;
+      `guide_view` draws both looks. `KeyCode::F(n)`: the window and
+      the terminal read F1 to F12, and `bind` takes `f1` to `f12`; an
+      embedded Neovim keeps its F1. Found on the way, by rendering
+      it (a wgpu snapshot, kept out of the repo): the tree and the
+      page laid out left to right inside the scroll areas (a click
+      landed on the wrong page), a keycap at a line's end wrapped a
+      letter a line, and the classic look, without the bundled faces,
+      has no glyph for an arrow, the low-bar cursor or curly quotes
+      (egui panics on a missing glyph); all fixed, the buttons now
+      say Back and Forward
+- [x] rmut-egui.1 says how to open and use it
+      Done: a Help entry under THE WINDOW; rmut.1's key names gain
+      f1 to f12
 
 ## R136: an address book on Q (done, 2.40.0; asked for by name, 2026-12-07)
 

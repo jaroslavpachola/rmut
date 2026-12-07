@@ -62,6 +62,7 @@ impl KeyPattern {
             KeyCode::PageDown => "PgDn".into(),
             KeyCode::Home => "Home".into(),
             KeyCode::End => "End".into(),
+            KeyCode::F(n) => format!("F{n}"),
             other => format!("{other:?}"),
         };
         if self.mods.contains(KeyModifiers::CONTROL) {
@@ -113,6 +114,12 @@ pub fn parse_key(input: &str) -> Option<KeyPattern> {
         "pgdn" | "pagedown" => KeyCode::PageDown,
         "home" => KeyCode::Home,
         "end" => KeyCode::End,
+        f if f.len() > 1
+            && f.starts_with('f')
+            && f[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) =>
+        {
+            KeyCode::F(f[1..].parse().ok()?)
+        }
         _ => {
             let mut chars = rest.chars();
             let c = chars.next()?;
@@ -848,6 +855,18 @@ pub fn bind(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// R137: the function keys bind and read as F1 to F12.
+    #[test]
+    fn function_keys_parse_and_read() {
+        let f5 = parse_key("F5").unwrap();
+        assert_eq!(f5.code, KeyCode::F(5));
+        assert_eq!(f5.display(), "F5");
+        assert_eq!(parse_key("ctrl+f12").unwrap().display(), "Ctrl+F12");
+        assert_eq!(parse_sequence("<f1>").unwrap()[0].code, KeyCode::F(1));
+        assert!(parse_key("F13").is_none());
+        assert_eq!(parse_key("f"), Some(KeyPattern::ch('f')));
+    }
 
     #[test]
     fn parse_key_forms() {

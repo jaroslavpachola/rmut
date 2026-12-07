@@ -4155,3 +4155,62 @@ fn the_address_book_forgets_in_the_window() {
             .is_none()
     );
 }
+
+/// R137: F1 opens the help over the index and Esc brings the index
+/// back; over an open prompt the prompt waits and comes back too. In
+/// the help, a click on the tree opens a page, `/` searches, Back
+/// returns; the menu's Rmut Help opens it as well. The window's own
+/// pages (its screens, its keys) all resolve.
+#[test]
+fn the_help_opens_on_f1_and_gives_the_screen_back() {
+    use egui_kittest::kittest::Queryable as _;
+    let (_dir, mut gui) = fixture(&["one"]);
+    key(&mut gui, KeyCode::F(1));
+    let Mode::Guide { view, .. } = &gui.mode else {
+        panic!("the help");
+    };
+    assert_eq!(gui.guide.pages.pages[view.page].id, "about-help");
+    assert_eq!(gui.guide.pages.problems(), Vec::<String>::new());
+    assert!(gui.guide.pages.find("keys-compose").is_some());
+    key(&mut gui, KeyCode::Esc);
+    assert!(matches!(gui.mode, Mode::Index));
+    // Over a prompt: the prompt waits.
+    press(&mut gui, "l");
+    assert!(gui.prompt.is_some());
+    key(&mut gui, KeyCode::F(1));
+    assert!(gui.prompt.is_none(), "the help has the keyboard");
+    assert!(matches!(gui.mode, Mode::Guide { .. }));
+    press(&mut gui, "q");
+    assert!(matches!(gui.mode, Mode::Index));
+    let Some(crate::app::Prompt::Line { label, .. }) = &gui.prompt else {
+        panic!("the limit prompt back");
+    };
+    assert!(label.starts_with("Limit"), "{label}");
+    key(&mut gui, KeyCode::Esc);
+
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(1100.0, 700.0));
+    harness.run();
+    harness.get_by_label("Help").click();
+    harness.run();
+    harness.get_by_label_contains("Rmut Help").click();
+    harness.run();
+    assert!(matches!(harness.state().mode, Mode::Guide { .. }));
+    // The page's title, and its place in the tree.
+    assert_eq!(harness.query_all_by_label("About this help").count(), 2);
+    harness.get_by_label("The index").click();
+    harness.run();
+    let page_id = |h: &egui_kittest::Harness<'_, Gui>| match &h.state().mode {
+        Mode::Guide { view, .. } => h.state().guide.pages.pages[view.page].id.clone(),
+        _ => panic!("the help"),
+    };
+    assert_eq!(page_id(&harness), "keys-index");
+    let state = harness.state_mut();
+    press(state, "/mouse");
+    key(state, KeyCode::Enter);
+    harness.run();
+    assert_eq!(page_id(&harness), "keys-window");
+    harness.get_by_label("Back").click();
+    harness.run();
+    assert_eq!(page_id(&harness), "keys-index");
+}

@@ -401,8 +401,11 @@ pub fn notation(key: &KeyEvent) -> Option<String> {
         KeyCode::PageDown => Some("PageDown"),
         KeyCode::Home => Some("Home"),
         KeyCode::End => Some("End"),
-        KeyCode::Char(_) | KeyCode::Other => None,
+        KeyCode::F(_) | KeyCode::Char(_) | KeyCode::Other => None,
     };
+    if let KeyCode::F(n) = key.code {
+        return Some(format!("<F{n}>"));
+    }
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
     let shift = key.modifiers.contains(KeyModifiers::SHIFT);

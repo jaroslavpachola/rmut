@@ -19,6 +19,8 @@ pub enum KeyCode {
     PageDown,
     Home,
     End,
+    /// A function key, F1 to F12 (F1 opens the window's help, R137).
+    F(u8),
     /// Anything a front end reports that rmut has no name for. Never
     /// bound, never matched.
     Other,

@@ -290,6 +290,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                 Mode::NvimEdit => NVIM_HELP,
                 Mode::Postponed { .. } => POSTPONED_HELP,
                 Mode::Query { .. } => rmut_front::book::HELP,
+                Mode::Guide { .. } => rmut_front::guide::view::HELP,
                 Mode::Urls { .. } => URLS_HELP,
                 Mode::Files { .. } => FILES_HELP,
                 Mode::Triage { .. } => rmut_front::triage::HELP,
@@ -548,6 +549,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                     draw_pager(gui, ui, rows - il, width, size);
                 }
                 Mode::Help { .. } => draw_help(gui, ui, rows, size),
+                Mode::Guide { .. } => crate::guide_view::draw(gui, ui, &look, size),
                 Mode::NvimEdit => draw_nvim(gui, ui, rows, width, size),
                 Mode::Edit { .. } => draw_builtin_editor(gui, ui, rows, size),
                 Mode::Compose { .. } => draw_compose(gui, ui, size),
@@ -1948,6 +1950,7 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
     let mut prefs = false;
     let mut choose = false;
     let mut learn = false;
+    let mut guide = false;
     let composing = matches!(gui.mode, Mode::Compose { .. });
     let quick = gui.quick_shown();
     let session = &gui.session;
@@ -2093,6 +2096,10 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
             });
         }
         ui.menu_button("Help", |ui| {
+            // Window chrome: opens over anything, a prompt kept.
+            if menu_item(ui, "Rmut Help", "F1") {
+                guide = true;
+            }
             item(&mut fire, ui, "Keys", "?");
             item(&mut fire, ui, "Command palette", "<ctrl+P>");
             item(&mut fire, ui, "Version", "V");
@@ -2108,6 +2115,9 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
     }
     if learn {
         gui.run_index_action(rmut_session::Function::LearnAddresses, false);
+    }
+    if guide {
+        gui.open_guide("about-help");
     }
     if about {
         gui.about = true;
@@ -2754,6 +2764,68 @@ const FOLDERS_HELP: &str =
 const ATTACH_HELP: &str = "q:Back j/k:Move Enter:View m:Mailcap T:Text R:Render s:Save y:Copy |:Pipe p:Print f:Fwd d/u:Del/Undel";
 const COMPOSE_HELP: &str = "y:Send e:Edit Enter:View t:To c:Cc b:Bcc s:Subj a:Attach n:New D:Detach d:Desc f:Fcc p:PGP M:Markdown P:Postpone q:Quit";
 const POSTPONED_HELP: &str = "q:Back j/k:Move Enter:Recall d:Del u:Undel";
+
+/// The screens whose keys the help lists from their help lines (R137);
+/// the index's and the pager's come from the keymap.
+pub(crate) fn guide_screens() -> Vec<rmut_front::guide::Screen> {
+    use rmut_front::guide::Screen;
+    vec![
+        Screen {
+            id: "compose",
+            title: "The compose menu",
+            about: "A draft between the editor and sending it: its headers, its attachments, and what to do with it. {key:compose} starts one; the draft is in your editor first, and here when you leave the editor.",
+            help: COMPOSE_HELP,
+        },
+        Screen {
+            id: "attach",
+            title: "Attachments",
+            about: "The parts of a message, {key:attachments} from the index or the pager: view one, save it, pipe it, or forward it.",
+            help: ATTACH_HELP,
+        },
+        Screen {
+            id: "postponed",
+            title: "Postponed drafts",
+            about: "The drafts put aside with P on the compose menu, when there is more than one: pick one to go on with it, or mark old ones to delete.",
+            help: POSTPONED_HELP,
+        },
+        Screen {
+            id: "book",
+            title: "The address book",
+            about: "{key:query} lists your aliases and the people you have written to that a query matches, and your query_command's answers. Each row says whether it is an alias and how often you wrote to it.",
+            help: rmut_front::book::HELP,
+        },
+        Screen {
+            id: "urls",
+            title: "Links in a message",
+            about: "Every link in the message, in a list: open one in your browser, or copy it.",
+            help: URLS_HELP,
+        },
+        Screen {
+            id: "folders",
+            title: "The folder browser",
+            about: "{key:folders} lists the mailboxes near the open one, with their counts of new mail: open one, create, delete or rename a folder, and subscribe on IMAP.",
+            help: FOLDERS_HELP,
+        },
+        Screen {
+            id: "files",
+            title: "The file browser",
+            about: "Opened from a prompt for a file (? on an empty line): walk the directories and pick one file, or tag several to attach.",
+            help: FILES_HELP,
+        },
+        Screen {
+            id: "triage",
+            title: "Triage",
+            about: "{key:triage} hands the visible messages to your triage_command and shows its digest and the marks it proposes; tick the ones you want and apply them.",
+            help: rmut_front::triage::HELP,
+        },
+        Screen {
+            id: "editor",
+            title: "The built-in editor",
+            about: "With [gui] editor = \"builtin\", a draft is written in a text box in the window.",
+            help: EDIT_HELP,
+        },
+    ]
+}
 const EDIT_HELP: &str = "Ctrl+Enter:Done Esc:Abandon (the draft is kept)";
 const NVIM_HELP: &str = "nvim owns the keyboard - :wq finishes, :q! abandons";
 const URLS_HELP: &str = "q:Back j/k:Move Enter:Open y:Copy";

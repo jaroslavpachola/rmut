@@ -14,6 +14,7 @@ pub mod chooser;
 mod chrome;
 mod compose_view;
 pub mod geometry;
+mod guide_view;
 mod input;
 mod lists;
 pub mod look;

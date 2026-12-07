@@ -6,6 +6,7 @@ mod attach;
 mod composing;
 mod external;
 mod folders;
+mod guide;
 mod pager;
 mod prefs;
 #[cfg(test)]
@@ -101,6 +102,13 @@ pub enum Mode {
     /// The address book (Q, R136); Enter composes to the pick.
     Query {
         book: rmut_front::book::Book,
+    },
+    /// The help (F1, R137) over the screen it was opened on, which
+    /// comes back on leaving it, with the question that was open.
+    Guide {
+        view: rmut_front::guide::view::View,
+        back: Box<Mode>,
+        prompt: Option<Box<Prompt>>,
     },
     /// The message's links (`urls`): Enter opens one, y copies it.
     Urls {
@@ -204,6 +212,8 @@ pub struct Gui {
     pub(crate) palette: Option<PaletteState>,
     /// The quick filter bar over the index (the modern look).
     pub(crate) quick: QuickBar,
+    /// The help's pages and scroll (R137).
+    pub(crate) guide: guide::GuidePane,
     /// A zoom the palette asked for, made at the next frame (the
     /// context is the frame's).
     zoom_step: Option<ZoomStep>,
@@ -341,6 +351,7 @@ impl Gui {
             minimize: false,
             palette: None,
             quick: QuickBar::default(),
+            guide: guide::GuidePane::default(),
             zoom_step: None,
             look_applied: None,
             fonts_for: None,
@@ -1013,6 +1024,17 @@ impl Gui {
     }
 
     fn handle_key(&mut self, key: KeyEvent) {
+        // F1 opens the help from anywhere (R137), a question kept for
+        // when it closes; not over Preferences, nor to an embedded
+        // Neovim, which has its own F1.
+        if key.code == KeyCode::F(1)
+            && self.prefs.is_none()
+            && !self.about
+            && !matches!(self.mode, Mode::NvimEdit)
+        {
+            self.open_guide("about-help");
+            return;
+        }
         // The command palette has the keyboard while it is open; it
         // opens on Ctrl+Shift+P, over the index or a message.
         if self.palette.is_some() {
@@ -1112,6 +1134,7 @@ impl Gui {
             Mode::Compose { .. } => self.handle_compose_key(key),
             Mode::Postponed { .. } => self.handle_postponed_key(key),
             Mode::Query { .. } => self.handle_query_key(key),
+            Mode::Guide { .. } => self.handle_guide_key(key),
             Mode::Urls { .. } => self.handle_urls_key(key),
             Mode::Files { .. } => self.handle_files_key(key),
             Mode::Triage { .. } => self.handle_triage_key(key),
@@ -1575,7 +1598,7 @@ pub(crate) const PROMPT_FIRST: &str = "answer the prompt first (Esc cancels it)"
 
 /// The window's own palette entries: what its menus do that no mail
 /// function does.
-pub(crate) const WINDOW_ENTRIES: [rmut_front::palette::Extra; 7] = [
+pub(crate) const WINDOW_ENTRIES: [rmut_front::palette::Extra; 8] = [
     rmut_front::palette::Extra {
         name: "preferences",
         describe: "the window's preferences: look, layout, text size, font",
@@ -1610,6 +1633,11 @@ pub(crate) const WINDOW_ENTRIES: [rmut_front::palette::Extra; 7] = [
         name: "about",
         describe: "about rmut-egui: its version and license",
         keys: "",
+    },
+    rmut_front::palette::Extra {
+        name: "guide",
+        describe: "the help: how rmut works, its keys and its settings",
+        keys: "F1",
     },
 ];
 
@@ -1651,6 +1679,7 @@ impl Gui {
             Pick::Window("zoom-reset") => self.zoom_step = Some(ZoomStep::Reset),
             Pick::Window("choose-files") => self.choose_files(),
             Pick::Window("about") => self.about = true,
+            Pick::Window("guide") => self.open_guide("about-help"),
             Pick::Window("quick-filter") => self.quick_focus(),
             Pick::Window(other) => self.error(format!("{other}: no such palette entry")),
         }

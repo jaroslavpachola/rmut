@@ -914,6 +914,7 @@ fn front_key(key: ratatui::crossterm::event::KeyEvent) -> KeyEvent {
         C::PageDown => KeyCode::PageDown,
         C::Home => KeyCode::Home,
         C::End => KeyCode::End,
+        C::F(n) if (1..=12).contains(&n) => KeyCode::F(n),
         _ => KeyCode::Other,
     };
     let mut mods = KeyModifiers::NONE;
