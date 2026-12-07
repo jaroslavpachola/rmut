@@ -522,7 +522,14 @@ that public key attached (application/pgp\-keys), the subject offered
 pipe raw message to a shell command; pipe to the print command
 .TP
 .B a
-add the sender to the alias file
+add an address of the message to the alias file, as mutt's
+create\-alias asks: "Alias as: " with the address's local part, then
+"Address: " with the address, which is the To (else the Cc) of a
+message you sent, else the Reply\-To, else the From; a mailing list
+never. Tab on an empty "Address: " lists the message's other
+addresses. A nick the alias file holds already is refused. With no
+message (an empty mailbox, or exec create\-alias at the : prompt) the
+address comes first, Tab completing it, then the nick.
 .TP
 .B Q
 look up addresses with query_command: the matches list in a menu,
@@ -734,6 +741,10 @@ address in the address history (see
 case and accents aside: "nova" finds "Petr Novák <petr@example.com>".
 The aliases come first, then the history, most used and most recent
 first, then query_command's answers; an address is offered once.
+Alt+a (Esc a) there makes an alias of the address before the cursor
+(the one Tab filled in, or one typed whole): "Alias as: " asks for the
+nick, the address's local part filled in, and Enter or Esc gives the
+address prompt back as it was.
 .SS File prompts and the file browser
 The prompts that take a path (compose's
 .B a
@@ -1219,6 +1230,10 @@ along as a message/rfc822 part, mutt's mime_forward).
 .B query_command
 External address lookup for Tab completion at the To prompt (%s is
 the word, or it is appended), e.g. "khard email \-\-parsable %s".
+.TP
+.B alias_nudge
+rmut's own: when true, the third message sent to an address no alias
+holds says so as it goes, with how to make one (false by default).
 .TP
 .B address_history
 rmut's own: keep the addresses written to, for Tab at an address

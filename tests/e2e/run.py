@@ -1136,7 +1136,9 @@ def scenario_trash_and_alias(tmp):
                    for f in os.listdir(os.path.join(md, "cur")))
     # create-alias on the remaining (jane) message
     r.keys(b"a")
-    r.expect("Alias as (nick): jane")  # nick prefilled from the address
+    r.expect("Alias as: jane")  # nick prefilled from the address
+    r.keys(b"\r")
+    r.expect("Address: Jane Doe <jane@example.com>")  # then mutt's Address:
     r.keys(b"\r")
     r.expect("added: alias jane")
     aliases = open(os.path.join(tmp, "no-aliases")).read()
@@ -2030,6 +2032,46 @@ imap_tls = false
     r.keys(b"roe\t")
     r.expect("To: Sam Roe <sam@example.com>")
     r.keys(b"\x07")
+    r.keys(b"q")
+    r.close()
+
+
+def scenario_alias_when_needed(tmp):
+    """R131: Alt+a at To makes an alias of the address Tab filled in
+    and gives the To line back; create-alias asks mutt's two questions
+    and refuses a nick already taken, in mutt's words."""
+    md = make_maildir(tmp, "md")
+    write_msgs(md, ["jane"])
+    history = os.path.join(tmp, "data", "rmut", "addresses")
+    os.makedirs(os.path.dirname(history))
+    with open(history, "w") as f:
+        f.write("petr@example.com\tPetr Novák\t3\t1772000000\n")
+    aliases = os.path.join(tmp, "no-aliases")
+    r = Rmut(md, base_env(tmp))
+    r.expect("Msgs:1")
+    r.keys(b"m")
+    r.expect("To:")
+    r.keys(b"nov\t")
+    r.expect("To: Petr Novák <petr@example.com>")
+    r.keys(b"\x1ba")
+    r.expect("Alias as: petr")
+    r.keys(b"\r")
+    r.expect("added: alias petr")
+    r.expect("To: Petr Novák <petr@example.com>")
+    r.keys(b"\x07")
+    wait_for(lambda: "alias petr Petr Novák <petr@example.com>"
+             in open(aliases).read(), desc="the alias written")
+    r.keys(b"a")
+    r.expect("Alias as: jane")
+    r.keys(b"\r")
+    r.expect("Address: Jane Doe <jane@example.com>")
+    r.keys(b"\r")
+    r.expect("added: alias jane")
+    r.keys(b"a")
+    r.expect("Alias as: jane")
+    r.keys(b"\r")
+    r.expect("You already have an alias defined with that name!")
+    assert open(aliases).read().count("alias jane") == 1
     r.keys(b"q")
     r.close()
 
@@ -6966,6 +7008,7 @@ SCENARIOS = [
     scenario_bracketed_paste,
     scenario_address_history,
     scenario_learn_addresses,
+    scenario_alias_when_needed,
     scenario_enter_command,
     scenario_patterns_v3,
     scenario_batch_cli,

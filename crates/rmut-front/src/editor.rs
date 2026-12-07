@@ -143,6 +143,9 @@ pub enum Edit {
     Complete,
     /// Up / Down: step the history (`true` is older).
     History(bool),
+    /// Alt+a (Esc a, unbound in mutt's editor): make an alias of the
+    /// address at the cursor, at an address prompt (R131).
+    Alias,
     /// Not an editing key.
     Ignored,
 }
@@ -195,6 +198,7 @@ impl LineEdit {
             KeyCode::Char('g') if ctrl => return Edit::Cancel,
             // mutt's backward-word, forward-word and kill-eow. Words
             // end at whitespace, as Ctrl+W's do.
+            KeyCode::Char('a') if alt && !ctrl => return Edit::Alias,
             KeyCode::Char('b') if alt => *cursor = word_start(buf, *cursor),
             KeyCode::Char('f') if alt => *cursor = word_end(buf, *cursor),
             KeyCode::Char('d') if alt => {

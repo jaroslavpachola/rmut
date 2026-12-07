@@ -4510,28 +4510,60 @@ The alias file stays mutt's and is never written by the history.
       Sent folder with no body fetched and no STORE, then Tab finding
       the IMAP-learned address
 
-## R131: aliases when you need them (asked for by name, 2026-12-07)
+## R131: aliases when you need them (done, unreleased; asked for by name, 2026-12-07)
 
 Goal: an alias made at the moment it is wanted, not only from a
 message's sender with `a`. Everything here writes the same alias file
 (`alias::append_to`), so mutt keeps reading it. After R130, whose
 history these complete from.
 
-- [ ] From a suggestion: while Tab's candidate (or the window's list)
+- [x] From a suggestion: while Tab's candidate (or the window's list)
       shows an address, a key asks for a nick, the local part
       prefilled, and writes the alias; the prompt's line is left as it
       was. The key is picked when the round starts, one free in mutt's
       line editor and in the window. Front tests in both front ends
-- [ ] create-alias with no message under it (an empty mailbox, `:`,
+      Done: Alt+a (Esc a), which mutt's editor leaves unbound
+      (functions.h, EditorDefaultBindings: only Esc b, c, d, f, l, u).
+      The address is the one before the cursor (Tab's, or typed
+      whole), else the window's first suggestion for a word half
+      typed. "Alias as: " is a `LineKind::AliasAs` holding the address
+      prompt (`Prompt` is `Clone` now), which `alias_answer` and
+      `unpark` give back on Enter and Esc. Front tests (the line back
+      both ways, the suggestion, a refusal at a word and at another
+      prompt), a window test with the suggestion, and the e2e
+      scenario `alias_when_needed`: Tab, Alt+a, the To line back,
+      failing on the old code
+- [x] create-alias with no message under it (an empty mailbox, `:`,
       the palette) asks for the address first, completing from the
       aliases and the history, then the nick. On a message it offers
       the message's addresses, not only From: From first, then To and
       Cc (the user's own left out). What mutt's create-alias does
       with the address and name it offers is checked in mutt's
       alias.c and quoted before this changes it
-- [ ] A nudge, off by default (`[mail] alias_nudge`): the third
+      Done, checked in mutt's alias.c: mutt_create_alias asks
+      "Alias as: " (the local part, through check_alias_name), refuses
+      a nick it holds with "You already have an alias defined with
+      that name!", then "Address: " with mutt_get_address's pick (To,
+      else Cc, when the From is the user; else Reply-To; else From; a
+      mailing list never), then "Personal name: ", "[%s = %s] Accept?"
+      and "Save to file: ". rmut asks the first two in mutt's words,
+      the name riding in the address line and the file being the
+      configured one; the nick prefill keeps rmut's lower case. Tab on
+      an empty "Address: " lists the message's addresses (From,
+      Reply-To, To, Cc after the pick; yours and the lists left out).
+      With no message the address comes first, then the nick. The
+      e2e `trash_and_alias` now answers "Address:" too; before, a
+      taken nick was appended and overrode the old one. Session tests
+      for the pick, the offer, a taken nick, a bad nick character, and
+      the no-message order; a front test for Tab over the offer
+- [x] A nudge, off by default (`[mail] alias_nudge`): the third
       message sent to an address with no alias ends with a note
       saying so and how to make one. A session test
+      Done: the send's own note ends "3 messages to ADDRESS and no
+      alias: a on a message, or Alt+a at To, makes one", once (at the
+      count of three), for an address no alias expansion holds; a
+      bounce never nudges. The session test sends four times with it
+      off and on, an aliased address beside it
 - Not taken (2026-12-07): an address book screen over aliases,
   history and `query_command` (search, compose to, alias, forget,
   edit), and `rmut --query` printing the history in

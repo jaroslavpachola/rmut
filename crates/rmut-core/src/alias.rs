@@ -58,6 +58,29 @@ pub fn parse(text: &str) -> HashMap<String, String> {
     map
 }
 
+/// The nick create-alias offers for an address (`Name <addr>` or a
+/// bare one): its local part, lower case, with what an alias name
+/// cannot hold made `_`, as mutt's check_alias_name does (letters,
+/// digits and `-_+=.` stay).
+pub fn nick_for(address: &str) -> String {
+    let bare = crate::compose::bare_address(address).unwrap_or_else(|| address.trim().to_string());
+    let local = bare.split('@').next().unwrap_or_default();
+    local
+        .chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c.is_alphanumeric() || "-_+=.".contains(c) {
+            true => c,
+            false => '_',
+        })
+        .collect()
+}
+
+/// Whether the alias file already holds this nick (any case, as
+/// mutt's mutt_lookup_alias compares).
+pub fn exists(aliases: &HashMap<String, String>, nick: &str) -> bool {
+    aliases.keys().any(|k| k.eq_ignore_ascii_case(nick.trim()))
+}
+
 /// Append `alias nick expansion` to the alias file the config names
 /// (create-alias), creating the file if needed. A repeated nick wins
 /// by coming later, so an alias is one line whatever it was given: a

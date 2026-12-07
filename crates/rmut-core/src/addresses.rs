@@ -325,18 +325,23 @@ pub fn fold(text: &str) -> String {
 /// The To, Cc and Bcc of a message as it was sent, names decoded:
 /// what the history learns from it.
 pub fn recipients(text: &[u8]) -> Vec<(String, String)> {
+    header_mailboxes(text, &["to", "cc", "bcc"])
+}
+
+/// Every (name, address) in the message's headers of these names, in
+/// the order they come, names decoded. Parsed before decoding: an
+/// encoded name may hold a comma ("Novák, Petr"), which decoded first
+/// would split the address in two.
+pub fn header_mailboxes(text: &[u8], names: &[&str]) -> Vec<(String, String)> {
     let Ok((headers, _)) = mailparse::parse_headers(text) else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for header in &headers {
-        let key = header.get_key();
-        if ["to", "cc", "bcc"]
-            .iter()
-            .any(|h| h.eq_ignore_ascii_case(&key))
-        {
-            // Parsed before decoding: an encoded name may hold a
-            // comma ("Novák, Petr"), which decoded first would split.
+    for name in names {
+        for header in &headers {
+            if !header.get_key().eq_ignore_ascii_case(name) {
+                continue;
+            }
             let Ok(list) = mailparse::addrparse_header(header) else {
                 continue;
             };

@@ -45,6 +45,13 @@ pub enum LineKind {
     RenameMailbox {
         from: String,
     },
+    /// R131: Alt+a's "Alias as: ", making an alias of `expansion`;
+    /// `back` is the address prompt it came from, given back as it
+    /// was once the nick is answered or the question left.
+    AliasAs {
+        expansion: String,
+        back: Box<Prompt>,
+    },
 }
 
 impl LineKind {
@@ -92,6 +99,7 @@ impl LineKind {
             | LineKind::RenameMailbox { .. } => "mailbox",
             LineKind::SavePart | LineKind::FileChdir => "file",
             LineKind::PipePart | LineKind::EnterCommand => "command",
+            LineKind::AliasAs { .. } => "other",
             LineKind::Notmuch => "notmuch",
             LineKind::Query => "other",
         }
@@ -160,6 +168,7 @@ impl KeyKind {
 }
 
 /// The prompt on the bottom line.
+#[derive(Clone)]
 pub enum Prompt {
     Line {
         label: String,
@@ -288,16 +297,35 @@ pub fn tab(
         set(edit, &next);
         return Tab::Note(note);
     }
+    // create-alias's "Address: " carries the message's addresses.
+    let offer: Vec<String> = match kind {
+        LineKind::Ask {
+            what: LineAsk::AliasAddress { offer, .. },
+            ..
+        } => offer.clone(),
+        _ => Vec::new(),
+    };
     *complete = None;
     let addresses = completes == Completes::Addresses;
     let (start, word) = Complete::token(&buf, cursor, addresses);
-    if word.is_empty() {
+    if word.is_empty() && offer.is_empty() {
         return Tab::Error("nothing to complete".into());
     }
-    let candidates = match addresses {
-        true => address_candidates(session, &word),
-        false => mailbox_candidates(session, &word),
-    };
+    let mut candidates: Vec<String> = offer
+        .into_iter()
+        .filter(|o| word.is_empty() || rmut_core::addresses::word_starts(o, &word))
+        .collect();
+    if !word.is_empty() {
+        let found = match addresses {
+            true => address_candidates(session, &word),
+            false => mailbox_candidates(session, &word),
+        };
+        for c in found {
+            if !candidates.contains(&c) {
+                candidates.push(c);
+            }
+        }
+    }
     if candidates.is_empty() {
         return Tab::Error(format!("no matches for {word}"));
     }
@@ -349,6 +377,80 @@ pub enum FileTab {
         dir: Option<std::path::PathBuf>,
         prefix: String,
     },
+}
+
+/// R131: Alt+a at an address prompt: an alias of the address before
+/// the cursor (one Tab filled in, or typed whole), else of
+/// `suggestion` (the window's first, for a word half typed). The
+/// prompt is parked under "Alias as: ", the nick prefilled from the
+/// address's local part. Err says why not, the prompt left alone.
+pub fn alias_from_line(
+    prompt: &mut Option<Prompt>,
+    suggestion: Option<&str>,
+) -> Result<(), String> {
+    let Some(Prompt::Line { edit, kind, .. }) = prompt.as_ref() else {
+        return Err("Alt+a makes an alias at an address prompt".into());
+    };
+    if kind.completes() != Some(Completes::Addresses) {
+        return Err("Alt+a makes an alias at an address prompt".into());
+    }
+    let (_, word) = Complete::token(&edit.buf, edit.cursor, true);
+    let whole = rmut_core::message::mailboxes(&word);
+    let expansion = match whole.as_slice() {
+        [one] if one.addr.contains('@') => word,
+        _ => match suggestion {
+            Some(s) => s.to_string(),
+            None => {
+                return Err(
+                    "no address before the cursor to make an alias of (Tab completes one)".into(),
+                );
+            }
+        },
+    };
+    let Some(back) = prompt.take() else {
+        return Err("no prompt".into());
+    };
+    let nick = alias::nick_for(&expansion);
+    *prompt = Some(Prompt::line(
+        "Alias as: ",
+        nick,
+        LineKind::AliasAs {
+            expansion,
+            back: Box::new(back),
+        },
+    ));
+    Ok(())
+}
+
+/// "Alias as: " answered: the alias made (the session says how it
+/// went), and the prompt it came from, to be put back. None for any
+/// other kind.
+pub fn alias_answer(kind: LineKind, input: &str, session: &mut Session) -> Option<Prompt> {
+    let LineKind::AliasAs { expansion, back } = kind else {
+        return None;
+    };
+    if !input.trim().is_empty() {
+        session.create_alias(input.trim(), &expansion);
+    }
+    Some(*back)
+}
+
+/// Esc at "Alias as: ": the address prompt under it back, as it was.
+/// False when nothing was parked.
+pub fn unpark(prompt: &mut Option<Prompt>) -> bool {
+    match prompt.take() {
+        Some(Prompt::Line {
+            kind: LineKind::AliasAs { back, .. },
+            ..
+        }) => {
+            *prompt = Some(*back);
+            true
+        }
+        other => {
+            *prompt = other;
+            false
+        }
+    }
 }
 
 /// R130: what an address prompt suggests as it is typed, from the
@@ -551,6 +653,91 @@ mod tests {
             tab(&mut prompt, &mut complete, &mut s),
             Tab::Error("no matches for nova".into())
         );
+    }
+
+    /// R131: Alt+a at an address prompt makes an alias of the address
+    /// before the cursor (what Tab filled in), or of the suggestion the
+    /// window shows; "Alias as: " parks the address prompt and gives
+    /// it back as it was, whether the alias is saved or Esc'd.
+    #[test]
+    fn alt_a_makes_an_alias_and_gives_the_line_back() {
+        let (dir, mut s) = session(1);
+        let aliases = dir.path().join("aliases");
+        s.config.mail.alias_file = Some(aliases.display().to_string());
+        let to = |buf: &str| {
+            Some(Prompt::line(
+                "To: ",
+                buf.into(),
+                LineKind::Ask {
+                    what: LineAsk::Limit,
+                    wants: Wants::Address,
+                },
+            ))
+        };
+        let mut prompt = to("sam@example.com, Petr Novák <petr@example.com>");
+        assert_eq!(alias_from_line(&mut prompt, None), Ok(()));
+        match &prompt {
+            Some(Prompt::Line { label, edit, .. }) => {
+                assert_eq!((label.as_str(), edit.buf.as_str()), ("Alias as: ", "petr"));
+            }
+            _ => panic!("the nick question"),
+        }
+        let Some(Prompt::Line { kind, .. }) = prompt.take() else {
+            panic!()
+        };
+        let back = alias_answer(kind, "pn", &mut s);
+        assert_eq!(
+            line(&back),
+            "sam@example.com, Petr Novák <petr@example.com>",
+            "the To line as it was"
+        );
+        assert!(
+            std::fs::read_to_string(&aliases)
+                .unwrap()
+                .contains("alias pn Petr Novák <petr@example.com>")
+        );
+        // Esc at "Alias as: " gives the line back too.
+        let mut prompt = to("sam@example.com");
+        alias_from_line(&mut prompt, None).unwrap();
+        assert!(unpark(&mut prompt));
+        assert_eq!(line(&prompt), "sam@example.com");
+        assert!(!unpark(&mut prompt), "nothing parked under To");
+        // A half-typed word: the window's suggestion, or a refusal.
+        let mut prompt = to("nov");
+        assert!(alias_from_line(&mut prompt, None).is_err());
+        assert_eq!(line(&prompt), "nov");
+        alias_from_line(&mut prompt, Some("Petr Novák <petr@example.com>")).unwrap();
+        assert!(matches!(&prompt, Some(Prompt::Line { label, .. }) if label == "Alias as: "));
+        // Not an address prompt: nothing.
+        let mut prompt = change_dir("x");
+        assert!(alias_from_line(&mut prompt, None).is_err());
+    }
+
+    /// R131: Tab on an empty "Address: " of create-alias lists the
+    /// message's addresses, the first one mutt would pick first.
+    #[test]
+    fn tab_at_the_alias_address_offers_the_message() {
+        let (_dir, mut s) = session(1);
+        let offer = vec![
+            "Sam Roe <sam@example.com>".to_string(),
+            "jane@example.com".to_string(),
+        ];
+        let mut prompt = Some(Prompt::line(
+            "Address: ",
+            String::new(),
+            LineKind::Ask {
+                what: LineAsk::AliasAddress {
+                    nick: Some("sam".into()),
+                    offer: offer.clone(),
+                },
+                wants: Wants::Address,
+            },
+        ));
+        let mut complete = None;
+        tab(&mut prompt, &mut complete, &mut s);
+        assert_eq!(line(&prompt), "Sam Roe <sam@example.com>");
+        tab(&mut prompt, &mut complete, &mut s);
+        assert_eq!(line(&prompt), "jane@example.com");
     }
 
     /// Tab on an empty read-only open (Esc c) opens the browser read

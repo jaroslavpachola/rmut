@@ -197,8 +197,9 @@ the raw message to a shell command, `b` bounce (resend as-is to new
 recipients, with a Resent-\* block), next-tagged / previous-tagged
 (unbound) the nearest tagged message, `e` edit the raw message (mutt's
 edit; the changed result replaces the original), Alt+e edit as a new
-draft (resend), `a` add the sender to the alias file (nick prompted, local
-part prefilled), `p` print (pipes the message to `mail.print`,
+draft (resend), `a` add an address of the message to the alias file (mutt's
+create-alias: "Alias as:" with the local part, then "Address:"; Alt+a
+at a To prompt aliases the address Tab filled in), `p` print (pipes the message to `mail.print`,
 default `lpr`), `~` mark-message (a stroke becomes a hotkey that
 jumps back to the message), Esc+L list-action (the message's List-*
 headers: help, post, subscribe, unsubscribe, archives, owner; mailto:

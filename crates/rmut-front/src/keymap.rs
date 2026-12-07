@@ -173,7 +173,7 @@ rmut_core::named_enum! {
         Bounce => "bounce", "bounce (resend) message to new recipients";
         Resend => "resend", "edit the message as a new draft";
         Edit => "edit", "edit the raw message and replace it";
-        CreateAlias => "create-alias", "add the sender to the alias file";
+        CreateAlias => "create-alias", "add an address of the message to the alias file";
         EnterCommand => "enter-command", "run a config command (set/bind/macro/color/...)";
         Help => "help", "this help";
         ListAction => "list-action", "act on the message's List-* headers (subscribe, help, ...)";

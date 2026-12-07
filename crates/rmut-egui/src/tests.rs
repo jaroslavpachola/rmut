@@ -3911,6 +3911,41 @@ fn an_address_prompt_suggests_as_you_type() {
     );
 }
 
+/// R131: Alt+a at To makes an alias of the suggestion the bar shows
+/// for a half-typed word, and gives the To line back as it was.
+#[test]
+fn alt_a_aliases_the_suggestion() {
+    let (dir, mut gui) = fixture(&["one"]);
+    let aliases = dir.path().join("aliases");
+    gui.session.config.mail.alias_file = Some(aliases.display().to_string());
+    let now = rmut_core::addresses::now();
+    let mut history = rmut_core::addresses::History::default();
+    history.record("Petr Novák", "petr@example.com", now);
+    history
+        .save(&gui.session.config.address_history_path().unwrap(), now)
+        .unwrap();
+    let ctx = eframe::egui::Context::default();
+    press(&mut gui, "m");
+    press(&mut gui, "nov");
+    frame_commands(&ctx, &mut gui, Vec::new());
+    gui.handle_keys(vec![KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT)]);
+    assert!(
+        matches!(&gui.prompt, Some(crate::app::Prompt::Line { label, .. }) if label == "Alias as: ")
+    );
+    assert_eq!(prompt_text(&gui), "petr");
+    key(&mut gui, KeyCode::Enter);
+    assert_eq!(prompt_text(&gui), "nov", "the To line back");
+    assert!(
+        fs::read_to_string(&aliases)
+            .unwrap()
+            .contains("alias petr Petr Novák <petr@example.com>")
+    );
+    assert_eq!(
+        gui.notice().unwrap().text(),
+        "added: alias petr Petr Novák <petr@example.com>"
+    );
+}
+
 /// The embedded nvim gets a paste (as `nvim_paste`), and Ctrl+C,
 /// which egui sends as `Copy` alone: without it, `:wq` would be typed
 /// into the text and nvim would never leave. Skipped where nvim is

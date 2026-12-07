@@ -61,6 +61,9 @@ impl Gui {
                 self.open_file_browser(None, "", multiple);
             }
             Some(Prompt::Line { edit, .. }) => match edit.key(key) {
+                // Esc at Alt+a's "Alias as: ": the address prompt back.
+                Edit::Cancel if rmut_front::prompt::unpark(&mut self.prompt) => {}
+                Edit::Alias => self.alias_from_prompt(),
                 Edit::Cancel => {
                     self.prompt = None;
                     self.session.cancel_setup();
@@ -118,6 +121,9 @@ impl Gui {
                 self.session.rename_folder(&from, input);
                 self.run_requests();
             }
+            kind @ LineKind::AliasAs { .. } => {
+                self.prompt = rmut_front::prompt::alias_answer(kind, input, &mut self.session);
+            }
             LineKind::PagerSearch => {
                 if !input.is_empty() {
                     self.pager_search = Some(rmut_core::pattern::Matcher::new(input));
@@ -167,6 +173,25 @@ impl Gui {
     /// against the folder candidates; with nothing typed at the c
     /// prompt, the folder browser opens instead. Repeated Tab
     /// cycles. The TUI's, ported.
+    /// R131: Alt+a at an address prompt: an alias of the address at
+    /// the cursor, or of the first suggestion on the bar for a word
+    /// half typed.
+    pub(super) fn alias_from_prompt(&mut self) {
+        let suggestion = match (&self.prompt, &self.suggest) {
+            (Some(Prompt::Line { edit, .. }), Some((buf, cursor, list)))
+                if *buf == edit.buf && *cursor == edit.cursor =>
+            {
+                list.first().cloned()
+            }
+            _ => None,
+        };
+        if let Err(err) =
+            rmut_front::prompt::alias_from_line(&mut self.prompt, suggestion.as_deref())
+        {
+            self.error(err);
+        }
+    }
+
     /// R130: the address prompt's suggestions, worked out again when
     /// its line or cursor moved (the alias file and the history are
     /// read then, not every frame).

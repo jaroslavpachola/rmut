@@ -246,9 +246,20 @@ pub enum LineAsk {
     BounceTo {
         tagged: bool,
     },
-    /// The nick for a create-alias; the address came from the message.
+    /// create-alias's "Alias as: ". With `addr` the address is known
+    /// (asked first, with no message under it) and the nick ends it;
+    /// without, "Address: " comes next, offering `offer`.
     AliasNick {
-        addr: String,
+        offer: Vec<String>,
+        addr: Option<String>,
+    },
+    /// create-alias's "Address: ": with `nick` it ends there; without
+    /// (no message under it), the nick is asked next. `offer` is the
+    /// message's addresses, the one mutt would pick first, which Tab
+    /// at an empty line lists.
+    AliasAddress {
+        nick: Option<String>,
+        offer: Vec<String>,
     },
     /// mutt's edit-label: the X-Label for the message or the tagged
     /// set. Empty clears it.
@@ -708,25 +719,83 @@ impl Session {
         ))
     }
 
-    /// mutt's create-alias, on the sender of the selected message.
+    /// mutt's create-alias (alias.c, mutt_create_alias): "Alias as: "
+    /// with the address's local part, then "Address: " with the
+    /// address, which is mutt_get_address's: To (else Cc) when the
+    /// message is from the user, else Reply-To, else From, a mailing
+    /// list never. The message's other addresses ride along for Tab.
+    /// With no message under it, the address is asked first. mutt's
+    /// "Personal name: " is the name in the address line here, and
+    /// its "Accept?" and "Save to file: " are left out: the alias
+    /// file is the configured one.
     pub fn ask_alias(&mut self) -> Option<Ask> {
-        let &i = self.visible.get(self.sel)?;
+        let Some(&i) = self.visible.get(self.sel) else {
+            return Some(Ask::Line {
+                label: "Address: ".into(),
+                prefill: String::new(),
+                wants: Wants::Address,
+                what: LineAsk::AliasAddress {
+                    nick: None,
+                    offer: Vec::new(),
+                },
+            });
+        };
         let path = self.msgs[i].env.file.path.clone();
-        let Some(from) = rmut_core::message::first_header(&path, "From") else {
-            self.error("the message has no From header");
+        let offer = self.alias_offer(&path);
+        let Some(first) = offer.first() else {
+            self.error("no address in the message to make an alias of");
             return None;
         };
-        let nick = rmut_core::compose::bare_address(&from)
-            .and_then(|a| a.split('@').next().map(|l| l.to_lowercase()))
-            .unwrap_or_default();
         Some(Ask::Line {
-            label: "Alias as (nick): ".into(),
-            prefill: nick,
+            label: "Alias as: ".into(),
+            prefill: rmut_core::alias::nick_for(first),
             wants: Wants::Other,
-            what: LineAsk::AliasNick {
-                addr: from.trim().to_string(),
-            },
+            what: LineAsk::AliasNick { offer, addr: None },
         })
+    }
+
+    /// The message's addresses for create-alias, mutt_get_address's
+    /// pick first, then From, Reply-To, To and Cc; the user's own and
+    /// the mailing lists left out, each address once.
+    fn alias_offer(&self, path: &std::path::Path) -> Vec<String> {
+        use rmut_core::addresses::{header_mailboxes, mailbox};
+        let Ok(raw) = std::fs::read(path) else {
+            return Vec::new();
+        };
+        let me = self.me();
+        let lists = self.config.list_matchers();
+        let is_list = |addr: &str| {
+            let bare = addr.to_lowercase();
+            lists.iter().any(|m| m.is_match(&bare))
+        };
+        let field = |name: &str| header_mailboxes(&raw, &[name]);
+        let from = field("from");
+        let reply_to = field("reply-to");
+        let (to, cc) = (field("to"), field("cc"));
+        let mine = from.first().is_some_and(|(_, a)| me.is_me(a));
+        let usable =
+            |list: &[(String, String)]| list.iter().any(|(_, a)| !me.is_me(a) && !is_list(a));
+        let pick: &[(String, String)] = match mine {
+            true if usable(&to) => &to,
+            true => &cc,
+            false if usable(&reply_to) => &reply_to,
+            false => &from,
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for (name, addr) in pick
+            .iter()
+            .chain(&from)
+            .chain(&reply_to)
+            .chain(&to)
+            .chain(&cc)
+        {
+            if me.is_me(addr) || is_list(addr) || !seen.insert(addr.to_lowercase()) {
+                continue;
+            }
+            out.push(mailbox(name, addr));
+        }
+        out
     }
 
     /// mutt's edit-label: prefilled with the current label when one
@@ -1077,9 +1146,54 @@ impl Session {
                 self.pipe_message(input, tagged);
                 None
             }
-            LineAsk::AliasNick { addr } => {
-                self.create_alias(input, &addr);
-                None
+            LineAsk::AliasNick { offer, addr } => {
+                let nick = input.trim();
+                if nick.is_empty() {
+                    return None;
+                }
+                if !self.alias_nick_free(nick) {
+                    return None;
+                }
+                match addr {
+                    Some(addr) => {
+                        self.create_alias(nick, &addr);
+                        None
+                    }
+                    None => Some(Ask::Line {
+                        label: "Address: ".into(),
+                        prefill: offer.first().cloned().unwrap_or_default(),
+                        wants: Wants::Address,
+                        what: LineAsk::AliasAddress {
+                            nick: Some(nick.to_string()),
+                            offer,
+                        },
+                    }),
+                }
+            }
+            LineAsk::AliasAddress { nick, .. } => {
+                let addr = input.trim();
+                if addr.is_empty() {
+                    return None;
+                }
+                if rmut_core::compose::addresses(addr).is_empty() {
+                    self.error(format!("not an address: {addr}"));
+                    return None;
+                }
+                match nick {
+                    Some(nick) => {
+                        self.create_alias(&nick, addr);
+                        None
+                    }
+                    None => Some(Ask::Line {
+                        label: "Alias as: ".into(),
+                        prefill: rmut_core::alias::nick_for(addr),
+                        wants: Wants::Other,
+                        what: LineAsk::AliasNick {
+                            offer: Vec::new(),
+                            addr: Some(addr.to_string()),
+                        },
+                    }),
+                }
             }
             LineAsk::EditLabel { tagged } => {
                 self.edit_label(input, tagged);

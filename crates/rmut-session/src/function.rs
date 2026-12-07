@@ -108,7 +108,7 @@ rmut_core::named_enum! {
         SidebarNext => "sidebar-next", "highlight the next sidebar mailbox";
         SidebarPrev => "sidebar-prev", "highlight the previous sidebar mailbox";
         SidebarOpen => "sidebar-open", "open the highlighted sidebar mailbox";
-        CreateAlias => "create-alias", "add the sender to the alias file";
+        CreateAlias => "create-alias", "add an address of the message to the alias file";
         Query => "query", "look up addresses with query_command";
         Notmuch => "notmuch", "notmuch search into a read-only view";
         EnterCommand => "enter-command", "run a config command (set/bind/macro/color/...)";

@@ -497,6 +497,10 @@ pub struct Mail {
     /// unless set otherwise.
     #[serde(skip_serializing_if = "is_default")]
     pub address_history: Option<bool>,
+    /// rmut's own: the third message sent to an address with no alias
+    /// says so, with how to make one. False unless set.
+    #[serde(skip_serializing_if = "is_default")]
+    pub alias_nudge: Option<bool>,
     /// mutt's $attribution: the line a quoted reply opens with, over
     /// the message being replied to (%a address, %n name, %f the From
     /// header, %s subject, %i message-id, %d date, %{...} strftime).

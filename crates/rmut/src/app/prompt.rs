@@ -118,6 +118,13 @@ impl App {
                 self.open_file_browser(None, "", multiple);
             }
             Some(Prompt::Line { edit, .. }) => match edit.key(key) {
+                // Esc at Alt+a's "Alias as: ": the address prompt back.
+                Edit::Cancel if rmut_front::prompt::unpark(&mut self.prompt) => {}
+                Edit::Alias => {
+                    if let Err(err) = rmut_front::prompt::alias_from_line(&mut self.prompt, None) {
+                        self.error(err);
+                    }
+                }
                 Edit::Cancel => {
                     self.prompt = None;
                     self.session.cancel_setup();
@@ -371,6 +378,9 @@ impl App {
             LineKind::RenameMailbox { from } => {
                 self.session.rename_folder(&from, input);
                 self.run_requests_quietly();
+            }
+            kind @ LineKind::AliasAs { .. } => {
+                self.prompt = rmut_front::prompt::alias_answer(kind, input, &mut self.session);
             }
             LineKind::SavePart => self.save_part(input),
             LineKind::FileChdir => {

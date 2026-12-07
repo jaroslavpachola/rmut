@@ -324,7 +324,7 @@ impl Session {
         match send_result {
             Ok(()) => {
                 self.mark_replied(&replied);
-                self.learn_addresses(&learned);
+                let nudge = self.learn_addresses(&learned);
                 let mut note = String::from("message sent");
                 // Where the server's copy goes (None: the account's
                 // Sent), kept in the background.
@@ -413,6 +413,9 @@ impl Session {
                 if let Some(src) = &compose_state.recall_source {
                     let _ = std::fs::remove_file(src);
                 }
+                if let Some(nudge) = nudge {
+                    note = format!("{note}; {nudge}");
+                }
                 match (fcc_to_server, fcc_failed) {
                     (Some((body, folder)), _) => self.fcc_to_server(note, body, folder),
                     (None, Some(failed)) => self.error(format!("{note}, {failed}")),
@@ -430,24 +433,51 @@ impl Session {
     /// R130: the addresses a message went to, into the address
     /// history: the user's own left out, nothing kept with
     /// `address_history` off. A history that cannot be written is
-    /// said, and the send stands.
-    pub(crate) fn learn_addresses(&mut self, sent_to: &[(String, String)]) {
-        let Some(path) = self.config.address_history_path() else {
-            return;
-        };
+    /// said, and the send stands. With `alias_nudge` on (R131), what
+    /// to say about an address written to for the third time with no
+    /// alias.
+    pub(crate) fn learn_addresses(&mut self, sent_to: &[(String, String)]) -> Option<String> {
+        let path = self.config.address_history_path()?;
         let me = self.me();
         let theirs: Vec<&(String, String)> =
             sent_to.iter().filter(|(_, addr)| !me.is_me(addr)).collect();
         if theirs.is_empty() {
-            return;
+            return None;
         }
         let now = rmut_core::addresses::now();
         let mut history = rmut_core::addresses::History::load(&path);
-        for (name, addr) in theirs {
+        for (name, addr) in &theirs {
             history.record(name, addr, now);
         }
         if let Err(err) = history.save(&path, now) {
             self.error(format!("the address history was not kept: {err:#}"));
+            return None;
+        }
+        if !self.config.mail.alias_nudge.unwrap_or(false) {
+            return None;
+        }
+        let aliased: std::collections::HashSet<String> =
+            alias::load(self.config.mail.alias_file.as_deref())
+                .values()
+                .flat_map(|expansion| compose::addresses(expansion))
+                .map(|a| a.to_lowercase())
+                .collect();
+        let mut third: Vec<&str> = Vec::new();
+        for (_, addr) in &theirs {
+            let at_three = history.find(addr).is_some_and(|e| e.count == 3);
+            if at_three
+                && !aliased.contains(&addr.to_lowercase())
+                && !third.contains(&addr.as_str())
+            {
+                third.push(addr);
+            }
+        }
+        match third.as_slice() {
+            [] => None,
+            addrs => Some(format!(
+                "3 messages to {} and no alias: a on a message, or Alt+a at To, makes one",
+                addrs.join(", ")
+            )),
         }
     }
 

@@ -252,10 +252,26 @@ impl Session {
         }
     }
 
-    /// mutt's create-alias: one line appended to the alias file.
-    pub fn create_alias(&mut self, nick: &str, addr: &str) {
+    /// Whether `nick` can be a new alias: one word, and not one the
+    /// alias file holds already, which mutt refuses in these words
+    /// (alias.c) rather than letting a later line override it. Said
+    /// when not.
+    pub fn alias_nick_free(&mut self, nick: &str) -> bool {
         if nick.is_empty() || nick.contains(char::is_whitespace) {
             self.error("the alias nick must be one word");
+            return false;
+        }
+        let aliases = alias::load(self.config.mail.alias_file.as_deref());
+        if alias::exists(&aliases, nick) {
+            self.error("You already have an alias defined with that name!");
+            return false;
+        }
+        true
+    }
+
+    /// mutt's create-alias: one line appended to the alias file.
+    pub fn create_alias(&mut self, nick: &str, addr: &str) {
+        if !self.alias_nick_free(nick) {
             return;
         }
         match alias::append_to(self.config.mail.alias_file.as_deref(), nick, addr) {
@@ -350,7 +366,8 @@ impl Session {
                         .into_iter()
                         .map(|m| (m.display_name.unwrap_or_default(), m.addr))
                         .collect();
-                    session.learn_addresses(&learned);
+                    // A bounce is not a message of yours: no nudge.
+                    let _ = session.learn_addresses(&learned);
                     session.note(match count {
                         1 => format!("message bounced to {to}"),
                         _ => format!("{count} messages bounced to {to}"),

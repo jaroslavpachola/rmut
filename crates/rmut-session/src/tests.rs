@@ -4911,3 +4911,176 @@ fn a_sent_folder_teaches_the_history_once() {
     session.config.mail.address_history = Some(false);
     assert!(session.learn_addresses_here().is_err());
 }
+
+impl Fixture {
+    /// A mailbox holding these messages as written, oldest first.
+    fn with_messages(texts: &[&str], config: Config) -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        for sub in ["cur", "new", "tmp"] {
+            fs::create_dir_all(dir.path().join(sub)).unwrap();
+        }
+        for (i, text) in texts.iter().enumerate() {
+            fs::write(dir.path().join(format!("cur/{i:04}.x:2,S")), text).unwrap();
+        }
+        let (mut session, _) = open_here(dir.path(), config).unwrap();
+        let log = Log::default();
+        session.install_notices(Box::new(log.clone()));
+        Fixture {
+            _dir: dir,
+            session,
+            log,
+        }
+    }
+}
+
+fn ask_prefill(ask: &Ask) -> &str {
+    match ask {
+        Ask::Line { prefill, .. } => prefill,
+        Ask::Key { label, .. } => panic!("a line question, not {label:?}"),
+    }
+}
+
+/// A config with the alias file in a temporary directory, and the
+/// file's text as it stands.
+fn alias_config(dir: &Path) -> Config {
+    let mut config = reply_config();
+    config.mail.alias_file = Some(dir.join("aliases").display().to_string());
+    config
+}
+
+fn aliases_in(dir: &Path) -> String {
+    fs::read_to_string(dir.join("aliases")).unwrap_or_default()
+}
+
+/// R131: create-alias asks as mutt's mutt_create_alias does, "Alias
+/// as: " with the local part, then "Address: " with the address; the
+/// address is mutt_get_address's: To when the message is from the
+/// user, else Reply-To, else From. Tab at "Address: " offers the
+/// message's other addresses (the offer the question carries). A
+/// nick already taken is refused in mutt's words.
+#[test]
+fn create_alias_asks_as_mutt_does() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut f = Fixture::with_messages(
+        &[
+            "From: me@example.com\nTo: Sam Roe <sam@example.com>\nCc: jane@example.com\nSubject: mine\nDate: Mon, 2 Mar 2026 10:00:00 +0000\n\nbody\n",
+            "From: Jane Doe <jane@example.com>\nReply-To: Jane at Work <jane.w@example.com>\nTo: me@example.com\nSubject: hers\nDate: Tue, 3 Mar 2026 10:00:00 +0000\n\nbody\n",
+        ],
+        alias_config(tmp.path()),
+    );
+    f.select("mine");
+    let ask = f.session.ask_alias();
+    assert_eq!(ask_label(ask.as_ref().unwrap()), "Alias as: ");
+    assert_eq!(
+        ask_prefill(ask.as_ref().unwrap()),
+        "sam",
+        "To, as the From is mine"
+    );
+    let ask = f.answer_line(ask, "sam");
+    assert_eq!(ask_label(ask.as_ref().unwrap()), "Address: ");
+    assert_eq!(
+        ask_prefill(ask.as_ref().unwrap()),
+        "Sam Roe <sam@example.com>"
+    );
+    match ask.as_ref().unwrap() {
+        Ask::Line {
+            what: LineAsk::AliasAddress { offer, .. },
+            wants,
+            ..
+        } => {
+            assert_eq!(offer, &["Sam Roe <sam@example.com>", "jane@example.com"]);
+            assert!(*wants == crate::Wants::Address);
+        }
+        _ => panic!("the address question"),
+    }
+    assert!(f.answer_line(ask, "Sam Roe <sam@example.com>").is_none());
+    assert!(aliases_in(tmp.path()).contains("alias sam Sam Roe <sam@example.com>\n"));
+
+    f.select("hers");
+    let ask = f.session.ask_alias();
+    assert_eq!(
+        ask_prefill(ask.as_ref().unwrap()),
+        "jane.w",
+        "Reply-To first"
+    );
+    let ask = f.answer_line(ask, "jane");
+    assert_eq!(
+        ask_prefill(ask.as_ref().unwrap()),
+        "Jane at Work <jane.w@example.com>"
+    );
+    f.answer_line(ask, "Jane Doe <jane@example.com>");
+    // Taken: refused, nothing more asked, the file unchanged.
+    let before = aliases_in(tmp.path());
+    let ask = f.session.ask_alias();
+    assert!(f.answer_line(ask, "JANE").is_none());
+    assert_eq!(
+        f.log.last_text(),
+        "You already have an alias defined with that name!"
+    );
+    assert_eq!(aliases_in(tmp.path()), before);
+    // A nick with a character an alias cannot hold is fixed in the
+    // prefill, as mutt's check_alias_name does.
+    assert_eq!(
+        rmut_core::alias::nick_for("o'brien+mail@example.com"),
+        "o_brien+mail"
+    );
+}
+
+/// With no message under it (an empty mailbox, `:exec create-alias`),
+/// create-alias asks for the address first, which Tab completes, and
+/// then the nick, prefilled from it.
+#[test]
+fn create_alias_without_a_message_asks_the_address_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut f = Fixture::with_messages(&[], alias_config(tmp.path()));
+    let ask = f.session.ask_alias();
+    assert_eq!(ask_label(ask.as_ref().unwrap()), "Address: ");
+    assert_eq!(ask_prefill(ask.as_ref().unwrap()), "");
+    let ask = f.answer_line(ask, "Petr Novák <petr@example.com>");
+    assert_eq!(ask_label(ask.as_ref().unwrap()), "Alias as: ");
+    assert_eq!(ask_prefill(ask.as_ref().unwrap()), "petr");
+    assert!(f.answer_line(ask, "petr").is_none());
+    assert!(aliases_in(tmp.path()).contains("alias petr Petr Novák <petr@example.com>\n"));
+    // Not an address: refused, nothing asked after it.
+    let ask = f.session.ask_alias();
+    assert!(f.answer_line(ask, "no address here").is_none());
+    assert!(
+        f.log.last_text().contains("not an address"),
+        "{}",
+        f.log.last_text()
+    );
+}
+
+/// R131's nudge, off by default: the third message sent to an address
+/// with no alias says so once, with the way to make one.
+#[test]
+fn the_alias_nudge_comes_on_the_third_send() {
+    let tmp = tempfile::tempdir().unwrap();
+    for nudge in [false, true] {
+        let mut config = alias_config(tmp.path());
+        config.mail.alias_nudge = Some(nudge);
+        fs::write(
+            tmp.path().join("aliases"),
+            "alias sam Sam <sam@example.com>\n",
+        )
+        .unwrap();
+        let (mut f, out) = sending_fixture(config);
+        for i in 0..4 {
+            hand_draft(
+                &mut f,
+                out.path(),
+                &format!("draft-{i}"),
+                "From: me@example.com\nTo: Jane Doe <jane@example.com>, sam@example.com\nSubject: hi\n\nhello\n",
+            );
+            f.send_draft();
+            let said = f.log.last_text();
+            assert!(said.starts_with("message sent"), "{said}");
+            let nudged = said.contains("3 messages to jane@example.com");
+            assert_eq!(nudged, nudge && i == 2, "send {i}: {said}");
+            assert!(
+                !said.contains("sam@example.com"),
+                "sam has an alias: {said}"
+            );
+        }
+    }
+}
