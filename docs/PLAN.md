@@ -4607,7 +4607,7 @@ and recalls it, as rmut does; that stays.
       new/ only. The e2e scenario `recall_list_deletes` uses three
       drafts (d, d, u, q, y: two go), failing on the old code
 
-## R133: marked drafts that look deleted (from daily use, 2026-12-07)
+## R133: marked drafts that look deleted (done, unreleased; from daily use, 2026-12-07)
 
 Goal: reported from daily use: the drafts marked with `d` in the
 recall list (R132) are not highlighted. The terminal draws them
@@ -4617,12 +4617,18 @@ the index a deleted message wears the theme's deleted color (red by
 default) in the terminal and the classic window, and is dimmed and
 struck through in the modern one.
 
-- [ ] A marked draft looks like a deleted message in the index, in
+- [x] A marked draft looks like a deleted message in the index, in
       both front ends and both looks: the row's text and style made
       once in `rmut-front` (the D, the theme's deleted color), the
       modern list item dimmed and struck through, its trash mark kept.
       Tests: a front unit test for the row, a window unit test for the
       item's text look
+      Done: `compose::postponed_row` (number, D, the theme's deleted
+      color) draws the terminal's row and the classic window's, which
+      now numbers its rows as the terminal does; `lists::Item` has
+      `deleted`, its title and detail drawn in the secondary color
+      and struck through. Both tests failed on the old code (the
+      functions were missing)
 
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 

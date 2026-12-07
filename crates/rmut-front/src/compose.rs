@@ -399,6 +399,26 @@ pub fn postponed_key(
     }
 }
 
+/// One row of the recall list: its number, a D when the draft is
+/// marked for deletion, and the label; marked, it wears the theme's
+/// deleted color, as a deleted message does in the index (R133).
+pub fn postponed_row(
+    number: usize,
+    label: &str,
+    deleted: bool,
+    theme: &crate::theme::Theme,
+) -> (String, crate::style::Style) {
+    let mark = match deleted {
+        true => 'D',
+        false => ' ',
+    };
+    let style = match deleted {
+        true => crate::style::Style::new().fg(theme.deleted),
+        false => crate::style::Style::new(),
+    };
+    (format!("{number:>3} {mark} {label}"), style)
+}
+
 /// The question leaving the recall list asks about the marked drafts.
 pub fn purge_question(paths: Vec<std::path::PathBuf>) -> crate::prompt::Prompt {
     let n = paths.len();
@@ -561,6 +581,19 @@ mod tests {
     /// on, as mutt's postponed menu does; leaving purges the marked
     /// ones as `[mail] delete` says, and a pick purges the others
     /// without asking, never the one picked.
+    /// R133: a draft marked in the recall list looks like a deleted
+    /// message in the index: a D, and the theme's deleted color.
+    #[test]
+    fn a_marked_draft_looks_deleted() {
+        let theme = crate::theme::Theme::from_config(&rmut_core::config::Config::default()).0;
+        let (text, style) = postponed_row(2, "Mar 04  old draft", true, &theme);
+        assert_eq!(text, "  2 D Mar 04  old draft");
+        assert_eq!(style.fg, Some(theme.deleted));
+        let (text, style) = postponed_row(2, "Mar 04  old draft", false, &theme);
+        assert_eq!(text, "  2   Mar 04  old draft");
+        assert_eq!(style.fg, None);
+    }
+
     #[test]
     fn the_recall_list_marks_and_purges() {
         use crate::KeyCode;

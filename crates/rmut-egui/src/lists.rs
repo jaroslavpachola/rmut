@@ -29,6 +29,18 @@ pub struct Item<'a> {
     pub mark: Option<(&'static str, Color32, &'a str)>,
     pub selected: bool,
     pub tagged: bool,
+    /// Marked for deletion: dimmed and struck through, as a deleted
+    /// message in the index (R133).
+    pub deleted: bool,
+}
+
+/// The color the item's text is drawn in, and whether it is struck
+/// through.
+fn text_look(look: &Look, item: &Item) -> (Color32, bool) {
+    match item.deleted {
+        true => (look.weak, true),
+        false => (look.text, false),
+    }
 }
 
 /// A list row's height at text size `size`: the index's.
@@ -140,24 +152,40 @@ pub fn item(ui: &mut egui::Ui, look: &Look, size: f32, item: &Item) -> egui::Res
     // The title takes what it needs, up to most of the row; the detail
     // what is left.
     let room = (right - x).max(1.0);
-    let title = painter.layout_job(one_line(
-        item.title,
-        title_font,
-        look.text,
-        match item.detail.is_empty() {
-            true => room,
-            false => room * 0.65,
-        },
+    let (text_color, strike) = text_look(look, item);
+    // A deleted item's text is struck through, as the index's.
+    let struck = |mut job: LayoutJob, color: Color32| {
+        if strike {
+            for section in &mut job.sections {
+                section.format.strikethrough = egui::Stroke::new(1.0, color);
+            }
+        }
+        job
+    };
+    let title = painter.layout_job(struck(
+        one_line(
+            item.title,
+            title_font,
+            text_color,
+            match item.detail.is_empty() {
+                true => room,
+                false => room * 0.65,
+            },
+        ),
+        text_color,
     ));
     let title_w = title.size().x;
-    painter.galley(egui::pos2(x, mid - title.size().y / 2.0), title, look.text);
+    painter.galley(egui::pos2(x, mid - title.size().y / 2.0), title, text_color);
     if !item.detail.is_empty() {
         let at = x + title_w + 12.0;
-        let detail = painter.layout_job(one_line(
-            item.detail,
-            FontId::proportional(size * 0.9),
+        let detail = painter.layout_job(struck(
+            one_line(
+                item.detail,
+                FontId::proportional(size * 0.9),
+                look.weak,
+                right - at,
+            ),
             look.weak,
-            right - at,
         ));
         painter.galley(
             egui::pos2(at, mid - detail.size().y / 2.0),
@@ -232,6 +260,23 @@ pub fn mime_icon(mimetype: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// R133: a deleted item's text is dimmed and struck through, as a
+    /// deleted message's row in the index.
+    #[test]
+    fn a_deleted_item_is_dimmed_and_struck() {
+        let look = crate::look::Look::of(&rmut_core::config::Config::default(), Some(false), None);
+        let plain = Item {
+            title: "draft",
+            ..Default::default()
+        };
+        assert_eq!(text_look(&look, &plain), (look.text, false));
+        let deleted = Item {
+            deleted: true,
+            ..plain
+        };
+        assert_eq!(text_look(&look, &deleted), (look.weak, true));
+    }
 
     #[test]
     fn the_cursor_stays_in_view() {

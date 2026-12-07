@@ -1126,6 +1126,17 @@ fn text_row(
     if bold {
         style = style.bold();
     }
+    styled_row(ui, text, style, selected, size)
+}
+
+/// [`text_row`] in a given style, reversed under the cursor.
+fn styled_row(
+    ui: &mut egui::Ui,
+    text: &str,
+    mut style: Style,
+    selected: bool,
+    size: f32,
+) -> egui::Response {
     if selected {
         style = style.reversed();
     }
@@ -1208,14 +1219,20 @@ fn draw_list(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
                             look.error,
                             "deleted",
                         )),
+                        deleted: deleted.get(i).copied().unwrap_or(false),
                         ..Default::default()
                     },
                 )
             }
-            false => match deleted.get(i).copied().unwrap_or(false) {
-                true => text_row(ui, &format!("D {text}"), i == sel, false, size),
-                false => text_row(ui, text, i == sel, false, size),
-            },
+            // The classic look: mutt's row, a marked draft in the
+            // theme's deleted color as the index's (R133).
+            false if matches!(gui.mode, Mode::Postponed { .. }) => {
+                let marked = deleted.get(i).copied().unwrap_or(false);
+                let (row, style) =
+                    rmut_front::compose::postponed_row(i + 1, text, marked, &gui.theme);
+                styled_row(ui, &row, style, i == sel, size)
+            }
+            false => text_row(ui, text, i == sel, false, size),
         };
         if response.clicked() {
             clicked = Some((i, response.double_clicked()));

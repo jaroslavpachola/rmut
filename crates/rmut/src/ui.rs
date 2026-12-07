@@ -163,7 +163,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 drafts,
                 sel,
                 deleted,
-            } => draw_postponed(frame, content_area, drafts, *sel, deleted),
+            } => draw_postponed(frame, content_area, drafts, *sel, deleted, &app.theme),
             Mode::Query { results, sel } => draw_list(frame, content_area, results, *sel),
             Mode::Urls { urls, sel, .. } => {
                 draw_list(frame, content_area, urls, *sel);
@@ -632,6 +632,7 @@ fn draw_postponed(
     drafts: &[(std::path::PathBuf, String)],
     sel: usize,
     deleted: &[bool],
+    theme_slots: &rmut_front::theme::Theme,
 ) {
     let width = area.width as usize;
     let rows = area.height as usize;
@@ -642,15 +643,12 @@ fn draw_postponed(
         .skip(first_row(sel, rows))
         .take(rows)
     {
-        // A draft marked with d, as a deleted message shows in the
-        // index (R132).
-        let mark = match deleted.get(i).copied().unwrap_or(false) {
-            true => 'D',
-            false => ' ',
-        };
-        let text = format!("{:>3} {mark} {}", i + 1, label);
+        // A draft marked with d looks as a deleted message does in
+        // the index: a D, the theme's deleted color (R133).
+        let marked = deleted.get(i).copied().unwrap_or(false);
+        let (text, style) = rmut_front::compose::postponed_row(i + 1, label, marked, theme_slots);
         let text = format!("{text:<width$}");
-        let mut style = Style::new();
+        let mut style = theme::style(style);
         if i == sel {
             style = style.add_modifier(Modifier::REVERSED);
         }
