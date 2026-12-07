@@ -4646,6 +4646,68 @@ messages and says nothing of the rest.
       `learn_addresses` now has a 520-message IMAP Sent folder; on the
       old code it learned "500 address(es) from 500 message(s)"
 
+## Known addresses, done well (proposed, 2026-12-07)
+
+Asked for: a better overall way of working with the addresses rmut
+knows. Where it stands after R130 to R134: an alias file (mutt's),
+an address history learned from sent mail, Tab and the window's
+suggestions over both, Alt+a and create-alias to make an alias, and
+`query_command` for an outside address book. What daily use showed:
+none of it is visible until it has been set up. The history starts
+empty and fills only from a command nobody knows to run, so Tab
+offers only the aliases. `Q` does nothing without a `query_command`.
+And there is no place to see, correct or forget what rmut knows.
+Each item is picked up only as asked; the decision of R130 stands
+(learned from sent mail only).
+
+- [ ] K1: starting without knowing (S). Tab at an address prompt with
+      an empty history says so and how to fill it. Learning is a
+      function too (`learn-addresses`: `:exec`, the palette, the
+      window's Mailbox menu), run in the background as a child
+      `rmut --learn-addresses`, so the open mailbox and its one
+      connection are not disturbed. The first start that finds no
+      history and knows a Sent folder runs it once by itself, with
+      a note (`[mail] address_history = false` stops it, as it stops
+      the rest)
+- [ ] K2: an address book on `Q` (M): with no `query_command`, `Q`
+      searches what rmut knows (the aliases, then the history, by any
+      word of the name or address as Tab does), and with one, adds
+      its answers after them. The list (both front ends) says which
+      is an alias and how often each was written to; Enter composes
+      to it, `a` makes an alias of it, `d` forgets a history entry (a
+      typo once sent stays otherwise) or unaliases an alias, after a
+      question. This is R131's untaken address book, built on the
+      query menu that exists
+- [ ] K3: a typo guard at send (S): a recipient never written to
+      before that is one or two letters from a known address, or a
+      known local part at another domain, asks before the send:
+      "jane@exmaple.com is new; did you mean jane@example.com?"
+      (y sends as it is, e edits, the fix offered). Off with a setting
+- [ ] K4: a group from a To line (S): Alt+a on an empty word saves the
+      whole address line as one alias (`alias team a, b, c`, which the
+      alias file and its expansion already take)
+- [ ] K5: people in patterns (S): Tab after `~f`, `~t`, `~c`, `~C` and
+      `~e` at the pattern prompts (limit, search, tag) completes known
+      addresses, and an alias nick there stands for its addresses;
+      the window's quick filter suggests people as the To line does.
+      What mutt does with an alias in a pattern checked in its source
+      first
+- [ ] K6: names in the index (S): mutt's $reverse_alias, the alias's
+      name shown for a From address that has one; checked in mutt's
+      source when picked up
+- [ ] K7: `rmut --query WORD` (S): the aliases and the history in
+      `query_command`'s format, so mutt itself, an editor's address
+      completion or another tool can use what rmut knows
+- Elsewhere: recipient pills with completion as typed in the
+  window's compose are T6 of the Thunderbird proposal
+- Not proposed: learning from received mail (decided 2026-12-07; a
+  reply already teaches the person answered); CardDAV or vCard sync
+  (`query_command` with khard or abook covers an outside address
+  book); one contact holding a person's several addresses (a contact
+  model of its own; revisit after K2 if wanted)
+- Order, if all are wanted: K1 and K2 first (they make the rest
+  visible), then K3, then K4 to K7 as asked
+
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
 Goal: the leftovers R117 and R118 named open, and anything found on
