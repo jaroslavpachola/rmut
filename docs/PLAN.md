@@ -4813,7 +4813,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R138: the man pages in the help, and help where you are (done, unreleased; asked for by name, 2026-12-07)
+## R138: the man pages in the help, and help where you are (done, 2.42.0; asked for by name, 2026-12-07)
 
 Goal: H4 and H5 of "The window's help". The reference the help links
 to is the man pages themselves, so a setting stays documented once;
@@ -5690,6 +5690,17 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.42.0 (released 2026-12-07)
+
+- The help's reference is the manual itself (R138): every section of
+  rmut(1) and rmut-egui(1), from the settings to the patterns, is a
+  page in the help, searchable, with each setting an entry a link can
+  reach. A setting named in the help says your value when your
+  configuration sets one.
+- F1 opens the help on what you are looking at: a screen's keys, the
+  patterns at a limit or search prompt, completing at a To prompt.
+  In Preferences, a setting's name opens its entry.
 
 ## 2.41.0 (released 2026-12-07)
 
