@@ -4607,7 +4607,7 @@ and recalls it, as rmut does; that stays.
       new/ only. The e2e scenario `recall_list_deletes` uses three
       drafts (d, d, u, q, y: two go), failing on the old code
 
-## R133: marked drafts that look deleted (done, unreleased; from daily use, 2026-12-07)
+## R133: marked drafts that look deleted (done, 2.38.1; from daily use, 2026-12-07)
 
 Goal: reported from daily use: the drafts marked with `d` in the
 recall list (R132) are not highlighted. The terminal draws them
@@ -5289,6 +5289,14 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.38.1 (released 2026-12-07)
+
+- Drafts marked with `d` in the recall list now look like deleted
+  messages in the index (R133): in the theme's deleted color (red by
+  default) in the terminal and the window's classic look, dimmed and
+  struck through in the modern one. The classic window's list numbers
+  its rows, as the terminal's does.
 
 ## 2.38.0 (released 2026-12-07)
 
