@@ -4669,7 +4669,7 @@ Each item is picked up only as asked; the decision of R130 stands
       history and knows a Sent folder runs it once by itself, with
       a note (`[mail] address_history = false` stops it, as it stops
       the rest)
-- [ ] K2: an address book on `Q` (M): with no `query_command`, `Q`
+- [x] K2: an address book on `Q` (M), as R136: with no `query_command`, `Q`
       searches what rmut knows (the aliases, then the history, by any
       word of the name or address as Tab does), and with one, adds
       its answers after them. The list (both front ends) says which
@@ -4707,6 +4707,43 @@ Each item is picked up only as asked; the decision of R130 stands
   model of its own; revisit after K2 if wanted)
 - Order, if all are wanted: K1 and K2 first (they make the rest
   visible), then K3, then K4 to K7 as asked
+
+## R136: an address book on Q (done, unreleased; asked for by name, 2026-12-07)
+
+Goal: K2 of "Known addresses, done well": a place to see, use and
+correct what rmut knows about addresses. Today `Q` is mutt's query
+menu and does nothing without a `query_command`; R131 left the address
+book out. Checked in mutt's source: query.c's query_menu, reached from
+the index, falls through from OP_GENERIC_SELECT_ENTRY (Enter) to
+OP_MAIL, which composes to the entry (or the tagged ones); OP_CREATE_ALIAS
+calls mutt_create_alias with the entry's address; functions.h's
+QueryDefaultBindings binds `a` create-alias, `m` mail, `Q` query and
+`A` query-append. mutt has no key that deletes an entry: forgetting
+is rmut's, as the history is.
+
+- [ ] `rmut_core::alias::book`: what rmut knows that a word matches,
+      as Tab matches it (any word of a nick, a name or an address,
+      case and accents aside): the aliases, then the history most used
+      first, then `query_command`'s answers, an address once; each
+      entry says where it is from (the alias's nick, the history, the
+      query) and how often it was written to. An empty word lists
+      every alias and every history entry. Tab's `complete` becomes a
+      view of it, its tests as they are. Unit tests
+- [ ] `Q` with no `query_command` asks "Query: " as before and lists
+      `book`; with one, its answers come after rmut's own (an empty
+      query runs no command). Both front ends; the rows made once in
+      `rmut-front`: the address, `alias NICK` for an alias, `N sent`
+      for a count. "nothing found for X" when there is nothing
+- [ ] The list's keys, once in `rmut-front`: Enter and `m` compose to
+      the entry (as now and as mutt's OP_MAIL), `a` makes an alias of
+      it ("Alias as: " with the address known; an alias says it is one
+      already), `d` asks "Forget ADDRESS?" for a history entry (the
+      typo once sent) or "Remove alias NICK?" for an alias, Enter
+      meaning no, and on `y` does it; `q` and Esc leave. The list is
+      read again after an alias is made or an entry goes. The help
+      line names the keys. Front tests, a session test for forgetting,
+      a window test, and an e2e scenario
+- [ ] The man pages say all of it
 
 ## R135: starting without knowing (done, 2.39.0; asked for by name, 2026-12-07)
 
