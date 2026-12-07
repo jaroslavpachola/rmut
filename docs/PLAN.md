@@ -4777,13 +4777,13 @@ Decisions, proposed with it (to confirm when H0 is picked up):
       `bind`; colors and the look; the external editor and nvim;
       attachments in and out; printing; mailto: and the command
       line (`-s`, `--export`, `--learn-addresses`)
-- [ ] H4: the reference, from the man pages (M): rmut.1 and
+- [x] H4: the reference, from the man pages (M), as R138: rmut.1 and
       rmut-egui.1 built in and drawn from the roff they use (`.SH`,
       `.SS`, `.TP`, `.B`, `.BR`, `.I`, `.IP`): every setting,
       pattern, format string, option and file, each `.TP` an anchor
       the guide links to. A setting's entry shows its value now.
       A test that every heading in both man pages is reached
-- [ ] H5: help where you are (S): F1 opens the page for the screen
+- [x] H5: help where you are (S), as R138: F1 opens the page for the screen
       you are on (the index, the pager, compose, each list, a prompt:
       the line editor and that prompt's question); Preferences' fields
       link to their setting; a prompt asking for a pattern links to
@@ -4812,6 +4812,34 @@ Decisions, proposed with it (to confirm when H0 is picked up):
 - Order, if all are wanted: H0, then H1 and H4 (both made from what
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
+
+## R138: the man pages in the help, and help where you are (done, unreleased; asked for by name, 2026-12-07)
+
+Goal: H4 and H5 of "The window's help". The reference the help links
+to is the man pages themselves, so a setting stays documented once;
+F1 opens the page about what is on screen.
+
+- [ ] rmut.1 and rmut-egui.1 built into `rmut-front` (symlinks in the
+      crate to `docs/`, which `cargo package` follows) and read by a
+      roff subset of our own (`.SH`, `.SS`, `.TP`, `.PP`, `.br`,
+      `.nf`/`.fi`, `.RS`/`.RE`, `.IP`, the font macros, and the escapes
+      the pages use): a page a section, in the tree's Reference, each
+      `.TP` an entry with an anchor the guide links to. No em dash
+      drawn (`\(em` reads as a hyphen), no glyph the classic look's
+      font lacks (`\(->` reads `>`). A test that every section with
+      a title is a page and every page resolves
+- [ ] `{set:NAME}` in a page links to the setting's entry, and says its
+      value when the configuration sets one; a setting with no entry
+      is a problem. The value is never guessed: an option the
+      configuration leaves unset says nothing (`set NAME?` reads an
+      unset yes-by-default flag as no; see Still open)
+- [ ] F1 opens the page for what is on screen: each screen's keys, a
+      pattern prompt the patterns, an address prompt completing, the
+      `:` prompt the commands, a one-key question the questions; the
+      Preferences dialog's setting names open their `[gui]` entry
+      (the dialog closing, its changes kept). Front test for the
+      prompt pages, kittests for F1 on a screen and on Preferences
+- [ ] rmut-egui.1 says so
 
 ## R137: a help viewer and the keys in it (done, 2.41.0; asked for by name, 2026-12-07)
 
@@ -6471,6 +6499,12 @@ scenario_password_command_in_the_open.
 ## Still open inside rounds marked done
 
 Easy to lose under a (done, x.y) heading:
+
+- R138: `set NAME?` (rmut_core::command::query) reads an optional flag
+  left unset as off (`FlagOpt` with `unwrap_or(false)`), so
+  `set wrap_search?` says `nowrap_search` where the search wraps by
+  default; the answer should be the value in force, the default
+  included
 
 - R136: `testing::session` (rmut-front) and the window's `fixture`
   leave `alias_file` unset, so a test that reads aliases without
