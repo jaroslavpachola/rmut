@@ -4813,7 +4813,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R137: a help viewer and the keys in it (done, unreleased; asked for by name, 2026-12-07)
+## R137: a help viewer and the keys in it (done, 2.41.0; asked for by name, 2026-12-07)
 
 Goal: H0 and H1 of "The window's help", asked for with the rest of it
 (H0 to H9, the decisions confirmed by the asking: the welcome card in,
@@ -5646,6 +5646,20 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.41.0 (released 2026-12-07)
+
+- A help in the window (R137): F1, Help > Rmut Help, or "guide" in
+  the command palette. It opens over whatever you are doing and gives
+  it back on Esc, a half-answered question too. Its pages are listed
+  on the left; `/` searches all of them; Alt+Left and Alt+Right (or
+  the mouse's side buttons) go back and forward.
+- Every screen's keys are pages of their own, the index's and the
+  message's with the name `bind` and `:exec` take, and every key named
+  in the help is the key bound now, yours if you changed it. More
+  pages (getting started, how to, the reference) come in the next
+  releases.
+- The function keys F1 to F12 can be bound with `bind`.
 
 ## 2.40.0 (released 2026-12-07)
 
