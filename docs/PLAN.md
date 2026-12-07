@@ -4569,6 +4569,35 @@ history these complete from.
   edit), and `rmut --query` printing the history in
   `query_command`'s format for mutt or other tools
 
+## R132: deleting postponed drafts (from daily use, 2026-12-07)
+
+Goal: asked for from daily use: the recall list (postponed drafts)
+can only pick or leave, so an old draft stays forever unless it is
+recalled and sent. mutt's postponed menu (postpone.c, select_msg;
+functions.h, PostDefaultBindings) binds `d` delete-entry and `u`
+undelete-entry, which set or clear the delete flag on the entry at
+the cursor and, with $resolve, move to the next; the marked drafts
+are purged when the postponed mailbox closes: leaving the menu asks
+the usual $delete question (mx_close_mailbox), picking a draft
+purges without asking. With one postponed draft mutt shows no menu
+and recalls it, as rmut does; that stays.
+
+- [ ] `d` and `u` in the recall list, both front ends: mark and unmark
+      the draft at the cursor (a D in its row, as in the index), the
+      cursor moving on as mutt's $resolve does by default. The logic
+      once in `rmut-front`; the help line says d:Del u:Undel
+- [ ] Leaving the list (q, Esc) with drafts marked purges them as
+      `[mail] delete` says: asks "Purge N deleted draft(s)?" (ask, the
+      default; Enter is yes), purges without asking (yes), or keeps
+      them (no). Picking a draft purges the other marked ones without
+      asking, as mutt does; the one picked stays until it is sent, as
+      rmut keeps a recalled draft (mutt deletes it at once)
+- [ ] The session deletes only files of the postponed folder, and says
+      how many went. Tests: a front unit test for the keys, a session
+      test for the deletion (a path outside the folder refused), a
+      window test, and an e2e scenario: two drafts, `d`, `q`, `y`, one
+      left
+
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
 Goal: the leftovers R117 and R118 named open, and anything found on
