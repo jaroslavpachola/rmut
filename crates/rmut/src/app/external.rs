@@ -9,6 +9,7 @@ use super::*;
 /// again, which would stack one more panic hook on the first each
 /// time; init is raw mode, the alternate screen and that hook.
 pub(super) fn released<R>(terminal: &mut DefaultTerminal, f: impl FnOnce() -> R) -> R {
+    bracketed_paste(false);
     ratatui::restore();
     // The TUI draws with the cursor hidden, and restore() leaves it
     // so: a shell, a `!` command or the wait-key line would have none.
@@ -19,6 +20,7 @@ pub(super) fn released<R>(terminal: &mut DefaultTerminal, f: impl FnOnce() -> R)
         std::io::stdout(),
         ratatui::crossterm::terminal::EnterAlternateScreen
     );
+    bracketed_paste(true);
     let _ = repaint_all(terminal);
     out
 }

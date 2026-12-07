@@ -4305,7 +4305,7 @@ toggles: how most Thunderbird users search.
       many); body text in the bar, which on IMAP is a server search
       per word and wants a debounce
 
-## R128: paste and copy at the prompts (from daily use, 2026-12-07)
+## R128: paste and copy at the prompts (done, unreleased; from daily use, 2026-12-07)
 
 Goal: reported from daily use: pasting into To (and every other
 prompt) does nothing. Nothing in either front end handled a paste.
@@ -4317,28 +4317,60 @@ so a paste arrives as typed keys: one line works, but a newline in it
 is Enter, which answers the prompt early and runs the rest as keys
 (at the compose menu, `y` sends).
 
-- [ ] One paste in `rmut-front`: the clipboard's text made into a
+- [x] One paste in `rmut-front`: the clipboard's text made into a
       line (control characters dropped, Tab a space; lines trimmed,
       blank ones dropped, and joined with ", " at an address prompt,
       a space elsewhere; capped, with a note when cut short), and
       put in at the cursor of a line prompt or the quick filter.
       Pasted text never becomes keys: with no line open, nothing
       happens
-- [ ] The window takes `Event::Paste` and `Event::MiddleClickPaste`,
+      Done: `editor::paste_line` (one line kept as it is, a trailing
+      newline dropped; a comma ending a line not doubled; the cap,
+      64 KiB, found by walking characters), `LineEdit::insert_str`,
+      `Prompt::paste`, `text` and `take_text` (the address join where
+      Tab completes addresses), `QuickFilter::paste`. Unit tests for
+      each
+- [x] The window takes `Event::Paste` and `Event::MiddleClickPaste`,
       in order with the keys of the frame, into the palette, the
       quick filter, a line prompt, or the embedded nvim
       (`nvim_paste`)
-- [ ] The window pastes on Shift+Insert and Ctrl+Shift+V too, which
+      Done: `input::inputs` keeps the frame's keys and clipboard
+      events in one ordered list; a clipboard event waits for the
+      keys before it, then goes where `handle_key` would send a key.
+      `input::copied` went: the pager's Ctrl+C is now what a copy
+      with no line open comes to. While a widget screen (the built-in
+      editor, preferences) owns the keys, the clipboard stays egui's.
+      Window tests: a paste into To (a list joined, in order with
+      typing), middle click, and "dq" pasted in the index deleting
+      and quitting nothing
+- [x] The window pastes on Shift+Insert and Ctrl+Shift+V too, which
       egui-winit takes for paste only on Windows: it asks for the
       clipboard (`ViewportCommand::RequestPaste`)
-- [ ] Ctrl+C and Ctrl+X at the window's prompts: there is no selection
+      Done: where a line or nvim has the keyboard, and in a widget
+      screen (so the built-in editor gets Shift+Insert as well);
+      elsewhere the chord is a key for the keymap as before. A window
+      test
+- [x] Ctrl+C and Ctrl+X at the window's prompts: there is no selection
       in a prompt line, so they copy the whole line (Ctrl+X empties
       it too), in the palette and the quick filter as well. In the
       embedded nvim they reach nvim as `<C-c>` and `<C-x>`, which
       egui swallowed until now
-- [ ] The terminal turns bracketed paste on (and off around $EDITOR,
+      Done, with window tests for the prompt, the bar (its filter
+      applied again after a cut) and the palette, and one against the
+      real nvim: a paste, then Ctrl+C out of insert mode before `:wq`.
+      Found on the way: nvim takes `<C-c>` as an interrupt too, which
+      throws away keys sent with it and not yet read, as in a
+      terminal; and Ctrl+V in the embedded nvim is now the paste, so
+      visual block is Ctrl+Q (rmut-egui(1) says so)
+- [x] The terminal turns bracketed paste on (and off around $EDITOR,
       `!`, a suspend, and at exit) and takes `Event::Paste` the same
       way as the window
+      Done: on after `ratatui::init`, off and on again in `released`
+      (every handoff of the terminal goes through it), off at exit
+      and from a panic hook ahead of ratatui's. The e2e scenario
+      `bracketed_paste` pastes two lines at To and sends both
+      addresses, and a pasted `q` in the index quits nothing; it
+      failed on the old code with the paste never reaching the prompt
 - [ ] Left for later: an Edit menu with Paste in it (the window has
       no Edit menu yet)
 

@@ -3609,3 +3609,213 @@ fn the_classic_look_has_no_quick_filter() {
     gui.handle_keys(vec![ctrl_shift_k()]);
     assert!(!gui.quick.focused);
 }
+
+/// One frame through a plain context, with these events: what the
+/// window asked of the platform (the viewport commands).
+fn frame_commands(
+    ctx: &eframe::egui::Context,
+    gui: &mut Gui,
+    events: Vec<eframe::egui::Event>,
+) -> Vec<eframe::egui::ViewportCommand> {
+    use eframe::egui::{Pos2, RawInput, Rect, Vec2};
+    let mut output = ctx.run_ui(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 600.0))),
+            events,
+            ..Default::default()
+        },
+        |ui| gui.frame(ui),
+    );
+    output.textures_delta.clear();
+    output
+        .viewport_output
+        .into_values()
+        .flat_map(|v| v.commands)
+        .collect()
+}
+
+fn prompt_text(gui: &Gui) -> String {
+    match &gui.prompt {
+        Some(crate::app::Prompt::Line { edit, .. }) => edit.buf.clone(),
+        _ => panic!("no line prompt"),
+    }
+}
+
+/// A paste (Ctrl+V, which egui-winit turns into `Event::Paste` with
+/// no key) goes into the open prompt, a copied list of addresses
+/// joined at To, in order with what was typed in the same frame; and
+/// in the index it is no keys at all: "dq" deletes and quits nothing.
+#[test]
+fn a_paste_goes_into_the_prompt_and_never_runs_as_keys() {
+    use eframe::egui::Event;
+    let (_dir, mut gui) = fixture(&["one", "two"]);
+    let ctx = eframe::egui::Context::default();
+    frame_copies(&ctx, &mut gui, vec![Event::Paste("dq".into())]);
+    assert!(!gui.quit);
+    assert!(gui.prompt.is_none());
+    assert!(gui.session.msgs.iter().all(|m| !m.env.file.flags.deleted));
+    press(&mut gui, "m");
+    frame_copies(
+        &ctx,
+        &mut gui,
+        vec![Event::Paste("jane@example.com\nsam@example.com\n".into())],
+    );
+    assert_eq!(prompt_text(&gui), "jane@example.com, sam@example.com");
+    frame_copies(
+        &ctx,
+        &mut gui,
+        vec![
+            Event::Text(", ".into()),
+            Event::Paste("alex".into()),
+            Event::Text("@".into()),
+            Event::Paste("example.com".into()),
+        ],
+    );
+    assert_eq!(
+        prompt_text(&gui),
+        "jane@example.com, sam@example.com, alex@example.com"
+    );
+    // The middle button pastes the primary selection the same way.
+    key(&mut gui, KeyCode::Esc);
+    press(&mut gui, "m");
+    frame_copies(
+        &ctx,
+        &mut gui,
+        vec![Event::MiddleClickPaste {
+            pos: eframe::egui::Pos2::new(10.0, 10.0),
+            text: "sam@example.com".into(),
+        }],
+    );
+    assert_eq!(prompt_text(&gui), "sam@example.com");
+}
+
+/// Shift+Insert and Ctrl+Shift+V, which egui-winit takes for paste
+/// only on Windows, ask for the clipboard while a line is open, and
+/// are left to the keymap in the index.
+#[test]
+fn shift_insert_and_ctrl_shift_v_ask_for_the_clipboard() {
+    use eframe::egui::{Event, Key, Modifiers, ViewportCommand};
+    let chord = |key, modifiers| Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    };
+    let (_dir, mut gui) = fixture(&["one"]);
+    let ctx = eframe::egui::Context::default();
+    let asked = |gui: &mut Gui, event: Event| {
+        frame_commands(&ctx, gui, vec![event]).contains(&ViewportCommand::RequestPaste)
+    };
+    assert!(!asked(&mut gui, chord(Key::Insert, Modifiers::SHIFT)));
+    press(&mut gui, "m");
+    assert!(asked(&mut gui, chord(Key::Insert, Modifiers::SHIFT)));
+    assert!(asked(
+        &mut gui,
+        chord(Key::V, Modifiers::CTRL | Modifiers::SHIFT)
+    ));
+    assert_eq!(prompt_text(&gui), "", "the chord typed nothing");
+}
+
+/// Ctrl+C and Ctrl+X (egui's `Copy` and `Cut`, no key) at a prompt:
+/// a prompt line has no selection, so the whole line is copied, and
+/// Ctrl+X empties it too. The same in the quick filter bar and the
+/// palette, where a paste types as well.
+#[test]
+fn copy_and_cut_take_the_prompt_line() {
+    use eframe::egui::Event;
+    let (_dir, mut gui) = fixture(&["lunch plans", "budget"]);
+    let ctx = eframe::egui::Context::default();
+    press(&mut gui, "m");
+    press(&mut gui, "jane@example.com");
+    let copied = frame_copies(&ctx, &mut gui, vec![Event::Copy]);
+    assert_eq!(copied, ["jane@example.com"]);
+    assert_eq!(prompt_text(&gui), "jane@example.com");
+    let cut = frame_copies(&ctx, &mut gui, vec![Event::Cut]);
+    assert_eq!(cut, ["jane@example.com"]);
+    assert_eq!(prompt_text(&gui), "");
+    key(&mut gui, KeyCode::Esc);
+    // The quick filter bar.
+    gui.handle_keys(vec![ctrl_shift_k()]);
+    assert!(gui.quick.focused);
+    frame_copies(&ctx, &mut gui, vec![Event::Paste("lunch\n".into())]);
+    assert_eq!(gui.quick.filter.text, "lunch");
+    assert_eq!(shown_subjects(&gui), ["lunch plans"]);
+    assert_eq!(frame_copies(&ctx, &mut gui, vec![Event::Cut]), ["lunch"]);
+    assert_eq!(gui.quick.filter.text, "");
+    assert_eq!(shown_subjects(&gui).len(), 2);
+    key(&mut gui, KeyCode::Enter);
+    // The palette.
+    gui.handle_keys(vec![KeyEvent::new(
+        KeyCode::Char('P'),
+        KeyModifiers::CONTROL,
+    )]);
+    frame_copies(&ctx, &mut gui, vec![Event::Paste("prefer".into())]);
+    assert_eq!(gui.palette.as_ref().unwrap().query, "prefer");
+    assert_eq!(frame_copies(&ctx, &mut gui, vec![Event::Copy]), ["prefer"]);
+}
+
+/// The embedded nvim gets a paste (as `nvim_paste`), and Ctrl+C,
+/// which egui sends as `Copy` alone: without it, `:wq` would be typed
+/// into the text and nvim would never leave. Skipped where nvim is
+/// not installed.
+#[test]
+fn the_embedded_nvim_takes_paste_and_ctrl_c() {
+    use eframe::egui::{Event, Key, Modifiers};
+    if std::process::Command::new("nvim")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let (dir, mut gui) = fixture(&["one"]);
+    let file = dir.path().join("draft.txt");
+    fs::write(&file, "").unwrap();
+    let nvim = crate::nvim::Embedded::start_with(&["--clean"], &file, 60, 15, || {}).unwrap();
+    gui.editor = Some((
+        crate::app::Editor::Nvim(nvim),
+        crate::app::PendingEdit::File,
+    ));
+    gui.mode = Mode::NvimEdit;
+    let ctx = eframe::egui::Context::default();
+    frame_copies(&ctx, &mut gui, vec![Event::Paste("pasted\nlines".into())]);
+    let enter = Event::Key {
+        key: Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    frame_copies(
+        &ctx,
+        &mut gui,
+        vec![Event::Text("o".into()), Event::Text("more".into())],
+    );
+    // nvim takes Ctrl+C for an interrupt as well, which throws away
+    // the keys still waiting with it: a person's keys come apart.
+    let settle = |gui: &mut Gui| {
+        for _ in 0..10 {
+            frame_copies(&ctx, gui, Vec::new());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    settle(&mut gui);
+    frame_copies(&ctx, &mut gui, vec![Event::Copy]);
+    settle(&mut gui);
+    frame_copies(&ctx, &mut gui, vec![Event::Text(":wq".into()), enter]);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while gui.editor.is_some() && std::time::Instant::now() < deadline {
+        frame_copies(&ctx, &mut gui, Vec::new());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(
+        gui.editor.is_none(),
+        "nvim left on :wq after Ctrl+C: {:?} {:?}",
+        fs::read_to_string(&file),
+        gui.notice()
+    );
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains("pasted\nlines"), "{text:?}");
+    assert!(text.contains("more"), "{text:?}");
+}

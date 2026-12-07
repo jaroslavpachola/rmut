@@ -114,6 +114,15 @@ impl QuickFilter {
             _ => QuickKey::Ignored,
         }
     }
+
+    /// A paste while the bar has the keyboard: the clipboard's text as
+    /// one line, put at the end of what is typed. Whether it was cut
+    /// short ([`crate::editor::PASTE_MAX`]).
+    pub fn paste(&mut self, raw: &str) -> bool {
+        let (line, cut_short) = crate::editor::paste_line(raw, false);
+        self.text.push_str(&line);
+        cut_short
+    }
 }
 
 /// A word as a pattern argument that matches itself: the regex
@@ -142,6 +151,18 @@ mod tests {
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn a_paste_types_into_the_bar() {
+        let mut f = QuickFilter {
+            text: "lunch ".into(),
+            ..QuickFilter::default()
+        };
+        assert!(!f.paste("sam@example.com\n"));
+        assert_eq!(f.text, "lunch sam@example.com");
+        assert!(!f.paste("\n budget\nplans "));
+        assert_eq!(f.text, "lunch sam@example.combudget plans");
     }
 
     #[test]

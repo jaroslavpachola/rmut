@@ -189,6 +189,15 @@ impl Embedded {
         self.request("nvim_input", vec![Value::from(keys)]);
     }
 
+    /// Text pasted in at the cursor, in whatever mode nvim is in, as
+    /// a terminal's paste would be (`nvim_paste`, all in one go).
+    pub fn paste(&mut self, text: &str) {
+        self.request(
+            "nvim_paste",
+            vec![Value::from(text), Value::from(false), Value::from(-1)],
+        );
+    }
+
     pub fn resize(&mut self, cols: usize, rows: usize) {
         if (cols, rows) != (self.grid.cols, self.grid.rows) && cols > 0 && rows > 0 {
             self.request(

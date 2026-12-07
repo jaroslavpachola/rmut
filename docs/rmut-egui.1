@@ -115,6 +115,18 @@ triage_command over the visible messages, see
 .BR rmut (1);
 on its review, a click ticks or unticks a proposal.
 .TP
+.B Paste and copy
+At a prompt, in the quick filter bar and in the palette, Ctrl+V,
+Shift+Insert, Ctrl+Shift+V and the middle button paste at the cursor,
+as one line: a pasted list of addresses (one a line) is joined with
+commas at an address prompt, and lines are joined with spaces
+elsewhere, up to 64 KiB. Ctrl+C copies the whole line, as there is
+no selection in it, and Ctrl+X copies and empties it. Elsewhere a
+paste does nothing: pasted text never runs as keys. In the embedded
+Neovim a paste goes in at the cursor in any mode, and Ctrl+C and
+Ctrl+X reach Neovim as themselves; Ctrl+V is the paste there, so
+visual block mode is Ctrl+Q, Vim's other key for it.
+.TP
 .B Zoom
 Ctrl+= and Ctrl+\- zoom the whole window, Ctrl+0 resets it, and so do
 Ctrl with the wheel and a trackpad pinch. The zoom is remembered.

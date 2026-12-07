@@ -702,6 +702,13 @@ per session unless
 whole, mode 600), up to
 .B save_history
 entries a kind (default 100).
+A paste from the terminal goes in at the cursor as text: rmut turns
+the terminal's bracketed paste on, so a newline in it never answers
+the prompt. A pasted list of addresses (one a line) is joined with
+commas at an address prompt, and lines are joined with spaces
+elsewhere; Tab is a space and other control characters are dropped,
+and no more than 64 KiB goes in. With no prompt open, a paste does
+nothing: pasted text never runs as keys.
 .SS File prompts and the file browser
 The prompts that take a path (compose's
 .B a

@@ -177,6 +177,44 @@ pub enum Prompt {
 }
 
 impl Prompt {
+    /// A paste at this prompt: into a line prompt at the cursor, as
+    /// one line ([`crate::editor::paste_line`]; a list at an address
+    /// prompt). Some(cut short) when a line took it, None at a
+    /// one-key question, which takes no text.
+    pub fn paste(&mut self, raw: &str) -> Option<bool> {
+        match self {
+            Prompt::Line { edit, kind, .. } => {
+                let list = kind.completes() == Some(Completes::Addresses);
+                let (line, cut_short) = crate::editor::paste_line(raw, list);
+                edit.insert_str(&line);
+                Some(cut_short)
+            }
+            Prompt::Key { .. } => None,
+        }
+    }
+
+    /// The line typed so far, for Ctrl+C: there is no selection in a
+    /// prompt line, so the whole of it. None at a one-key question.
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Prompt::Line { edit, .. } => Some(&edit.buf),
+            Prompt::Key { .. } => None,
+        }
+    }
+
+    /// The line typed so far, taken out (Ctrl+X): the line is empty
+    /// after it. None at a one-key question.
+    pub fn take_text(&mut self) -> Option<String> {
+        match self {
+            Prompt::Line { edit, .. } => {
+                let text = std::mem::take(&mut edit.buf);
+                edit.cursor = 0;
+                Some(text)
+            }
+            Prompt::Key { .. } => None,
+        }
+    }
+
     /// A line prompt with the cursor at the end of the prefill.
     pub fn line(label: impl Into<String>, buf: String, kind: LineKind) -> Prompt {
         Prompt::Line {
@@ -357,6 +395,40 @@ mod tests {
             Some(Prompt::Line { edit, .. }) => edit.buf.clone(),
             _ => panic!("no line prompt"),
         }
+    }
+
+    /// A paste goes into a line prompt at the cursor, a list of
+    /// addresses joined at an address prompt and as one line
+    /// elsewhere; a one-key question takes none. Copy and cut take
+    /// the whole line.
+    #[test]
+    fn a_paste_goes_into_the_line() {
+        let mut to = Prompt::line(
+            "To: ",
+            "jane@example.com, ".into(),
+            LineKind::Ask {
+                what: LineAsk::Limit,
+                wants: Wants::Address,
+            },
+        );
+        assert_eq!(to.paste("sam@example.com\nalex@example.com\n"), Some(false));
+        assert_eq!(
+            to.text().unwrap(),
+            "jane@example.com, sam@example.com, alex@example.com"
+        );
+        let mut search = Prompt::line("Search for: ", "".into(), LineKind::PagerSearch);
+        assert_eq!(search.paste("two\nlines"), Some(false));
+        assert_eq!(search.text(), Some("two lines"));
+        assert_eq!(search.take_text().as_deref(), Some("two lines"));
+        assert_eq!(search.text(), Some(""));
+        let mut question = Prompt::Key {
+            label: "Delete? ".into(),
+            question: "Delete?".into(),
+            kind: KeyKind::PrintPart,
+        };
+        assert_eq!(question.paste("y"), None);
+        assert_eq!(question.text(), None);
+        assert_eq!(question.take_text(), None);
     }
 
     /// Tab on an empty change-mailbox prompt opens the browser; on a

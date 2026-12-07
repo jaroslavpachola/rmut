@@ -1867,6 +1867,40 @@ def scenario_line_editor(tmp):
     r.close()
 
 
+def scenario_bracketed_paste(tmp):
+    """R128: the terminal turns bracketed paste on, and a paste at
+    the To prompt goes in as text: a newline in it joins the
+    addresses rather than answering the prompt, and nothing pasted
+    runs as a key (in the index, a pasted "q" quits nothing)."""
+    md = make_maildir(tmp, "md")
+    write_msgs(md, ["jane"])
+    sent_file = os.path.join(tmp, "sent-bp.eml")
+    sendmail = script(tmp, "sendmail-bp.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "bp-editor.sh", '#!/bin/sh\nprintf "bp body\\n" >> "$1"\n')
+    cfg = os.path.join(tmp, "bp-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f'[identity]\nemail = "alex@example.com"\n'
+                f'[mail]\nsendmail = "{sendmail}"\neditor = "{editor}"\n')
+    r = Rmut(md, base_env(tmp, {"RMUT_CONFIG": cfg}))
+    r.expect("Msgs:1")
+    on = "\x1b[?2004h" in r.buf
+    r.keys(b"\x1b[200~q\x1b[201~")
+    r.keys(b"m")
+    r.expect("To:")
+    r.keys(b"\x1b[200~jane@example.com\nsam@example.com\n\x1b[201~")
+    r.expect("To: jane@example.com, sam@example.com")
+    r.keys(b"\r")
+    r.keys(b"pasted\r")
+    r.expect("y:Send")
+    r.keys(b"y")
+    wait_for(lambda: os.path.exists(sent_file)
+             and "To: jane@example.com, sam@example.com" in open(sent_file).read(),
+             desc="both pasted addresses sent")
+    assert on, "bracketed paste is on"
+    r.keys(b"q")
+    r.close()
+
+
 def scenario_pager_search(tmp):
     """R24: / inside the pager searches the displayed text
     (case-insensitive), n/N step through the hits and wrap with a
@@ -6796,6 +6830,7 @@ SCENARIOS = [
     scenario_edit_headers,
     scenario_mutt_flow,
     scenario_line_editor,
+    scenario_bracketed_paste,
     scenario_enter_command,
     scenario_patterns_v3,
     scenario_batch_cli,

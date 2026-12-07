@@ -35,6 +35,8 @@ use rmut_session::{
     Request, Session, SidebarOp, write_draft,
 };
 
+use crate::input::Input;
+
 /// A program the window waits on while a draft or a command is in
 /// its hands.
 pub(crate) enum Editor {
@@ -820,6 +822,131 @@ impl Gui {
         }
     }
 
+    /// A frame's input in order: keys queue as typed, and the
+    /// clipboard's events, which come with no key, wait for the keys
+    /// before them (unless a mailbox is on its way in: the keys wait
+    /// for it, and a paste does not). While a widget screen (the
+    /// built-in editor, a dialog) owns the keys, the clipboard is its
+    /// own business.
+    fn take_inputs(&mut self, inputs: Vec<Input>, widgets_own_keys: bool) {
+        let mut keys = Vec::new();
+        for input in inputs {
+            match input {
+                Input::Key(key) => keys.push(key),
+                // Shift+Insert asks for the clipboard there too: the
+                // focused text field takes the paste it brings.
+                Input::PasteKey(_) if widgets_own_keys => {
+                    if let Some(ctx) = &self.ctx {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                    }
+                }
+                Input::Copy | Input::Cut | Input::Paste(_) if widgets_own_keys => {
+                    self.copy_event |= input == Input::Copy;
+                }
+                clip => {
+                    self.handle_keys(std::mem::take(&mut keys));
+                    self.clipboard(clip);
+                }
+            }
+        }
+        self.handle_keys(keys);
+    }
+
+    /// Paste, copy and cut go to whatever line has the keyboard, in
+    /// the order [`Self::handle_key`] hands out keys: the palette,
+    /// the quick filter bar, a line prompt, then the embedded nvim.
+    /// With none of them, a paste is dropped (pasted text never runs
+    /// as keys) and a copy is the pager's selected page.
+    fn clipboard(&mut self, input: Input) {
+        let nvim = match (&self.mode, &mut self.editor) {
+            (Mode::NvimEdit, Some((Editor::Nvim(nvim), _))) if self.prompt.is_none() => Some(nvim),
+            _ => None,
+        };
+        let line_open = self.palette.is_some()
+            || self.quick.focused
+            || matches!(self.prompt, Some(Prompt::Line { .. }));
+        match input {
+            Input::Key(key) => self.handle_keys(vec![key]),
+            Input::PasteKey(key) => match line_open || nvim.is_some() {
+                true => {
+                    if let Some(ctx) = &self.ctx {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                    }
+                }
+                false => self.handle_keys(vec![key]),
+            },
+            Input::Paste(raw) if !line_open => {
+                if let Some(nvim) = nvim {
+                    nvim.paste(&raw);
+                }
+            }
+            Input::Paste(raw) => {
+                self.session.clear_notice();
+                if self.paste_into_line(&raw) {
+                    self.note(rmut_front::editor::paste_cut_note());
+                }
+            }
+            Input::Copy | Input::Cut if !line_open => match nvim {
+                Some(nvim) => nvim.input(match input == Input::Copy {
+                    true => "<C-c>",
+                    false => "<C-x>",
+                }),
+                None => self.copy_event |= input == Input::Copy,
+            },
+            Input::Copy | Input::Cut => {
+                let text = self.line_text(input == Input::Cut);
+                if !text.is_empty() {
+                    self.copy_text(text);
+                }
+            }
+        }
+    }
+
+    /// A paste into the line with the keyboard; whether it was cut
+    /// short.
+    fn paste_into_line(&mut self, raw: &str) -> bool {
+        if let Some(palette) = &mut self.palette {
+            let (line, cut_short) = rmut_front::editor::paste_line(raw, false);
+            palette.query.push_str(&line);
+            palette.sel = 0;
+            return cut_short;
+        }
+        if self.quick.focused {
+            let cut_short = self.quick.filter.paste(raw);
+            self.quick_apply();
+            return cut_short;
+        }
+        match &mut self.prompt {
+            Some(prompt) => prompt.paste(raw).unwrap_or(false),
+            None => false,
+        }
+    }
+
+    /// The line with the keyboard, whole (there is no selection in
+    /// one), and emptied with `cut`.
+    fn line_text(&mut self, cut: bool) -> String {
+        let take = |text: &mut String| match cut {
+            true => std::mem::take(text),
+            false => text.clone(),
+        };
+        if let Some(palette) = &mut self.palette {
+            palette.sel = 0;
+            return take(&mut palette.query);
+        }
+        if self.quick.focused {
+            let text = take(&mut self.quick.filter.text);
+            if cut {
+                self.quick_apply();
+            }
+            return text;
+        }
+        match (&mut self.prompt, cut) {
+            (Some(prompt), true) => prompt.take_text().unwrap_or_default(),
+            (Some(prompt), false) => prompt.text().unwrap_or_default().to_string(),
+            (None, _) => String::new(),
+        }
+    }
+
     /// A click, spelled as the keys it stands for (`"r"`,
     /// `"<alt+v>"`): queued for the top of the next frame, so a menu
     /// item can never do anything the keyboard cannot.
@@ -1171,8 +1298,7 @@ impl Gui {
     /// the painting, and the next wake-up. Everything but the window
     /// itself, so a test harness can drive it without one.
     pub fn frame(&mut self, ui: &mut egui::Ui) {
-        let keys = ui.ctx().input(|i| crate::input::keys(&i.events));
-        self.copy_event = ui.ctx().input(|i| crate::input::copied(&i.events));
+        let inputs = ui.ctx().input(|i| crate::input::inputs(&i.events));
         // Files dropped on the window (winit delivers them on X11,
         // macOS and Windows; not yet under Wayland).
         let dropped: Vec<std::path::PathBuf> = ui.ctx().input(|i| {
@@ -1185,7 +1311,7 @@ impl Gui {
         if !dropped.is_empty() {
             self.drop_files(dropped);
         }
-        self.frame_with(ui, keys);
+        self.frame_with(ui, inputs);
     }
 
     /// From now on rmut is a part of a host's window rather than a
@@ -1205,12 +1331,13 @@ impl Gui {
         // image/* parts decode through egui's loaders; installing is a
         // no-op when the host (or an earlier frame) already has
         egui_extras::install_image_loaders(ui.ctx());
-        self.copy_event = crate::input::copied(events);
-        self.frame_with(ui, crate::input::keys(events));
+        self.frame_with(ui, crate::input::inputs(events));
     }
 
-    fn frame_with(&mut self, ui: &mut egui::Ui, keys: Vec<KeyEvent>) {
+    fn frame_with(&mut self, ui: &mut egui::Ui, inputs: Vec<Input>) {
         let ctx = ui.ctx().clone();
+        // Set again below when this frame's Ctrl+C is the pager's.
+        self.copy_event = false;
         // Embedded nvim: apply whatever it drew, and when it quits
         // (:wq, :q!) the flow continues as an editor exit does.
         self.ctx = Some(ctx.clone());
@@ -1342,7 +1469,7 @@ impl Gui {
             });
         }
         self.quick_sync();
-        if !keys.is_empty() {
+        if !inputs.is_empty() {
             if let Some((Editor::Terminal(_), what)) = &self.editor {
                 self.note(match what {
                     PendingEdit::Shell(_) => "running in the terminal; close it to continue",
@@ -1350,7 +1477,7 @@ impl Gui {
                 });
             } else {
                 self.keys_this_frame = true;
-                self.handle_keys(keys);
+                self.take_inputs(inputs, widgets_own_keys);
             }
         }
         if matches!(self.editor, Some((Editor::Terminal(_), _))) {

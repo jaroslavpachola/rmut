@@ -546,15 +546,18 @@ impl App {
                 None if holding => {
                     // Typed ahead, kept for the mailbox that is
                     // coming; Ctrl+G alone goes through, to give up.
-                    if poll_input(30)?
-                        && let Event::Key(key) = event::read()?
-                        && key.kind == KeyEventKind::Press
-                    {
-                        let key = front_key(key);
-                        if is_ctrl(&key) && key.code == KeyCode::Char('g') {
-                            self.session.abort_network();
-                        } else {
-                            self.pending_keys.push_back(key);
+                    if poll_input(30)? {
+                        match event::read()? {
+                            Event::Key(key) if key.kind == KeyEventKind::Press => {
+                                let key = front_key(key);
+                                if is_ctrl(&key) && key.code == KeyCode::Char('g') {
+                                    self.session.abort_network();
+                                } else {
+                                    self.pending_keys.push_back(key);
+                                }
+                            }
+                            Event::Paste(text) => self.paste(&text),
+                            _ => {}
                         }
                     }
                     None
@@ -568,13 +571,18 @@ impl App {
                     } else {
                         1000
                     };
-                    if poll_input(wait)?
-                        && let Event::Key(key) = event::read()?
-                        && key.kind == KeyEventKind::Press
-                    {
-                        Some(front_key(key))
-                    } else {
-                        None
+                    match poll_input(wait)? {
+                        true => match event::read()? {
+                            Event::Key(key) if key.kind == KeyEventKind::Press => {
+                                Some(front_key(key))
+                            }
+                            Event::Paste(text) => {
+                                self.paste(&text);
+                                None
+                            }
+                            _ => None,
+                        },
+                        false => None,
                     }
                 }
             };
@@ -859,6 +867,18 @@ impl App {
         self.session.open_message();
         self.run_requests_quietly();
     }
+}
+
+/// Bracketed paste on or off: while it is on, the terminal marks
+/// where a paste starts and ends, so it arrives as text
+/// (`Event::Paste`) rather than as keys, a newline in it as Enter.
+/// Off whenever the terminal is handed to something else.
+pub fn bracketed_paste(on: bool) {
+    use ratatui::crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
+    let _ = match on {
+        true => ratatui::crossterm::execute!(std::io::stdout(), EnableBracketedPaste),
+        false => ratatui::crossterm::execute!(std::io::stdout(), DisableBracketedPaste),
+    };
 }
 
 /// Whether a key is waiting, within `ms`. A signal (SIGTERM, SIGHUP)

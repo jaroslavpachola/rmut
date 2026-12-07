@@ -91,7 +91,7 @@ impl Gui {
     }
 
     /// Set the limit the bar asks for, over the one it found.
-    fn quick_apply(&mut self) {
+    pub(super) fn quick_apply(&mut self) {
         let current = self.current_limit();
         if self.quick.applied.is_none() || current != self.quick.applied {
             // Starting out (or after a takeover): what is in place now

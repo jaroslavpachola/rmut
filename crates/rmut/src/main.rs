@@ -283,6 +283,14 @@ fn run() -> Result<ExitCode> {
     // fight the UI for the keys.
     rmut_core::config::let_commands_prompt(false);
     let terminal = ratatui::init();
+    // A paste is text, not keys. A panic turns it off on the way
+    // out, before ratatui's own hook gives the screen back.
+    app::bracketed_paste(true);
+    let restore = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        app::bracketed_paste(false);
+        restore(info);
+    }));
     let result = app.run(terminal);
     // After SIGHUP the terminal is gone: restoring it only fails (and
     // eprintln panics on it), and nobody is there to read a note or
@@ -290,6 +298,7 @@ fn run() -> Result<ExitCode> {
     if rmut_front::signals::hung_up() {
         return Ok(ExitCode::SUCCESS);
     }
+    app::bracketed_paste(false);
     ratatui::restore();
     // Trouble with a message held by $undo_send and sent on the way
     // out: the status line is gone by now, so say it here.

@@ -2,19 +2,45 @@
 //! arrives as `Event::Text`; named keys and Ctrl/Alt chords as
 //! `Event::Key`. The split keeps a key from landing twice: egui-winit
 //! already withholds the text of a Ctrl chord, but not of an Alt one,
-//! so the text an Alt chord brings along is dropped here.
+//! so the text an Alt chord brings along is dropped here. The
+//! clipboard chords come as events of their own, with no key:
+//! egui-winit reads the clipboard on Ctrl+V and sends `Paste`, and
+//! Ctrl+C and Ctrl+X are `Copy` and `Cut`.
 
 use eframe::egui;
 use rmut_front::{KeyCode, KeyEvent, KeyModifiers};
 
-/// The frame brought Ctrl+C: egui-winit sends it as `Event::Copy`
-/// alone, no key, so the key vocabulary never sees it.
-pub fn copied(events: &[egui::Event]) -> bool {
-    events.iter().any(|e| matches!(e, egui::Event::Copy))
+/// What a frame brought, in the order it came.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Input {
+    Key(KeyEvent),
+    /// Text from the clipboard (Ctrl+V) or the primary selection
+    /// (the middle button): for a line, never keys.
+    Paste(String),
+    /// Ctrl+C.
+    Copy,
+    /// Ctrl+X.
+    Cut,
+    /// Shift+Insert or Ctrl+Shift+V, which egui-winit takes for paste
+    /// only on Windows: a paste where a line has the keyboard, the
+    /// key itself elsewhere.
+    PasteKey(KeyEvent),
 }
 
-/// The presses in this frame, oldest first.
+/// The presses in this frame, oldest first, without the clipboard's.
+#[cfg(test)]
 pub fn keys(events: &[egui::Event]) -> Vec<KeyEvent> {
+    inputs(events)
+        .into_iter()
+        .filter_map(|input| match input {
+            Input::Key(key) => Some(key),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What this frame brought, oldest first.
+pub fn inputs(events: &[egui::Event]) -> Vec<Input> {
     let mut out = Vec::new();
     // The character of the Alt chord just read: egui-winit follows it
     // with the same character as text, which would run the unmodified
@@ -32,9 +58,18 @@ pub fn keys(events: &[egui::Event]) -> Vec<KeyEvent> {
                     continue;
                 }
                 for c in text.chars() {
-                    out.push(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+                    out.push(Input::Key(KeyEvent::new(
+                        KeyCode::Char(c),
+                        KeyModifiers::NONE,
+                    )));
                 }
             }
+            egui::Event::Paste(text) | egui::Event::MiddleClickPaste { text, .. } => {
+                chord_text = None;
+                out.push(Input::Paste(text.clone()));
+            }
+            egui::Event::Copy => out.push(Input::Copy),
+            egui::Event::Cut => out.push(Input::Cut),
             egui::Event::Key {
                 key,
                 pressed: true,
@@ -68,12 +103,20 @@ pub fn keys(events: &[egui::Event]) -> Vec<KeyEvent> {
                     egui::Key::End => Some(KeyCode::End),
                     _ => None,
                 };
+                let paste_key = (*key == egui::Key::Insert && modifiers.shift)
+                    || (*key == egui::Key::V && modifiers.ctrl && modifiers.shift);
                 if let Some(code) = named {
-                    out.push(KeyEvent::new(code, mods));
+                    out.push(Input::Key(KeyEvent::new(code, mods)));
+                } else if paste_key {
+                    let code = match *key {
+                        egui::Key::V => KeyCode::Char('V'),
+                        _ => KeyCode::Other,
+                    };
+                    out.push(Input::PasteKey(KeyEvent::new(code, mods)));
                 } else if (modifiers.ctrl || modifiers.alt)
                     && let Some(c) = chord_char(*key, modifiers.shift)
                 {
-                    out.push(KeyEvent::new(KeyCode::Char(c), mods));
+                    out.push(Input::Key(KeyEvent::new(KeyCode::Char(c), mods)));
                     if modifiers.alt && !modifiers.ctrl {
                         chord_text = Some(c);
                     }
@@ -180,6 +223,43 @@ mod tests {
                 KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL),
                 plain('r')
             ]
+        );
+    }
+
+    #[test]
+    fn the_clipboard_events_keep_their_place() {
+        let shift_insert = press(egui::Key::Insert, egui::Modifiers::SHIFT);
+        let got = inputs(&[
+            text("a"),
+            egui::Event::Paste("b\nc".into()),
+            egui::Event::MiddleClickPaste {
+                pos: egui::Pos2::ZERO,
+                text: "d".into(),
+            },
+            egui::Event::Copy,
+            egui::Event::Cut,
+            shift_insert,
+            text("e"),
+        ]);
+        assert_eq!(
+            got,
+            vec![
+                Input::Key(plain('a')),
+                Input::Paste("b\nc".into()),
+                Input::Paste("d".into()),
+                Input::Copy,
+                Input::Cut,
+                Input::PasteKey(KeyEvent::new(KeyCode::Other, KeyModifiers::SHIFT)),
+                Input::Key(plain('e')),
+            ]
+        );
+        let ctrl_shift_v = press(egui::Key::V, egui::Modifiers::CTRL | egui::Modifiers::SHIFT);
+        assert_eq!(
+            inputs(&[ctrl_shift_v]),
+            vec![Input::PasteKey(KeyEvent::new(
+                KeyCode::Char('V'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT
+            ))]
         );
     }
 

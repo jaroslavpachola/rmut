@@ -65,6 +65,71 @@ fn word_end(buf: &str, cursor: usize) -> usize {
     c
 }
 
+/// The most of a paste a line takes, in bytes: a clipboard holds
+/// whatever was copied last, a whole log as easily as an address.
+pub const PASTE_MAX: usize = 64 * 1024;
+
+/// What the front end says when a paste was more than [`PASTE_MAX`].
+pub fn paste_cut_note() -> String {
+    format!("pasted the first {} KiB", PASTE_MAX / 1024)
+}
+
+/// The clipboard's text as one line of a prompt, and whether it was
+/// cut short at [`PASTE_MAX`]. Text on one line goes in as it is, Tab
+/// a space and other control characters dropped. Lines are trimmed,
+/// blank ones dropped, and joined with a space, or with ", " at an
+/// address prompt (`address_list`), where a copied list has one
+/// address a line; a comma already ending a line is not doubled.
+pub fn paste_line(raw: &str, address_list: bool) -> (String, bool) {
+    // Cut at a character boundary at or before the cap, found by
+    // walking the characters rather than slicing at a fixed byte.
+    let end = raw
+        .char_indices()
+        .map(|(i, c)| i + c.len_utf8())
+        .take_while(|&end| end <= PASTE_MAX)
+        .last()
+        .unwrap_or(0);
+    let cut_short = end < raw.len();
+    let raw = &raw[..end];
+    let clean = |piece: &str| -> String {
+        piece
+            .chars()
+            .filter_map(|c| match c {
+                '\t' => Some(' '),
+                c if c.is_control() => None,
+                c => Some(c),
+            })
+            .collect()
+    };
+    let pieces: Vec<&str> = raw
+        .split(['\r', '\n'])
+        .filter(|piece| !piece.trim().is_empty())
+        .collect();
+    let line = match pieces.as_slice() {
+        [] => String::new(),
+        [one] => clean(one),
+        many => {
+            let sep = match address_list {
+                true => ", ",
+                false => " ",
+            };
+            many.iter()
+                .map(|piece| {
+                    let piece = piece.trim();
+                    match address_list {
+                        true => piece.trim_end_matches(',').trim_end(),
+                        false => piece,
+                    }
+                })
+                .filter(|piece| !piece.is_empty())
+                .map(clean)
+                .collect::<Vec<_>>()
+                .join(sep)
+        }
+    };
+    (line, cut_short)
+}
+
 /// What a key did to the line, or what it asks the front end for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Edit {
@@ -110,6 +175,13 @@ impl LineEdit {
     pub fn set(&mut self, text: &str) {
         self.buf = text.to_string();
         self.cursor = self.buf.chars().count();
+    }
+
+    /// Text put in at the cursor, as typing it would (a paste: see
+    /// [`paste_line`] for making the clipboard's text one line).
+    pub fn insert_str(&mut self, text: &str) {
+        self.buf.insert_str(byte_at(&self.buf, self.cursor), text);
+        self.cursor += text.chars().count();
     }
 
     /// The line editor, mutt/readline style.
@@ -376,6 +448,67 @@ mod tests {
 
     fn ctrl(edit: &mut LineEdit, c: char) -> Edit {
         edit.key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
+    }
+
+    #[test]
+    fn a_paste_is_one_line() {
+        // One line goes in as it is, a trailing newline dropped.
+        assert_eq!(
+            paste_line("jane@example.com\n", true),
+            ("jane@example.com".into(), false)
+        );
+        assert_eq!(
+            paste_line(" two  words", false),
+            (" two  words".into(), false)
+        );
+        // Tab is a space; other control characters go.
+        assert_eq!(
+            paste_line("a\tb\x07c\x1b[0m", false),
+            ("a bc[0m".into(), false)
+        );
+        // Lines: trimmed, blank ones dropped, joined.
+        assert_eq!(
+            paste_line("  one \r\n\r\n two\n", false),
+            ("one two".into(), false)
+        );
+        assert_eq!(paste_line("one\rtwo", false), ("one two".into(), false));
+        // At an address prompt, a list: one address a line, or with
+        // its own commas, which are not doubled.
+        assert_eq!(
+            paste_line("jane@example.com\nsam@example.com\n", true),
+            ("jane@example.com, sam@example.com".into(), false)
+        );
+        assert_eq!(
+            paste_line("Jane <jane@example.com>,\r\n  sam@example.com", true),
+            ("Jane <jane@example.com>, sam@example.com".into(), false)
+        );
+        assert_eq!(paste_line("\n\n", true), (String::new(), false));
+    }
+
+    #[test]
+    fn a_paste_is_bounded() {
+        let (line, cut) = paste_line(&"x".repeat(PASTE_MAX + 10), false);
+        assert!(cut);
+        assert_eq!(line.len(), PASTE_MAX);
+        // Cut between characters, never inside one.
+        let (line, cut) = paste_line(&"\u{17e}".repeat(PASTE_MAX), false);
+        assert!(cut);
+        assert!(line.len() <= PASTE_MAX && line.len() >= PASTE_MAX - 1);
+        assert!(line.chars().all(|c| c == '\u{17e}'));
+        assert_eq!(paste_cut_note(), "pasted the first 64 KiB");
+    }
+
+    #[test]
+    fn insert_str_types_at_the_cursor() {
+        let mut e = LineEdit::new("jane@example.com".into());
+        e.cursor = 0;
+        e.insert_str("\u{17e}x ");
+        assert_eq!(e.buf, "\u{17e}x jane@example.com");
+        assert_eq!(e.cursor, 3);
+        e.cursor = e.buf.chars().count();
+        e.insert_str(", sam@example.com");
+        assert_eq!(e.buf, "\u{17e}x jane@example.com, sam@example.com");
+        assert_eq!(e.cursor, e.buf.chars().count());
     }
 
     #[test]

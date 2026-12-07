@@ -80,6 +80,20 @@ impl App {
 
     // ---- prompts ----
 
+    /// A paste: into a line prompt as text, never keys. With no line
+    /// open it is dropped, as pasted text in the index would run as
+    /// commands.
+    pub(super) fn paste(&mut self, raw: &str) {
+        if let Some(prompt) = &mut self.prompt
+            && let Some(cut_short) = prompt.paste(raw)
+        {
+            self.clear_notice();
+            if cut_short {
+                self.note(rmut_front::editor::paste_cut_note());
+            }
+        }
+    }
+
     pub(super) fn handle_prompt_key(&mut self, key: KeyEvent) {
         match &mut self.prompt {
             Some(Prompt::Key { kind, .. }) => {
