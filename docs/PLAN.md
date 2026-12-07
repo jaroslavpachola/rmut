@@ -4743,7 +4743,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   `{set:..}` a setting, every link a page or a heading; a page that
   does not parse fails `just test`.
 
-- [ ] H0: the help viewer (M): a screen of its own (F1, Help > Rmut
+- [x] H0: the help viewer (M), as R137: a screen of its own (F1, Help > Rmut
       Help, the palette's "help"): the pages on the left in a tree,
       the page on the right, Back and Forward (Alt+Left, Alt+Right,
       the mouse's side buttons), a search box over every page's text
@@ -4752,7 +4752,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
       code, links between pages, keycaps for `{key:..}`. One page to
       start: "About this help". A kittest: opened, searched, a link
       followed, Back
-- [ ] H1: the keys, live (S): `?`'s content as pages, one a screen:
+- [x] H1: the keys, live (S), as R137: `?`'s content as pages, one a screen:
       the index, the pager, the compose menu, the lists (attachments,
       drafts, the address book, links, folders, files), the prompts
       and their line editor, the window's own (the mouse: click,
@@ -4812,6 +4812,39 @@ Decisions, proposed with it (to confirm when H0 is picked up):
 - Order, if all are wanted: H0, then H1 and H4 (both made from what
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
+
+## R137: a help viewer and the keys in it (done, unreleased; asked for by name, 2026-12-07)
+
+Goal: H0 and H1 of "The window's help", asked for with the rest of it
+(H0 to H9, the decisions confirmed by the asking: the welcome card in,
+the window only, the man pages as the settings reference). This round
+is the viewer and the pages that can be made from what exists.
+
+- [ ] Pages as data in `rmut-front` (`guide`): a page is blocks
+      (headings with anchors, paragraphs, lists, tables, code) of
+      inlines (text, strong, emphasis, code, links, keys, settings),
+      parsed from a Markdown subset of our own (no new dependency).
+      `{key:FUNCTION}` (an index function, `pager/ACTION` or
+      `window/ENTRY`) draws the keys bound now; `{kbd:Ctrl+A}` a fixed
+      key; `[text](page#anchor)` a link. The written pages live in
+      `crates/rmut-front/guide/` (inside the crate, so crates.io builds
+      have them) and are built in. A check lists what does not
+      resolve; a unit test holds it empty
+- [ ] The keys as pages (H1), made when the help opens: the index's and
+      the pager's from the keymap (a `bind` shows), each other screen's
+      from the help line the window shows on it, and written pages for
+      the line editor and the window's own (the mouse, zoom, the
+      palette, the quick filter, F1)
+- [ ] The viewer (H0): F1 anywhere (a prompt kept and given back on
+      leaving), Help > Rmut Help, the palette's "guide": the pages in
+      a tree on the left, the page on the right, Back and Forward (Alt+
+      Left and Alt+Right, Backspace, the mouse's side buttons), `/` to
+      search every page's text with the hits listed, Enter or a click
+      to open one, Esc back to where it was opened. Both looks. The
+      keys and the search once in `rmut-front`, the drawing in the
+      window. `KeyCode` gains the function keys. Front tests and a
+      kittest
+- [ ] rmut-egui.1 says how to open and use it
 
 ## R136: an address book on Q (done, 2.40.0; asked for by name, 2026-12-07)
 
