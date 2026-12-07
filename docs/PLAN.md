@@ -4414,6 +4414,84 @@ prompt through the same `click`, and must keep doing so.
       Done in `click` and `click_row`; the test failed on the old code
       with the palette still open and the key in its query
 
+## R130: addresses from the mail you send (asked for by name, 2026-12-07)
+
+Goal: asked for: aliases are rigid. Tab at an address prompt knows
+only alias nicks, by prefix, and `query_command`; the one way to
+add an alias is `a` on a message (its From) or `alias` at `:`, so
+everyone written to but not aliased is typed in full every time.
+This is "Auto-harvested address completion" from "Beyond mutt",
+taken out by request, with one decision made going in: **the history
+learns from the mail you send only**, never from incoming mail
+(newsletters and spam would fill the completion). A reply sends to
+the one it answers, so whoever you write back to is learned anyway.
+The alias file stays mutt's and is never written by the history.
+
+- [ ] An address history, its own file in the data directory
+      (`~/.local/share/rmut/addresses`, under `remote::data_base`, not
+      the cache, which may be cleared): one line per address, plain
+      text, tab-separated (address, name, times written to, last
+      used), mode 600, replaced whole as the history file is. Bounded:
+      2,000 addresses at most (the least used and oldest dropped), a
+      line and a name of bounded length, control characters dropped
+      from a name. The user's own addresses (`from`, identities,
+      `alternates`) are never kept. A setting turns it off
+      (`[mail] address_history`, on by default) and the man page says
+      where the file is
+- [ ] Every send records its To, Cc and Bcc, names included, as the
+      draft has them, when the send goes out: a send held for undo
+      (R40) and undone records nothing, a failed one nothing, and a
+      bounce records its address. Session tests: a send, a reply
+      (the one answered learned), a send held and undone, and a send
+      to yourself
+- [ ] Tab at To, Cc, Bcc and bounce matches the word against the start
+      of any word of an alias's nick, a name or an address,
+      case-insensitive and with accents folded ("nova" finds Novák;
+      a small table, no new dependency): aliases first, then the
+      history ranked by use (frequent and recent first), then
+      `query_command`, duplicates of one address dropped. Unit tests
+      in core for the matching and the ranking, a front test for the
+      order, and an e2e scenario: a send, then a new message where
+      Tab on a part of the name fills in the whole address
+- [ ] In the window the suggestions show as you type at an address
+      prompt, from the second letter, in the command bar's list that
+      Tab fills today; the terminal keeps Tab, as mutt does. A window
+      test
+- [ ] A start from the mail already sent: `rmut --learn-addresses`
+      reads the `[mail] sent` folder's To, Cc and Bcc headers (with
+      names, which the header cache does not keep: it holds bare
+      addresses, so the headers are read; on IMAP one header fetch)
+      and fills the history. Run twice, it counts nothing twice (a
+      count from it is a floor, not an addition). An e2e scenario over
+      a local Sent folder and one over the fake IMAP server
+
+## R131: aliases when you need them (asked for by name, 2026-12-07)
+
+Goal: an alias made at the moment it is wanted, not only from a
+message's sender with `a`. Everything here writes the same alias file
+(`alias::append_to`), so mutt keeps reading it. After R130, whose
+history these complete from.
+
+- [ ] From a suggestion: while Tab's candidate (or the window's list)
+      shows an address, a key asks for a nick, the local part
+      prefilled, and writes the alias; the prompt's line is left as it
+      was. The key is picked when the round starts, one free in mutt's
+      line editor and in the window. Front tests in both front ends
+- [ ] create-alias with no message under it (an empty mailbox, `:`,
+      the palette) asks for the address first, completing from the
+      aliases and the history, then the nick. On a message it offers
+      the message's addresses, not only From: From first, then To and
+      Cc (the user's own left out). What mutt's create-alias does
+      with the address and name it offers is checked in mutt's
+      alias.c and quoted before this changes it
+- [ ] A nudge, off by default (`[mail] alias_nudge`): the third
+      message sent to an address with no alias ends with a note
+      saying so and how to make one. A session test
+- Not taken (2026-12-07): an address book screen over aliases,
+  history and `query_command` (search, compose to, alias, forget,
+  edit), and `rmut --query` printing the history in
+  `query_command`'s format for mutt or other tools
+
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
 Goal: the leftovers R117 and R118 named open, and anything found on
@@ -6112,8 +6190,8 @@ value-per-effort:
   name, 2026-09-25)
 - Inline image preview: kitty/sixel graphics for image parts in the
   pager
-- Auto-harvested address completion: rank by who you actually mail,
-  learned from the mail itself
+- Auto-harvested address completion: planned as R130 and R131 above
+  (asked for by name, 2026-12-07), learned from sent mail only
 - Markdown compose (opt-in): shipped as R92 above (asked for by
   name, 2026-09-25)
 - Patch-series view: recognize a git series thread, show in order,
