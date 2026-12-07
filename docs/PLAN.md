@@ -4788,21 +4788,21 @@ Decisions, proposed with it (to confirm when H0 is picked up):
       the line editor and that prompt's question); Preferences' fields
       link to their setting; a prompt asking for a pattern links to
       the patterns
-- [ ] H6: try it (S): a page's "Try it" button runs the function it
+- [x] H6: try it (S), as R140: a page's "Try it" button runs the function it
       teaches (through the palette's `run_pick`), so a reader goes
       from reading about the limit to the limit prompt. Greyed with
       the reason where it cannot run, as the menus are
-- [ ] H7: a first start and what is new (S): the first start of the
+- [x] H7: a first start and what is new (S), as R140: the first start of the
       window (nothing in gui.toml yet) offers a short welcome card
       (the window's parts, F1, the palette, where the settings are),
       shown once, dismissed for good, reopened from Help. A start on
       a new version offers "What is new in X.Y", the release notes
       `docs/PLAN.md` already keeps for users, built in; a setting
       turns both off
-- [ ] H8: one search (S): the palette finds help pages as it finds
+- [x] H8: one search (S), as R140: the palette finds help pages as it finds
       functions ("help: limit by sender"), and the help's search finds
       functions and settings, opening their page
-- [ ] H9: nothing left out (S): a test that fails when a `Function`,
+- [x] H9: nothing left out (S), as R140: a test that fails when a `Function`,
       a pager action, a window palette entry or a setting is named in
       no page (the guide or the man pages), so a new feature cannot
       ship undocumented; CLAUDE.md's "How a change is made" says so
@@ -4812,6 +4812,46 @@ Decisions, proposed with it (to confirm when H0 is picked up):
 - Order, if all are wanted: H0, then H1 and H4 (both made from what
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
+
+## R140: try it, a welcome, one search, nothing left out (done, unreleased; asked for by name, 2026-12-07)
+
+Goal: H6 to H9 of "The window's help", the last of it.
+
+- [ ] Try it (H6): `{try:NAME}` on a page is a button that leaves the
+      help and runs the function (an index function, `pager/ACTION`,
+      `window/ENTRY`) on the screen behind it, as its key would; off,
+      with the reason on hover, where it cannot run there (a question
+      waiting, a pager action with no message open). Pages gain the
+      buttons where trying is harmless (search, limit, the address
+      book, the palette, what-key, Preferences, ...), never on what
+      deletes or sends. A front test for the syntax and the check, a
+      kittest that a button runs its function
+- [ ] What is new (H7): the release notes `docs/PLAN.md` keeps for users
+      are a page of the help ("What's new", under About), read from a
+      symlink in the crate as the man pages are. The first start of
+      the window offers a welcome card (what rmut is, F1, the palette,
+      Preferences, the help's first page); a start on a newer version
+      than the last one seen offers what is new since, a few releases
+      at most. The version seen is kept beside the window's size in
+      the cache (`gui-seen`); a window with a size kept but no
+      version seen is not a first start, so an update says what is
+      new rather than welcoming. `[gui] welcome = false` turns both
+      off. Front tests for the notes and the versions, kittests for
+      the two cards
+- [ ] One search (H8): the command palette lists the help's pages that
+      match after its functions ("help: Limit and search"), Enter
+      opening the page; the help's own search finds functions and
+      settings already (their rows and entries are text it searches).
+      A kittest
+- [ ] Nothing left out (H9): a test that fails when an index function,
+      a pager action or a `set` option is named in no written page and
+      no man page (the keys pages, made from the keymap, do not count),
+      and a window test for the window's own palette entries. The six
+      not named today (show-version, sidebar-next, sidebar-prev,
+      sidebar-open, shell-escape, the pager's search-prev) are written
+      into their pages. CLAUDE.md's "How a change is made" says a new
+      function, action or setting is named in a page
+- [ ] rmut-egui.1 for the buttons, the cards, `welcome` and the palette
 
 ## R139: getting started and how to (done, 2.43.0; asked for by name, 2026-12-07)
 
