@@ -2061,6 +2061,49 @@ imap_tls = false
     r.close()
 
 
+def scenario_learning_from_the_start(tmp):
+    """R135: Tab with nothing learned says how to learn; :exec
+    learn-addresses learns from the Sent folder in the background,
+    and Tab then finds the person; a first start with no history file
+    learns by itself."""
+    md = make_maildir(tmp, "md")
+    write_msgs(md, ["jane"])
+    sent = make_maildir(tmp, "Sent")
+    with open(os.path.join(sent, "cur/1772700000.1.host:2,S"), "w") as f:
+        f.write("From: alex@example.com\r\nTo: Sam Roe <sam@example.com>\r\n"
+                "Subject: s1\r\nDate: Mon, 2 Mar 2026 10:00:00 +0000\r\n"
+                "Message-ID: <s1@example.com>\r\n\r\nbody\r\n")
+    cfg = os.path.join(tmp, "learn-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f'[identity]\nemail = "alex@example.com"\n[mail]\nsent = "{sent}"\n')
+    env = base_env(tmp, {"RMUT_CONFIG": cfg})
+    history = os.path.join(tmp, "data", "rmut", "addresses")
+    # The runner's empty history: nothing learned, no first start.
+    r = Rmut(md, env)
+    r.expect("Msgs:1")
+    r.keys(b"m")
+    r.expect("To:")
+    r.keys(b"roe\t")
+    r.expect("no addresses learned yet", ":exec learn-addresses")
+    r.keys(b"\x07")
+    r.keys(b":exec learn-addresses\r")
+    r.expect("learned 1 address(es) from 1 message(s)")
+    r.keys(b"m")
+    r.expect("To:")
+    r.keys(b"roe\t")
+    r.expect("To: Sam Roe <sam@example.com>")
+    r.keys(b"\x07")
+    r.keys(b"q")
+    r.close()
+    # No history file: the first start learns by itself.
+    os.remove(history)
+    r = Rmut(md, env)
+    r.expect("learned 1 address(es) for Tab", "address_history = false")
+    assert "sam@example.com" in open(history).read()
+    r.keys(b"q")
+    r.close()
+
+
 def scenario_alias_when_needed(tmp):
     """R131: Alt+a at To makes an alias of the address Tab filled in
     and gives the To line back; create-alias asks mutt's two questions
@@ -2068,7 +2111,6 @@ def scenario_alias_when_needed(tmp):
     md = make_maildir(tmp, "md")
     write_msgs(md, ["jane"])
     history = os.path.join(tmp, "data", "rmut", "addresses")
-    os.makedirs(os.path.dirname(history))
     with open(history, "w") as f:
         f.write("petr@example.com\tPetr Novák\t3\t1772000000\n")
     aliases = os.path.join(tmp, "no-aliases")
@@ -7063,6 +7105,7 @@ SCENARIOS = [
     scenario_address_history,
     scenario_learn_addresses,
     scenario_alias_when_needed,
+    scenario_learning_from_the_start,
     scenario_recall_list_deletes,
     scenario_enter_command,
     scenario_patterns_v3,
@@ -7163,6 +7206,13 @@ def run_one(scenario):
     """One scenario in a temp dir of its own: (passed, report line).
     Whatever rmut it started is closed and reaped however it ended."""
     tmp = tempfile.mkdtemp(prefix="rmut-e2e-")
+    # An address history there already, empty: a first start would
+    # otherwise learn from the Sent folder a scenario configures
+    # (R135), talking over what it looks for. The ones about the
+    # history make their own, or remove this one.
+    history = os.path.join(tmp, "data", "rmut", "addresses")
+    os.makedirs(os.path.dirname(history))
+    os.close(os.open(history, os.O_CREAT | os.O_WRONLY, 0o600))
     # A stuck scenario fails rather than holding the run, -j 1 too
     # (under -j its process is also given up on from outside).
     def stuck(_signum, _frame):

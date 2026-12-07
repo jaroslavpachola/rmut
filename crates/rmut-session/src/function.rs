@@ -138,6 +138,10 @@ rmut_core::named_enum! {
         /// rmut's own: the visible messages to `$triage_command`, its
         /// digest and proposed marks up for review.
         Triage => "triage", "digest the visible messages and propose marks, by $triage_command";
+        /// rmut's own (R135): the address history filled from the
+        /// Sent folder, as `rmut --learn-addresses` does, in the
+        /// background.
+        LearnAddresses => "learn-addresses", "learn the addresses Tab completes from your sent mail";
     }
 }
 
@@ -370,6 +374,7 @@ impl Session {
             Urls => return Outcome::Front(FrontOp::Urls),
             CopyBody => return Outcome::Front(FrontOp::CopyBody),
             Triage => self.triage(),
+            LearnAddresses => self.learn_in_background(false),
             Flag => self.mark_selected(tagged, "flag", |m| {
                 m.env.file.flags.flagged = !m.env.file.flags.flagged
             }),

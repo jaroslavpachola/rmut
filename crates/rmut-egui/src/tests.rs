@@ -4046,3 +4046,57 @@ fn the_embedded_nvim_takes_paste_and_ctrl_c() {
     assert!(text.contains("pasted\nlines"), "{text:?}");
     assert!(text.contains("more"), "{text:?}");
 }
+
+/// R135: the Mailbox menu's "Learn addresses from sent mail" runs
+/// learn-addresses, which has no key; with the history off the item
+/// is off.
+#[test]
+fn the_mailbox_menu_learns_addresses() {
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    let (dir, mut gui) = fixture(&["one"]);
+    let sent = dir.path().join("Sent");
+    for sub in ["cur", "new", "tmp"] {
+        std::fs::create_dir_all(sent.join(sub)).unwrap();
+    }
+    std::fs::write(
+        sent.join("cur/1.x:2,S"),
+        "From: me@example.com\nTo: Jane Doe <jane@example.com>\nSubject: s1\n\
+         Date: Mon, 2 Mar 2026 10:00:00 +0000\nMessage-ID: <s1@example.com>\n\nbody\n",
+    )
+    .unwrap();
+    gui.session.config.mail.sent = Some(sent.display().to_string());
+    let label = "Learn addresses from sent mail";
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 500.0));
+    harness.run();
+    harness.get_by_label("Mailbox").click();
+    harness.run();
+    harness.get_by_label(label).click();
+    harness.run();
+    // The window's frames take the answer in (a local folder may be
+    // read before the first one).
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while harness.state().session.learning() {
+        assert!(std::time::Instant::now() < deadline, "never done");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        harness.run();
+    }
+    let said = harness.state().notice().unwrap().text().to_string();
+    assert!(said.starts_with("learned 1 address(es)"), "{said}");
+    let path = harness
+        .state()
+        .session
+        .config
+        .address_history_path()
+        .unwrap();
+    assert!(
+        rmut_core::addresses::History::load(&path)
+            .find("jane@example.com")
+            .is_some()
+    );
+    harness.state_mut().session.config.mail.address_history = Some(false);
+    harness.run();
+    harness.get_by_label("Mailbox").click();
+    harness.run();
+    assert!(harness.get_by_label(label).accesskit_node().is_disabled());
+}

@@ -194,7 +194,9 @@ else the first IMAP account's Sent folder. Only the headers are read
 (on IMAP, the cache's copies: no message is downloaded), nothing is
 marked, and your own addresses are left out. Each address counts once
 a message it went to, and a second run counts nothing twice. The count
-goes to standard error.
+goes to standard error. The function learn\-addresses does the same
+from the screen, in the background (see
+.BR address_history ).
 .TP
 .BI mailto: URL
 Open a draft prefilled from an RFC 6068 URL (to, cc, bcc, subject,
@@ -740,7 +742,9 @@ address in the address history (see
 .BR address_history ),
 case and accents aside: "nova" finds "Petr Novák <petr@example.com>".
 The aliases come first, then the history, most used and most recent
-first, then query_command's answers; an address is offered once.
+first, then query_command's answers; an address is offered once. When
+nothing matches and nothing has been learned yet, Tab says so and
+names learn\-addresses.
 Alt+a (Esc a) there makes an alias of the address before the cursor
 (the one Tab filled in, or one typed whole): "Alias as: " asks for the
 nick, the address's local part filled in, and Enter or Esc gives the
@@ -1249,6 +1253,19 @@ names and all, when it goes out (one held for undo_send and taken
 back, or one that fails, adds nothing); a bounce adds the address it
 went to. Mail received never adds anything, and neither do your own
 addresses. The history keeps the 2,000 most used; false keeps none.
+The function learn\-addresses (":exec learn\-addresses", the command
+palette, or bound with
+.BR bind )
+fills it from the mail already sent, as
+.B \-\-learn\-addresses
+does: the folder
+.B sent
+names, else the first IMAP account's Sent folder, read in the
+background by a session of its own, so the open mailbox is not held
+up; a note says when it is done. The first start that finds no history
+file and knows a Sent folder runs it once by itself. If that fails, an
+empty history is left so it is not tried at every start, and the note
+says how to try again.
 .TP
 .B triage_command
 rmut's own: the command Esc+i hands the visible messages to, on

@@ -5110,3 +5110,158 @@ fn postponed_drafts_are_deleted_from_their_folder_only() {
     assert_eq!(f.session.delete_postponed(std::slice::from_ref(&b)), 1);
     assert!(!f.session.has_postponed());
 }
+
+/// R135: a Sent maildir holding one message to Jane Doe.
+fn sent_to_jane(dir: &Path) -> PathBuf {
+    let sent = dir.join("Sent");
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(sent.join(sub)).unwrap();
+    }
+    fs::write(
+        sent.join("cur/1.x:2,S"),
+        "From: me@example.com\nTo: Jane Doe <jane@example.com>\nSubject: s1\n\
+         Date: Mon, 2 Mar 2026 10:00:00 +0000\nMessage-ID: <s1@example.com>\n\nbody\n",
+    )
+    .unwrap();
+    sent
+}
+
+/// R135: ticks the session until the learning in the background is
+/// over.
+fn learned(f: &mut Fixture) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while f.session.learning() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the learning never ended"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        f.session.tick_outbox();
+    }
+}
+
+/// R135: learn-addresses learns from the Sent folder on a thread of
+/// its own, saying when it starts and when it is done, and leaves the
+/// open mailbox as it was. With no Sent folder known, or the history
+/// off, it says why it cannot.
+#[test]
+fn learn_addresses_runs_in_the_background() {
+    let out = tempfile::tempdir().unwrap();
+    let mut config = reply_config();
+    config.mail.sent = Some(sent_to_jane(out.path()).display().to_string());
+    let mut f = Fixture::with_config(&["Lunch on Friday?"], config);
+    let path = f.session.config.address_history_path().unwrap();
+    f.session
+        .run_function(crate::Function::LearnAddresses, false, 10);
+    assert!(
+        f.log.said("learning addresses from"),
+        "{}",
+        f.log.last_text()
+    );
+    learned(&mut f);
+    assert!(
+        f.log.said("learned 1 address(es) from 1 message(s)"),
+        "{}",
+        f.log.last_text()
+    );
+    let history = rmut_core::addresses::History::load(&path);
+    assert_eq!(history.find("jane@example.com").unwrap().name, "Jane Doe");
+    assert_eq!(f.subjects(), ["Lunch on Friday?"], "the open mailbox stays");
+
+    f.session.config.mail.sent = None;
+    f.session
+        .run_function(crate::Function::LearnAddresses, false, 10);
+    assert!(!f.session.learning());
+    assert!(
+        f.log
+            .last_text()
+            .contains("which folder holds your sent mail"),
+        "{}",
+        f.log.last_text()
+    );
+    f.session.config.mail.address_history = Some(false);
+    f.session
+        .run_function(crate::Function::LearnAddresses, false, 10);
+    assert!(!f.session.learning());
+    assert!(
+        f.log.last_text().contains("address_history is off"),
+        "{}",
+        f.log.last_text()
+    );
+}
+
+/// R135: learning goes on when the mailbox is changed under it.
+#[test]
+fn learning_outlives_a_change_of_mailbox() {
+    let out = tempfile::tempdir().unwrap();
+    let mut config = reply_config();
+    config.mail.sent = Some(sent_to_jane(out.path()).display().to_string());
+    let mut f = Fixture::with_config(&["Lunch on Friday?"], config);
+    let path = f.session.config.address_history_path().unwrap();
+    f.session
+        .run_function(crate::Function::LearnAddresses, false, 10);
+    let other = out.path().join("other");
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(other.join(sub)).unwrap();
+    }
+    write_message(&other, 0, "Elsewhere", None);
+    f.session.switch_to(&other.display().to_string(), false);
+    assert_eq!(f.subjects(), ["Elsewhere"]);
+    learned(&mut f);
+    assert!(f.log.said("learned 1 address(es)"), "{}", f.log.last_text());
+    assert!(
+        rmut_core::addresses::History::load(&path)
+            .find("jane@example.com")
+            .is_some()
+    );
+}
+
+/// R135: the first start with no history file and a Sent folder known
+/// learns once by itself; with a history file there, the history off
+/// or no Sent folder, it does nothing. A first learning that fails
+/// leaves an empty history, so the next start does not try again, and
+/// says how to try again by hand.
+#[test]
+fn a_first_start_learns_once() {
+    let out = tempfile::tempdir().unwrap();
+    let sent = sent_to_jane(out.path());
+    let mut config = reply_config();
+    config.mail.sent = Some(sent.display().to_string());
+    let mut f = Fixture::with_config(&["Lunch on Friday?"], config);
+    let path = f.session.config.address_history_path().unwrap();
+
+    f.session.config.mail.address_history = Some(false);
+    f.session.learn_on_first_start();
+    assert!(!f.session.learning(), "the history off");
+    f.session.config.mail.address_history = None;
+    f.session.config.mail.sent = None;
+    f.session.learn_on_first_start();
+    assert!(!f.session.learning(), "no Sent folder known");
+
+    f.session.config.mail.sent = Some(sent.display().to_string());
+    f.session.learn_on_first_start();
+    assert!(f.session.learning());
+    assert!(
+        f.log.said("address_history = false"),
+        "{}",
+        f.log.last_text()
+    );
+    learned(&mut f);
+    assert!(
+        rmut_core::addresses::History::load(&path)
+            .find("jane@example.com")
+            .is_some()
+    );
+    f.session.learn_on_first_start();
+    assert!(!f.session.learning(), "a history there already");
+
+    fs::remove_file(&path).unwrap();
+    f.session.config.mail.sent = Some(out.path().join("nowhere").display().to_string());
+    f.session.learn_on_first_start();
+    learned(&mut f);
+    assert!(f.log.said(":exec learn-addresses"), "{}", f.log.last_text());
+    assert!(path.exists(), "an empty history, not tried again");
+    assert!(rmut_core::addresses::History::load(&path).is_empty());
+    f.session.learn_on_first_start();
+    assert!(!f.session.learning());
+}

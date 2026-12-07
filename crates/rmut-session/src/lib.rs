@@ -793,6 +793,8 @@ pub struct Session {
     drafting: Drafting,
     /// `$triage_command` at work on its own thread.
     triage_run: Option<triage::Running>,
+    /// R135: learn-addresses on its thread, until it answers.
+    learning: Option<learn::Learning>,
     /// The config as it was before the active message-hooks changed
     /// it, so leaving the message puts every setting back.
     hook_base: Option<Box<Config>>,
@@ -1017,6 +1019,7 @@ impl Session {
             quit_default: true,
             drafting: Drafting::default(),
             triage_run: None,
+            learning: None,
             hook_base: None,
             active_message_hooks: Vec::new(),
             requests: VecDeque::new(),
@@ -1069,7 +1072,7 @@ impl Session {
                     .clone();
                 let password = account_password_saying(&account, &mut progress)?;
                 let cutoff = rmut_core::net::Cutoff::default();
-                Session::open_remote(&account, mailbox, &password, config, progress, cutoff)
+                Session::open_remote(&account, mailbox, &password, config, progress, cutoff, true)
             }
             None => {
                 let path = expand_tilde(spec);
@@ -1084,7 +1087,9 @@ impl Session {
     /// The network half of opening an `imap:` spec: connect, log in,
     /// mirror the folder, and put the connection on its thread. The
     /// password is already in hand, since asking for it may need the
-    /// terminal and this may run on a thread of its own.
+    /// terminal and this may run on a thread of its own. `idle` says
+    /// whether new mail is watched for on a second connection, which
+    /// a session opened only to be read once (R135) does without.
     fn open_remote(
         account: &Account,
         mailbox: &str,
@@ -1092,6 +1097,7 @@ impl Session {
         config: Config,
         progress: remote::Progress,
         cutoff: rmut_core::net::Cutoff,
+        idle: bool,
     ) -> Result<(Session, Vec<String>)> {
         let remote = Remote::open_cut(account, mailbox, password, progress, cutoff)?;
         let cache = remote.cache.clone();
@@ -1100,7 +1106,7 @@ impl Session {
         // IDLE on a second connection; NOOP polling stays as
         // the fallback when the server doesn't support it.
         session.backend = Backend::Imap {
-            idle: Some(remote::idle_watch(account, &remote.mailbox, password)),
+            idle: idle.then(|| remote::idle_watch(account, &remote.mailbox, password)),
             imap: Box::new(Imap::new(remote)),
             backfill: None,
         };
@@ -1346,7 +1352,7 @@ impl Session {
             let cutoff = cutoff.clone();
             move || {
                 let opened =
-                    Session::open_remote(&account, &mailbox, &password, config, sink, cutoff);
+                    Session::open_remote(&account, &mailbox, &password, config, sink, cutoff, true);
                 // Nobody listening means Ctrl+G: the connection just goes.
                 let _ = tell.send(opened);
             }
@@ -1448,6 +1454,7 @@ impl Session {
         next.read_only = self.read_only_session || read_only;
         next.notices = mem::replace(&mut self.notices, Box::new(Silence));
         next.outbox = mem::take(&mut self.outbox);
+        next.learning = self.learning.take();
         *self = next;
         // A huge IMAP folder mirrors its tail in the background.
         self.maybe_backfill();

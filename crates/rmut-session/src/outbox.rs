@@ -74,6 +74,8 @@ impl Session {
     pub fn tick_outbox(&mut self) {
         // The triage command answers whenever it is done, outbox or no.
         self.poll_triage();
+        // So does learn-addresses (R135).
+        self.poll_learning();
         // A send out answers whenever the server has taken it.
         self.poll_sending();
         // A mailbox on its way in: the mail goes out from it, a

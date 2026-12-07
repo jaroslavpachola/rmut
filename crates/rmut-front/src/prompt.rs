@@ -335,7 +335,10 @@ pub fn tab(
         }
     }
     if candidates.is_empty() {
-        return Tab::Error(format!("no matches for {word}"));
+        return Tab::Error(match addresses {
+            true => no_address_matches(session, &word),
+            false => format!("no matches for {word}"),
+        });
     }
     let (state, next, note) = Complete::first(&buf, cursor, start, candidates);
     set(edit, &next);
@@ -507,6 +510,23 @@ fn candidates_for(session: &Session, word: &str, query: bool) -> Vec<String> {
     )
 }
 
+/// R135: what Tab says when nothing at an address prompt matches: with
+/// nothing learned yet, how to learn, and while learning, that it is
+/// under way.
+fn no_address_matches(session: &Session, word: &str) -> String {
+    let empty = session
+        .config
+        .address_history_path()
+        .is_some_and(|path| rmut_core::addresses::History::load(&path).is_empty());
+    match (session.learning(), empty) {
+        (true, _) => format!("no matches for {word}; still learning addresses"),
+        (false, true) => {
+            format!("no matches for {word}; no addresses learned yet (:exec learn-addresses)")
+        }
+        (false, false) => format!("no matches for {word}"),
+    }
+}
+
 /// The known mailboxes a word begins, as written or tilde-expanded,
 /// so ~/Mail and /home/jane/Mail both hit.
 fn mailbox_candidates(session: &mut Session, word: &str) -> Vec<String> {
@@ -659,6 +679,58 @@ mod tests {
         let mut prompt = to("nova");
         assert_eq!(
             tab(&mut prompt, &mut complete, &mut s),
+            Tab::Error("no matches for nova".into())
+        );
+    }
+
+    /// R135: Tab at an address prompt finding nothing in an empty
+    /// history says how to fill it; once something is learned, or with
+    /// the history off, it says only that nothing matched.
+    #[test]
+    fn tab_with_nothing_learned_says_how_to_learn() {
+        let (_dir, mut s) = session(1);
+        let to = |buf: &str| {
+            Some(Prompt::line(
+                "To: ",
+                buf.into(),
+                LineKind::Ask {
+                    what: LineAsk::Limit,
+                    wants: Wants::Address,
+                },
+            ))
+        };
+        let hint = "no matches for nova; no addresses learned yet (:exec learn-addresses)";
+        let mut complete = None;
+        let mut prompt = to("nova");
+        assert_eq!(
+            tab(&mut prompt, &mut complete, &mut s),
+            Tab::Error(hint.into())
+        );
+        // An empty history file is still nothing learned.
+        rmut_core::addresses::History::default()
+            .save(
+                &s.config.address_history_path().unwrap(),
+                rmut_core::addresses::now(),
+            )
+            .unwrap();
+        assert_eq!(
+            tab(&mut to("nova"), &mut None, &mut s),
+            Tab::Error(hint.into())
+        );
+        let mut history = rmut_core::addresses::History::default();
+        let now = rmut_core::addresses::now();
+        history.record("Sam Roe", "sam@example.com", now);
+        history
+            .save(&s.config.address_history_path().unwrap(), now)
+            .unwrap();
+        assert_eq!(
+            tab(&mut to("nova"), &mut None, &mut s),
+            Tab::Error("no matches for nova".into())
+        );
+        std::fs::remove_file(s.config.address_history_path().unwrap()).unwrap();
+        s.config.mail.address_history = Some(false);
+        assert_eq!(
+            tab(&mut to("nova"), &mut None, &mut s),
             Tab::Error("no matches for nova".into())
         );
     }

@@ -4716,11 +4716,16 @@ Tab with nothing learned should say how to fill it, learning should be
 a function anyone can find, and a first start should do it by itself.
 The decision of R130 stands: learned from the sent mail only.
 
-- [ ] Tab at an address prompt (To, Cc, Bcc, bounce, create-alias's
+- [x] Tab at an address prompt (To, Cc, Bcc, bounce, create-alias's
       address) finding nothing while the history is empty says so and
       how to fill it, and while a learning runs, that it is under way.
       A front test
-- [ ] `learn-addresses`, a function (`:exec`, `bind`, the palette, the
+      Done: `prompt::no_address_matches`, "no matches for X; no
+      addresses learned yet (:exec learn-addresses)", short enough for
+      80 columns; an empty history file counts as nothing learned, the
+      history off says only "no matches". The front test failed on the
+      old code
+- [x] `learn-addresses`, a function (`:exec`, `bind`, the palette, the
       window's Mailbox menu): the Sent folder `--learn-addresses`
       reads (`[mail] sent`, else the first IMAP account's) opened on
       a thread of its own, read-only, and learned from as the command
@@ -4730,13 +4735,36 @@ The decision of R130 stands: learned from the sent mail only.
       asked for rather than running `password_command` again; the
       open mailbox and its connection stay untouched all the same. It
       outlives a change of mailbox. Session tests
-- [ ] The first start of either front end that finds no history file,
+      Done: `Function::LearnAddresses`, `Session::learn_in_background`
+      and `poll_learning` (from `tick_outbox`, as triage), carried over
+      in `take_over` as the outbox is. `Config::sent_spec` is the
+      folder choice `--learn-addresses` had in main.rs. The thread's
+      session opens with no IDLE connection (`open_remote` takes
+      `idle`). With Sent the folder open, both sessions use one cache,
+      as `--learn-addresses` beside a running rmut always did. The
+      window's Mailbox menu item runs the function (no key to fire),
+      off under a prompt, while learning, or with the history off.
+      Session tests for a run, the refusals, and a change of mailbox
+      mid-learning; a window test for the item
+- [x] The first start of either front end that finds no history file,
       the history on and a Sent folder known, runs it once with a
       note. A run that fails leaves an empty history, so the next
       start does not try again, and says how to retry. A session test
       and an e2e scenario: a first start, then Tab finding a learned
       address
-- [ ] The man pages say all of it
+      Done: `Session::learn_on_first_start`, called by the terminal
+      after -e and before the screen takes the keys (a password
+      command may still ask), and by the window's `ready_gui`. Its
+      start note gives way to a note already up (a config warning);
+      its end note names `address_history = false`. The e2e runner
+      now gives every scenario an empty history, so a configured Sent
+      folder does not set it off; `learning_from_the_start` checks
+      the Tab hint, `:exec learn-addresses`, Tab finding the person,
+      and a start with no history file learning by itself; it failed
+      on the old code (no hint, no function)
+- [x] The man pages say all of it
+      Done: rmut.1 under `address_history`, Tab at an address prompt
+      and `--learn-addresses`; rmut-egui.1 for the menu item
 
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 

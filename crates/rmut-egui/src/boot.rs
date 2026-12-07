@@ -48,6 +48,8 @@ pub fn ready_gui(session: rmut_session::Session, warnings: Vec<String>, plan: &P
     } else if plan.folders {
         app.open_folder_browser();
     }
+    // A first start learns the addresses Tab completes (R135).
+    app.session.learn_on_first_start();
     app
 }
 

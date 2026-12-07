@@ -295,6 +295,9 @@ fn run() -> Result<ExitCode> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         bail!("rmut needs a terminal (use -s ... to send from a script)");
     }
+    // A first start learns the addresses Tab completes (R135), while
+    // a password command may still ask on the terminal.
+    app.session.learn_on_first_start();
     // The screen is the UI's from here: a command asking on it would
     // fight the UI for the keys.
     rmut_core::config::let_commands_prompt(false);
@@ -430,13 +433,9 @@ fn learn_spec(config: &rmut_core::config::Config, named: Option<&str>) -> Result
     if let Some(spec) = named {
         return Ok(spec.to_string());
     }
-    if let Some(sent) = config.mail.sent.as_deref().filter(|s| !s.trim().is_empty()) {
-        return Ok(sent.to_string());
-    }
-    if let Some(account) = config.accounts.iter().find(|a| a.imap_host.is_some()) {
-        return Ok(format!("imap:{}/{}", account.name, account.sent_folder));
-    }
-    bail!("which folder holds your sent mail? name it with -f, or set [mail] sent")
+    config.sent_spec().ok_or_else(|| {
+        anyhow::anyhow!("which folder holds your sent mail? name it with -f, or set [mail] sent")
+    })
 }
 
 /// `--learn-addresses`: open the Sent folder read-only and fill the

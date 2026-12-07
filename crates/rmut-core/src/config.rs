@@ -1590,6 +1590,19 @@ impl Config {
         }
     }
 
+    /// The folder holding the mail sent, which the address history
+    /// learns from (R130, R135): `[mail] sent`, else the first IMAP
+    /// account's Sent folder. None when neither is set.
+    pub fn sent_spec(&self) -> Option<String> {
+        if let Some(sent) = self.mail.sent.as_deref().filter(|s| !s.trim().is_empty()) {
+            return Some(sent.to_string());
+        }
+        self.accounts
+            .iter()
+            .find(|a| a.imap_host.is_some())
+            .map(|account| format!("imap:{}/{}", account.name, account.sent_folder))
+    }
+
     pub fn account(&self, name: &str) -> Option<&Account> {
         self.accounts.iter().find(|a| a.name == name)
     }

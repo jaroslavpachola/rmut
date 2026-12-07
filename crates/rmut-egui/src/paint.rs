@@ -1940,6 +1940,7 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
     let mut about = false;
     let mut prefs = false;
     let mut choose = false;
+    let mut learn = false;
     let composing = matches!(gui.mode, Mode::Compose { .. });
     let quick = gui.quick_shown();
     let session = &gui.session;
@@ -1955,6 +1956,18 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
         "set triage_command in [mail] first",
     );
     let threads = ItemState::unless(session.sort != SortKey::Threads, NEEDS_THREADS);
+    // R135: learn-addresses has no key to fire; the item runs it.
+    let learn_state = ItemState {
+        off: match () {
+            _ if session.config.address_history_path().is_none() => {
+                Some("address_history is off in [mail]")
+            }
+            _ if session.learning() => Some("learning already"),
+            _ if gui.prompt.is_some() => Some(crate::app::PROMPT_FIRST),
+            _ => None,
+        },
+        ticked: None,
+    };
     let sorted = |key: SortKey, rev: bool| {
         ItemState::ticked(
             session.sort == key && (key == SortKey::Threads || session.sort_rev == rev),
@@ -1989,6 +2002,9 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
             }
             item(&mut fire, ui, "Mark all read", "<alt+a>");
             item_in(&mut fire, ui, "Triage…", "<alt+i>", triage);
+            if menu_item_in(ui, "Learn addresses from sent mail", "", learn_state) {
+                learn = true;
+            }
             ui.separator();
             // Window chrome, like About: no key to queue.
             if ui.button("Preferences…").clicked() {
@@ -2082,6 +2098,9 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
     });
     if let Some(keys) = fire {
         gui.click(keys);
+    }
+    if learn {
+        gui.run_index_action(rmut_session::Function::LearnAddresses, false);
     }
     if about {
         gui.about = true;
