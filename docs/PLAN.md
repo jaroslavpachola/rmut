@@ -4813,7 +4813,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R139: getting started and how to (done, unreleased; asked for by name, 2026-12-07)
+## R139: getting started and how to (done, 2.43.0; asked for by name, 2026-12-07)
 
 Goal: H2 and H3 of "The window's help": the pages that teach, written
 for a reader, every fact taken from the man pages or the code (a
@@ -5747,6 +5747,19 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.43.0 (released 2026-12-07)
+
+- The help teaches (R139): six pages to get started (the window,
+  setting up your mail, reading, writing, finding) and twenty that
+  each walk through a task, from tagging and filing to the address
+  book, PGP, IMAP, triage and your own keys. Every key they name is
+  the key bound now.
+- The help's list of pages follows the page you open.
+- Corrected documentation: the window is the desktop's mailto:
+  handler; keys are bound in `[keys.*]` or at `:`, not in a muttrc;
+  the terminals the window looks for; a notification's Mark read is
+  taken back with undo (`z`).
 
 ## 2.42.0 (released 2026-12-07)
 
