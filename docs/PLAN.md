@@ -4371,8 +4371,39 @@ is Enter, which answers the prompt early and runs the rest as keys
       `bracketed_paste` pastes two lines at To and sends both
       addresses, and a pasted `q` in the index quits nothing; it
       failed on the old code with the paste never reaching the prompt
-- [ ] Left for later: an Edit menu with Paste in it (the window has
-      no Edit menu yet)
+- [ ] Sometime, for discoverability only (every item already has a
+      key): an Edit menu in the window. Cut, Copy and Paste, greyed out
+      unless a prompt line, the quick filter or the palette has the
+      keyboard (Copy also takes the pager's selected page); Paste is
+      window chrome like About, asking for the clipboard
+      (`RequestPaste`) so the text comes the way Ctrl+V's does. Undo,
+      Find… (search) and Quick filter could move in, and Preferences
+      out of Mailbox. After R129, which stops the menus typing into an
+      open prompt
+
+## R129: the pointer typing into an open prompt (found 2026-12-07)
+
+Goal: found while weighing an Edit menu. In the window every pointer
+action that runs a function does it by queueing its keys
+(`Gui::click`), and the keys go wherever the keyboard is. With a line
+prompt open, that is the prompt: Message › Reply at To types an `r`
+into it, a key on the modern look's hint strip or a compose button
+types its key, and a double click on a row is Enter, which answers
+the prompt with whatever is in it. With the palette open the keys go
+into its query the same way, as the palette has no backdrop and the
+menu bar stays clickable. The modern look's yes/no dialog answers its
+prompt through the same `click`, and must keep doing so.
+
+- [ ] While a prompt is open the menus' key items are greyed out,
+      saying why on hover, and a click that queues keys (the hint
+      strip, the compose buttons, a row's double click or Ctrl+click)
+      is refused with a note; a click on a row does not move the
+      selection under the prompt either. The yes/no dialog answers by
+      a path of its own. Window tests: Reply at an open To, a double
+      click at an open prompt, and the dialog still answering
+- [ ] A click that queues keys while the palette is open closes the
+      palette first, as a click elsewhere closes any popup, and then
+      runs. A window test: a menu item with the palette open
 
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
@@ -5770,6 +5801,8 @@ Easy to lose under a (done, x.y) heading:
   desktop it was built on has accessibility off)
 - R127: no attachments toggle on the filter bar (it needs `~X`), and
   no body text in it (a server search per word on IMAP)
+- R128: an Edit menu in the window, sometime, for discoverability
+  only
 
 ## The GUI front end (proposed, 2026-08-27)
 
