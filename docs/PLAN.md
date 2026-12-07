@@ -4708,6 +4708,111 @@ Each item is picked up only as asked; the decision of R130 stands
 - Order, if all are wanted: K1 and K2 first (they make the rest
   visible), then K3, then K4 to K7 as asked
 
+## The window's help (proposed, 2026-12-07)
+
+Asked for: a full help in the window that teaches the user the whole
+mail client: what it can do, how to do it, its keys and its mouse.
+Where it stands: `?` is a cheat sheet made from the live keymap (keys
+on keycaps in the modern look), the Help menu has Keys, Command
+palette, Version and About, the palette describes every function in
+a line, the menus show each item's keys, and a greyed item says why
+on hover. Everything that teaches (what a limit is, how patterns
+read, what each setting does, IMAP, PGP, hooks, triage, the address
+book) is in rmut.1 and rmut-egui.1, which the window never shows.
+Each item is picked up only as asked; H0 comes first, as the rest
+lives in it.
+
+Decisions, proposed with it (to confirm when H0 is picked up):
+
+- **Written to teach, not generated.** A guide is pages written for
+  a reader (getting started, how to do a thing), kept as Markdown in
+  the repo (`docs/guide/*.md`) and built into the binary with
+  `include_str!`: no files to install, no network, no new
+  dependency. The man pages stay the reference.
+- **No fact written twice.** A page never spells a key: it writes
+  `{key:reply}` and the help draws the key bound now, a remap
+  included, as `?` does. A setting is `{set:address_history}`,
+  drawn with its current value and a link to its reference. The
+  reference (settings, patterns, format strings, options) is the man
+  pages themselves, built in and drawn from a small roff subset, so a
+  setting is documented once, where CLAUDE.md already asks for it.
+- **Shared where it can be.** The pages, their parsing and the search
+  live in `rmut-front`; the window only draws them. The terminal
+  could show the same pages later (not proposed now).
+- **Tested like code.** Every `{key:..}` names a function, every
+  `{set:..}` a setting, every link a page or a heading; a page that
+  does not parse fails `just test`.
+
+- [ ] H0: the help viewer (M): a screen of its own (F1, Help > Rmut
+      Help, the palette's "help"): the pages on the left in a tree,
+      the page on the right, Back and Forward (Alt+Left, Alt+Right,
+      the mouse's side buttons), a search box over every page's text
+      and headings, Esc back to where it was opened. The Markdown
+      subset drawn in both looks: headings, paragraphs, lists, tables,
+      code, links between pages, keycaps for `{key:..}`. One page to
+      start: "About this help". A kittest: opened, searched, a link
+      followed, Back
+- [ ] H1: the keys, live (S): `?`'s content as pages, one a screen:
+      the index, the pager, the compose menu, the lists (attachments,
+      drafts, the address book, links, folders, files), the prompts
+      and their line editor, the window's own (the mouse: click,
+      double click, Ctrl+click, Shift+click, the wheel, drag to the
+      sidebar, the context menus; zoom; the palette; the quick
+      filter). Made from the keymap and the window's tables, so a
+      `bind` shows. `?` still opens the cheat sheet; it gains a "more
+      in the help" link
+- [ ] H2: getting started (M), about six pages: what rmut is (mutt's
+      index and pager in a window, the classic and modern looks), the
+      parts of the window, a first account (the config file, IMAP and
+      SMTP, a password command, `--import-muttrc` for a mutt user),
+      reading (open, move, threads, flags, the pager), writing
+      (compose, reply, forward, attach, send, postpone, undo send),
+      finding (search, limit, the quick filter, patterns in brief)
+- [ ] H3: how to (L), a page a task, about twenty: tag and act on
+      many; save, copy and file mail; delete, purge and the trash;
+      undo; labels and flags; the address book, aliases and the
+      address history; several identities and hooks; IMAP offline
+      and the caches; mailing lists; HTML mail and images; PGP sign
+      and encrypt; notmuch search; triage with a command; macros and
+      `bind`; colors and the look; the external editor and nvim;
+      attachments in and out; printing; mailto: and the command
+      line (`-s`, `--export`, `--learn-addresses`)
+- [ ] H4: the reference, from the man pages (M): rmut.1 and
+      rmut-egui.1 built in and drawn from the roff they use (`.SH`,
+      `.SS`, `.TP`, `.B`, `.BR`, `.I`, `.IP`): every setting,
+      pattern, format string, option and file, each `.TP` an anchor
+      the guide links to. A setting's entry shows its value now.
+      A test that every heading in both man pages is reached
+- [ ] H5: help where you are (S): F1 opens the page for the screen
+      you are on (the index, the pager, compose, each list, a prompt:
+      the line editor and that prompt's question); Preferences' fields
+      link to their setting; a prompt asking for a pattern links to
+      the patterns
+- [ ] H6: try it (S): a page's "Try it" button runs the function it
+      teaches (through the palette's `run_pick`), so a reader goes
+      from reading about the limit to the limit prompt. Greyed with
+      the reason where it cannot run, as the menus are
+- [ ] H7: a first start and what is new (S): the first start of the
+      window (nothing in gui.toml yet) offers a short welcome card
+      (the window's parts, F1, the palette, where the settings are),
+      shown once, dismissed for good, reopened from Help. A start on
+      a new version offers "What is new in X.Y", the release notes
+      `docs/PLAN.md` already keeps for users, built in; a setting
+      turns both off
+- [ ] H8: one search (S): the palette finds help pages as it finds
+      functions ("help: limit by sender"), and the help's search finds
+      functions and settings, opening their page
+- [ ] H9: nothing left out (S): a test that fails when a `Function`,
+      a pager action, a window palette entry or a setting is named in
+      no page (the guide or the man pages), so a new feature cannot
+      ship undocumented; CLAUDE.md's "How a change is made" says so
+- Not proposed: the help in the terminal (it can come once H0's
+  pages are in `rmut-front`); a help on a website; translations;
+  videos or animated walkthroughs; an AI assistant inside the help
+- Order, if all are wanted: H0, then H1 and H4 (both made from what
+  exists, so the help is whole early), then H5, then H2 and H3 (the
+  writing, the biggest part), then H6 to H9
+
 ## R136: an address book on Q (done, 2.40.0; asked for by name, 2026-12-07)
 
 Goal: K2 of "Known addresses, done well": a place to see, use and
