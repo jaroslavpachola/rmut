@@ -4813,7 +4813,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R141: what the help's writers found (done, unreleased; from daily use, 2026-12-07)
+## R141: what the help's writers found (done, 2.44.1; from daily use, 2026-12-07)
 
 Goal: the two bugs R139's writers found in the window, before any
 new round: it gives up where the terminal finds a mailbox, and its
@@ -5844,6 +5844,17 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.44.1 (released 2026-12-07)
+
+- The window, started with no mailbox named and none configured, now
+  finds your mail where the terminal does ($MAIL, ~/Maildir, ~/Mail,
+  the mail spool) instead of giving up (R141).
+- The window's menus follow your key bindings: an item shows the key
+  bound to its function now and runs that function, so moving `;` or
+  Alt+v with `bind` no longer makes Tagged > Delete or the Thread menu
+  run something else. An item whose function has no key left still
+  works.
 
 ## 2.44.0 (released 2026-12-07)
 
