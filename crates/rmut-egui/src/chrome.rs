@@ -1090,7 +1090,7 @@ pub fn palette(
                             Sense::click(),
                         );
                         if response.clicked() {
-                            picked = Some(entry.pick);
+                            picked = Some(entry.pick.clone());
                         }
                         let painter = ui.painter();
                         if i == state.sel {
@@ -1149,7 +1149,7 @@ pub fn palette(
                             ..Default::default()
                         };
                         job.append(
-                            entry.describe,
+                            &entry.describe,
                             0.0,
                             egui::TextFormat {
                                 font_id: FontId::proportional(size * 0.9),

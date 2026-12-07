@@ -4267,3 +4267,136 @@ fn f1_opens_the_page_for_what_is_on_screen() {
     );
     assert_eq!(view.anchor.as_deref().unwrap_or("look"), "look");
 }
+
+/// R140: a Try button leaves the help and runs its function on the
+/// screen behind it (search asks for what to find); with a question
+/// waiting behind the help, the buttons are off.
+#[test]
+fn a_try_button_runs_its_function() {
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    let (_dir, mut gui) = fixture(&["one"]);
+    gui.open_guide("start-finding");
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(1100.0, 900.0));
+    harness.run();
+    harness.query_all_by_label("Try it").next().unwrap().click();
+    harness.run();
+    assert!(matches!(harness.state().mode, Mode::Index), "the help left");
+    let Some(crate::app::Prompt::Line { label, .. }) = &harness.state().prompt else {
+        panic!("search asks");
+    };
+    assert!(label.to_lowercase().contains("search"), "{label}");
+    // The question waits behind the help: the buttons are off.
+    harness.state_mut().open_guide("start-finding");
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_label("Try it")
+            .all(|n| n.accesskit_node().is_disabled())
+    );
+}
+
+/// R140: the command palette lists the help's pages that match after
+/// its functions; Enter on one opens the help there.
+#[test]
+fn the_palette_finds_help_pages() {
+    let (_dir, mut gui) = fixture(&["one"]);
+    gui.handle_keys(vec![KeyEvent::new(
+        KeyCode::Char('P'),
+        KeyModifiers::CONTROL,
+    )]);
+    assert!(gui.palette.is_some());
+    press(&mut gui, "trash");
+    let entries = gui.palette_entries("trash");
+    let at = entries
+        .iter()
+        .position(|e| matches!(e.pick, rmut_front::palette::Pick::Help(_)))
+        .expect("a help page");
+    assert!(
+        entries[at].name.starts_with("help: "),
+        "{}",
+        entries[at].name
+    );
+    assert!(
+        entries[..at]
+            .iter()
+            .all(|e| !matches!(e.pick, rmut_front::palette::Pick::Help(_))),
+        "the functions first"
+    );
+    for _ in 0..at {
+        key(&mut gui, KeyCode::Down);
+    }
+    key(&mut gui, KeyCode::Enter);
+    let Mode::Guide { view, .. } = &gui.mode else {
+        panic!("the help");
+    };
+    let rmut_front::palette::Pick::Help(target) = &entries[at].pick else {
+        unreachable!()
+    };
+    let page = target.split('#').next().unwrap();
+    assert_eq!(gui.guide.pages.pages[view.page].id, page);
+}
+
+/// R140: the welcome card's Open the help opens the help's first page,
+/// and the card goes; what is new shows the releases and closes on Esc.
+#[test]
+fn the_start_card_welcomes_and_tells_what_is_new() {
+    use egui_kittest::kittest::Queryable as _;
+    use rmut_front::guide::news::{Intro, releases};
+    let (_dir, mut gui) = fixture(&["one"]);
+    gui.intro = Some(Intro::Welcome);
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(1100.0, 800.0));
+    harness.run();
+    harness.get_by_label("Welcome to rmut");
+    harness.get_by_label("Open the help").click();
+    harness.run();
+    assert!(harness.state().intro.is_none());
+    let state = harness.state();
+    let Mode::Guide { view, .. } = &state.mode else {
+        panic!("the help");
+    };
+    assert_eq!(state.guide.pages.pages[view.page].id, "start-welcome");
+    harness.state_mut().close_guide();
+    let news: Vec<_> = releases().into_iter().take(2).collect();
+    let newest = news[0].version.clone();
+    harness.state_mut().intro = Some(Intro::News(news));
+    harness.run();
+    harness.get_by_label_contains(&format!("rmut {newest} ("));
+    let state = harness.state_mut();
+    key(state, KeyCode::Esc);
+    assert!(state.intro.is_none());
+}
+
+/// R140 (H9): each of the window's own palette entries is named on a
+/// written page of the help, as a key or a Try button.
+#[test]
+fn every_window_entry_is_in_the_help() {
+    use rmut_front::guide::{Block, Inline};
+    let (_dir, mut gui) = fixture(&["one"]);
+    gui.build_guide();
+    let mut named = std::collections::HashSet::new();
+    for page in &gui.guide.pages.pages {
+        for block in &page.blocks {
+            let inlines: Vec<&Inline> = match block {
+                Block::Para(i) | Block::Note(i) => i.iter().collect(),
+                Block::List { items, .. } => items.iter().flatten().collect(),
+                Block::Table { head, rows } => {
+                    head.iter().chain(rows.iter().flatten()).flatten().collect()
+                }
+                _ => Vec::new(),
+            };
+            for inline in inlines {
+                if let Inline::Keys { name, .. } | Inline::TryIt(name) = inline {
+                    named.insert(name.clone());
+                }
+            }
+        }
+    }
+    let missing: Vec<&str> = crate::app::WINDOW_ENTRIES
+        .iter()
+        .map(|e| e.name)
+        .filter(|n| !named.contains(&format!("window/{n}")))
+        .collect();
+    assert_eq!(missing, Vec::<&str>::new());
+}

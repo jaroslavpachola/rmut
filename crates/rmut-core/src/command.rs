@@ -855,6 +855,34 @@ fn query(cfg: &mut Config, name: &str) -> Result<String, String> {
     Ok(text)
 }
 
+/// R140: every option `set` takes, read from this file's own table
+/// (the arms of its `slot` table), so the list is the table and cannot fall
+/// behind it; the help's check holds each to a page that names it.
+pub fn set_names() -> Vec<&'static str> {
+    const SOURCE: &str = include_str!("command.rs");
+    let Some(start) = SOURCE.find("pub(crate) fn slot<'a>") else {
+        return Vec::new();
+    };
+    let body = &SOURCE[start..];
+    let body = &body[..body.find("\n}\n").unwrap_or(body.len())];
+    let mut out = Vec::new();
+    for line in body.lines() {
+        let line = line.trim();
+        let Some((names, _)) = line.split_once("=>") else {
+            continue;
+        };
+        for name in names.split('|') {
+            let name = name.trim();
+            if let Some(name) = name.strip_prefix('"').and_then(|n| n.strip_suffix('"'))
+                && !out.contains(&name)
+            {
+                out.push(name);
+            }
+        }
+    }
+    out
+}
+
 /// R138: a setting's value as the configuration has it, for the
 /// help: None when it is not one `set` knows, and when the
 /// configuration leaves an optional one unset, whose value in force
@@ -996,6 +1024,19 @@ fn rule(pattern: &str, fg: String, bg: String) -> ColorRule {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// R140: the names read from the table are the table's: each one
+    /// is a `set` option, and there are as many as its arms name.
+    #[test]
+    fn set_names_are_the_table() {
+        let names = set_names();
+        assert!(names.len() > 100, "{}", names.len());
+        let mut cfg = Config::default();
+        for name in &names {
+            assert!(slot(&mut cfg, name).is_some(), "{name}");
+        }
+        assert!(names.contains(&"index_format") && names.contains(&"wrap_search"));
+    }
 
     /// R138: the help shows a setting's value only where it is known:
     /// set in the configuration, or a plain number or flag; an

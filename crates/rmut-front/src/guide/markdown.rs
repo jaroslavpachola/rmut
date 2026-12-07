@@ -10,8 +10,8 @@
 //! Inlines: `**strong**`, `*emphasis*`, `` `code` ``, `[text](page)`
 //! and `[text](page#anchor)` or `[text](#anchor)` links, `{key:NAME}`
 //! (the keys bound to a function now), `{kbd:Ctrl+A}` (a fixed key)
-//! and `{set:NAME}` (a setting). A backslash takes the next character
-//! as it is.
+//! and `{set:NAME}` (a setting), `{try:NAME}` (a button that runs the
+//! function, R140). A backslash takes the next character as it is.
 
 use super::{Block, Inline};
 
@@ -261,13 +261,14 @@ pub fn inlines(text: &str) -> Vec<Inline> {
         if c == '{'
             && let Some((inner, next)) = until(i + 1, "}")
             && let Some((kind, name)) = inner.split_once(':')
-            && matches!(kind, "key" | "kbd" | "set")
+            && matches!(kind, "key" | "kbd" | "set" | "try")
         {
             flush(&mut plain, &mut out);
             let name = name.trim().to_string();
             out.push(match kind {
                 "key" => Inline::Key(name),
                 "kbd" => Inline::Kbd(name),
+                "try" => Inline::Try(name),
                 _ => Inline::Set(name),
             });
             i = next;

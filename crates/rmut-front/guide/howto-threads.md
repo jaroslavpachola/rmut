@@ -12,6 +12,8 @@ Press {key:sort}, then {kbd:t}. In the window, Sort > Threads does the
 same. To start in thread sort every time, set {set:sort} to `threads`
 in `[index]`:
 
+{try:sort}
+
 ```
 [index]
 sort = "threads"

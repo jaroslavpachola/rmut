@@ -230,7 +230,11 @@ next and the previous page, Alt+Left and Alt+Right (also Backspace,
 the Back and Forward buttons and the mouse's side buttons) go back and
 forward through the pages seen, j, k, Space and \- scroll, and Esc or
 q go back to the screen it was opened on, a question that was open
-with it. F1 opens on the page for what is on screen: the screen's
+with it. A page's Try it button leaves the help and runs what the
+page teaches on the screen behind it (greyed, its reason on hover,
+where it cannot run there). The help's pages that match a query are
+listed in the command palette too, after its functions. F1 opens on
+the page for what is on screen: the screen's
 keys, the patterns at a pattern prompt, completing at an address
 prompt, the commands at the : prompt. The reference pages are this
 manual and
@@ -423,7 +427,12 @@ The window's own say over
 .BR "[pager] html" ,
 so the terminal can keep one way and the window another.
 .TP
-.B [gui.colors]
+.B welcome
+false turns off the card a start offers: a welcome on the first
+start, and after an update what is new since the version last seen
+(a few releases; the rest under Help \(-> Rmut Help, What's new). The
+version seen is kept in the cache beside the window's size
+.RI ( ~/.cache/rmut/gui\-seen ).
 Window-only overrides of
 .BR [colors] :
 the same keys and values, plus

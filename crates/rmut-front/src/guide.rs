@@ -7,6 +7,7 @@
 //! [`Block`]s, and the keys and the search live in [`view`].
 
 pub mod markdown;
+pub mod news;
 pub mod roff;
 pub mod view;
 
@@ -41,6 +42,11 @@ pub enum Inline {
     Kbd(String),
     /// `{set:NAME}` as written, not resolved (yet, or at all).
     Set(String),
+    /// `{try:NAME}` as written, not resolved (yet, or at all).
+    Try(String),
+    /// A button that leaves the help and runs a function (R140): an
+    /// index function, `pager/ACTION` or `window/ENTRY`.
+    TryIt(String),
     /// A setting, with its entry in the reference (`page#anchor`) and
     /// its value when the configuration sets one.
     Setting {
@@ -320,6 +326,7 @@ impl Guide {
         }
         pages.extend(roff::pages(&roff::RMUT));
         pages.extend(roff::pages(&roff::WINDOW));
+        pages.push(news::page());
         let settings = settings_index(&pages);
         for page in &mut pages {
             resolve(&mut page.blocks, cx, &settings);
@@ -359,7 +366,9 @@ impl Guide {
         let mut out = Vec::new();
         for (at, page) in self.pages.iter().enumerate() {
             each_inline(&page.blocks, &mut |inline| match inline {
-                Inline::Key(name) => out.push(format!("{}: no function {name}", page.id)),
+                Inline::Key(name) | Inline::Try(name) => {
+                    out.push(format!("{}: no function {name}", page.id))
+                }
                 Inline::Set(name)
                 | Inline::Setting {
                     name, target: None, ..
@@ -447,6 +456,13 @@ pub fn prompt_page(prompt: &crate::prompt::Prompt) -> &'static str {
     }
 }
 
+/// The welcome card's text (R140), its keys resolved as a page's.
+pub fn welcome_card(cx: &Context) -> Vec<Block> {
+    let mut blocks = markdown::parse(include_str!("../guide/welcome-card.md"));
+    resolve(&mut blocks, cx, &[]);
+    blocks
+}
+
 /// A place the search found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hit {
@@ -523,7 +539,11 @@ pub fn plain(inlines: &[Inline]) -> String {
         .map(|i| match i {
             Inline::Text(t) | Inline::Strong(t) | Inline::Em(t) | Inline::Code(t) => t.clone(),
             Inline::Link { text, .. } => text.clone(),
-            Inline::Key(name) | Inline::Kbd(name) | Inline::Set(name) => name.clone(),
+            Inline::Key(name)
+            | Inline::Kbd(name)
+            | Inline::Set(name)
+            | Inline::Try(name)
+            | Inline::TryIt(name) => name.clone(),
             Inline::Keys { name, keys } => format!("{} {name}", keys.join(" ")),
             Inline::Setting { name, .. } => name.clone(),
         })
@@ -650,6 +670,11 @@ fn resolve(blocks: &mut [Block], cx: &Context, settings: &[(String, String)]) {
                     name: std::mem::take(name),
                     keys,
                 };
+            }
+        }
+        Inline::Try(name) => {
+            if keys_of(name, cx).is_some() {
+                *inline = Inline::TryIt(std::mem::take(name));
             }
         }
         Inline::Set(name) => {
@@ -1219,6 +1244,106 @@ mod tests {
             let page = prompt_page(prompt);
             assert!(g.target(0, page).is_some(), "{page}");
         }
+    }
+
+    /// R140: `{try:NAME}` is a button for a function that exists, and
+    /// a problem for one that does not.
+    #[test]
+    fn try_buttons_resolve() {
+        let mut g = guide();
+        g.pages[0].blocks.push(Block::Para(markdown::inlines(
+            "{try:limit} {try:pager/search} {try:window/palette} {try:no-such}",
+        )));
+        let (keymap, screens) = context_parts();
+        resolve(
+            &mut g.pages[0].blocks,
+            &Context {
+                keymap: &keymap,
+                screens: &screens,
+                window: WINDOW,
+                config: None,
+            },
+            &[],
+        );
+        let Some(Block::Para(inlines)) = g.pages[0].blocks.last() else {
+            panic!("a paragraph");
+        };
+        assert_eq!(inlines[0], Inline::TryIt("limit".into()));
+        assert_eq!(inlines[2], Inline::TryIt("pager/search".into()));
+        assert_eq!(inlines[4], Inline::TryIt("window/palette".into()));
+        let id = g.pages[0].id.clone();
+        assert_eq!(g.problems(), [format!("{id}: no function no-such")]);
+    }
+
+    /// R140 (H9): every index function, pager action and `set` option is
+    /// named in a written page or a man page. The keys pages, made from
+    /// the keymap, name every function by construction and do not
+    /// count: a new function, action or setting must be taught.
+    #[test]
+    fn nothing_ships_unnamed() {
+        let g = guide();
+        let generated = |id: &str| id.starts_with("keys-") && WRITTEN.iter().all(|w| w.0 != id);
+        let mut named: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut words = String::new();
+        for page in g.pages.iter().filter(|p| !generated(&p.id)) {
+            each_inline(&page.blocks, &mut |i| match i {
+                Inline::Keys { name, .. } | Inline::TryIt(name) | Inline::Key(name) => {
+                    named.insert(name.clone());
+                }
+                _ => {}
+            });
+            for block in &page.blocks {
+                words.push(' ');
+                words.push_str(&block_text(block));
+            }
+        }
+        let word = |name: &str| {
+            words.match_indices(name).any(|(at, _)| {
+                let before = words[..at].chars().next_back();
+                let after = words[at + name.len()..].chars().next();
+                let edge = |c: Option<char>| {
+                    c.is_none_or(|c| !(c.is_alphanumeric() || c == '-' || c == '_'))
+                };
+                edge(before) && edge(after)
+            })
+        };
+        let mut missing = Vec::new();
+        for f in Function::all() {
+            if !named.contains(f.name()) && !word(f.name()) {
+                missing.push(format!("function {}", f.name()));
+            }
+        }
+        for a in PagerAction::all() {
+            if !named.contains(&format!("pager/{}", a.name())) && !word(a.name()) {
+                missing.push(format!("pager action {}", a.name()));
+            }
+        }
+        for name in rmut_core::command::set_names() {
+            if !word(name) {
+                missing.push(format!("setting {name}"));
+            }
+        }
+        assert_eq!(missing, Vec::<String>::new(), "named in no page");
+    }
+
+    /// R140: the welcome card names only keys that exist.
+    #[test]
+    fn the_welcome_card_resolves() {
+        let (keymap, screens) = context_parts();
+        let blocks = welcome_card(&Context {
+            keymap: &keymap,
+            screens: &screens,
+            window: WINDOW,
+            config: None,
+        });
+        let mut unresolved = Vec::new();
+        each_inline(&blocks, &mut |i| {
+            if let Inline::Key(name) = i {
+                unresolved.push(name.clone());
+            }
+        });
+        assert_eq!(unresolved, Vec::<String>::new());
+        assert!(blocks.len() >= 3);
     }
 
     /// R139: the search finds a task by the words a reader would use,

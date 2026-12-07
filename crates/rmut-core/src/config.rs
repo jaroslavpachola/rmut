@@ -1112,6 +1112,10 @@ pub struct Gui {
     /// the terminal keeps the shared one.
     #[serde(skip_serializing_if = "is_default")]
     pub colors: HashMap<String, String>,
+    /// R140: the card a start offers, a welcome the first time and what
+    /// is new after an update (on unless false).
+    #[serde(skip_serializing_if = "is_default")]
+    pub welcome: Option<bool>,
 }
 
 /// Which editor hosts a draft in the window: `[gui] editor`.

@@ -266,6 +266,10 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
         draw_about(gui, root);
     }
     let size = gui.session.config.gui.size.unwrap_or(14.0).clamp(6.0, 40.0);
+    if gui.intro.is_some() {
+        let look = LOOK.with(|l| l.get());
+        crate::guide_view::draw_intro(gui, root, &look, size);
+    }
     let ctx = root.ctx().clone();
     let char_w = ctx.fonts_mut(|f| f.glyph_width(&FontId::monospace(size), ' '));
     let row_h = ctx.fonts_mut(|f| f.row_height(&FontId::monospace(size))) + 2.0;

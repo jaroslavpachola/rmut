@@ -6,7 +6,7 @@ mod attach;
 mod composing;
 mod external;
 mod folders;
-mod guide;
+pub(crate) mod guide;
 mod pager;
 mod prefs;
 #[cfg(test)]
@@ -214,6 +214,8 @@ pub struct Gui {
     pub(crate) quick: QuickBar,
     /// The help's pages and scroll (R137).
     pub(crate) guide: guide::GuidePane,
+    /// The card this start offers (R140): a welcome, or what is new.
+    pub(crate) intro: Option<rmut_front::guide::news::Intro>,
     /// A zoom the palette asked for, made at the next frame (the
     /// context is the frame's).
     zoom_step: Option<ZoomStep>,
@@ -352,6 +354,7 @@ impl Gui {
             palette: None,
             quick: QuickBar::default(),
             guide: guide::GuidePane::default(),
+            intro: None,
             zoom_step: None,
             look_applied: None,
             fonts_for: None,
@@ -1066,6 +1069,7 @@ impl Gui {
             && self.prompt.is_none()
         {
             self.palette = Some(PaletteState::default());
+            self.build_guide();
             return;
         }
         // A key ends the pager's page selection and closes its menu,
@@ -1077,6 +1081,12 @@ impl Gui {
         if self.about {
             if matches!(key.code, KeyCode::Esc | KeyCode::Char('q') | KeyCode::Enter) {
                 self.about = false;
+            }
+            return;
+        }
+        if self.intro.is_some() {
+            if matches!(key.code, KeyCode::Esc | KeyCode::Char('q') | KeyCode::Enter) {
+                self.dismiss_intro();
             }
             return;
         }
@@ -1663,7 +1673,10 @@ impl Gui {
                 _ => true,
             })
             .collect();
-        rmut_front::palette::matches(&self.keymap, query, scope, &extra)
+        let mut entries = rmut_front::palette::matches(&self.keymap, query, scope, &extra);
+        // The help's pages that match, after the functions (R140).
+        entries.extend(rmut_front::palette::help_entries(&self.guide.pages, query));
+        entries
     }
 
     /// Run what the palette picked, as its key or menu item would.
@@ -1681,6 +1694,7 @@ impl Gui {
             Pick::Window("choose-files") => self.choose_files(),
             Pick::Window("about") => self.about = true,
             Pick::Window("guide") => self.open_guide("about-help"),
+            Pick::Help(target) => self.open_guide(&target),
             Pick::Window("quick-filter") => self.quick_focus(),
             Pick::Window(other) => self.error(format!("{other}: no such palette entry")),
         }
@@ -1702,7 +1716,7 @@ impl Gui {
                 self.palette = None
             }
             KeyCode::Enter => {
-                let pick = found.get(palette.sel).map(|e| e.pick);
+                let pick = found.get(palette.sel).map(|e| e.pick.clone());
                 self.palette = None;
                 if let Some(pick) = pick {
                     self.run_pick(pick);

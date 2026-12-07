@@ -50,6 +50,8 @@ pub fn ready_gui(session: rmut_session::Session, warnings: Vec<String>, plan: &P
     }
     // A first start learns the addresses Tab completes (R135).
     app.session.learn_on_first_start();
+    // And offers a welcome; an update, what is new (R140).
+    app.intro = crate::app::guide::intro_now(&app.session.config);
     app
 }
 

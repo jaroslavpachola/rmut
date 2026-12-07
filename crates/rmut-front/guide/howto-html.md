@@ -68,6 +68,8 @@ a link is a hyperlink that many terminals open on a click
 {kbd:q} goes back. In the index the same list is `urls` ({key:urls}),
 which has no key unless you bind one.
 
+{try:urls}
+
 See also: [attachments](howto-attachments),
 [the attachment menu's keys](keys-attach), [the links list](keys-urls),
 [reading mail](start-reading), [the look](howto-look).

@@ -57,6 +57,8 @@ thing is in one look only.
    {kbd:Enter}. It is the quickest way to find something whose key you
    do not know.
 
+{try:window/palette}
+
 > If you have used mutt, you already know the keys. If you have not,
 > start with the menus and the palette: they show each action's key
 > beside it, and you will pick the keys up as you go.

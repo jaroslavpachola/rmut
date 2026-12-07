@@ -8,7 +8,7 @@ the classic look.
 ## The quickest way: Preferences {#preferences}
 
 Open Mailbox > Preferences (or "preferences" in the command palette,
-{key:window/palette}). In the modern look it has four sections:
+{key:window/palette}). {try:window/preferences} In the modern look it has four sections:
 Appearance, Reading, Compose and Keys. A change takes effect as you
 make it. When the dialog closes, what you changed is saved in
 `gui.toml` beside your configuration file, never in the file you wrote

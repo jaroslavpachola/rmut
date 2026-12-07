@@ -4817,7 +4817,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
 
 Goal: H6 to H9 of "The window's help", the last of it.
 
-- [ ] Try it (H6): `{try:NAME}` on a page is a button that leaves the
+- [x] Try it (H6): `{try:NAME}` on a page is a button that leaves the
       help and runs the function (an index function, `pager/ACTION`,
       `window/ENTRY`) on the screen behind it, as its key would; off,
       with the reason on hover, where it cannot run there (a question
@@ -4826,7 +4826,11 @@ Goal: H6 to H9 of "The window's help", the last of it.
       book, the palette, what-key, Preferences, ...), never on what
       deletes or sends. A front test for the syntax and the check, a
       kittest that a button runs its function
-- [ ] What is new (H7): the release notes `docs/PLAN.md` keeps for users
+      Done: `Inline::TryIt`, drawn as a "Try it" button; the screen
+      behind the help says what can run (`guide_view::can_try`), and
+      `Gui::run_named` runs it as its key or palette entry would. 16
+      buttons on 13 pages
+- [x] What is new (H7): the release notes `docs/PLAN.md` keeps for users
       are a page of the help ("What's new", under About), read from a
       symlink in the crate as the man pages are. The first start of
       the window offers a welcome card (what rmut is, F1, the palette,
@@ -4838,12 +4842,18 @@ Goal: H6 to H9 of "The window's help", the last of it.
       new rather than welcoming. `[gui] welcome = false` turns both
       off. Front tests for the notes and the versions, kittests for
       the two cards
-- [ ] One search (H8): the command palette lists the help's pages that
+      Done: `guide::news` (`releases`, `page`, `intro`), a modal card
+      (`guide_view::draw_intro`) whose text is `guide/welcome-card.md`;
+      dismissing writes this version to `gui-seen`. The notes come in
+      whole (about 390 KB of plan, read for its release sections)
+- [x] One search (H8): the command palette lists the help's pages that
       match after its functions ("help: Limit and search"), Enter
       opening the page; the help's own search finds functions and
       settings already (their rows and entries are text it searches).
       A kittest
-- [ ] Nothing left out (H9): a test that fails when an index function,
+      Done: `palette::help_entries`, `Pick::Help(target)`; a palette
+      entry's text is owned now (`Cow`), so `Pick` is no longer `Copy`
+- [x] Nothing left out (H9): a test that fails when an index function,
       a pager action or a `set` option is named in no written page and
       no man page (the keys pages, made from the keymap, do not count),
       and a window test for the window's own palette entries. The six
@@ -4851,7 +4861,13 @@ Goal: H6 to H9 of "The window's help", the last of it.
       sidebar-open, shell-escape, the pager's search-prev) are written
       into their pages. CLAUDE.md's "How a change is made" says a new
       function, action or setting is named in a page
-- [ ] rmut-egui.1 for the buttons, the cards, `welcome` and the palette
+      Done: `nothing_ships_unnamed` (rmut-front) and
+      `every_window_entry_is_in_the_help` (the window);
+      `rmut_core::command::set_names` reads the `set` table's own arms,
+      a test holding each to a real option. Found on the way: three
+      mutt aliases of `set` options (pgp_default_key, pgp_autosign,
+      pgp_autoencrypt) were in no page; rmut.1 names them now
+- [x] rmut-egui.1 for the buttons, the cards, `welcome` and the palette
 
 ## R139: getting started and how to (done, 2.43.0; asked for by name, 2026-12-07)
 

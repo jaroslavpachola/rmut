@@ -19,6 +19,8 @@ mailbox.
   Jane; `~d <1w` everything from the last week. See
   [the patterns](ref-patterns).
 
+{try:tag-pattern}
+
 A tagged message shows a `*` in the classic index. In the modern look
 a coloured bar runs down the left edge of its row.
 

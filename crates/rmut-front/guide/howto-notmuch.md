@@ -24,6 +24,8 @@ The key is on unless you turn it off with `notmuch = false` in
 3. The hits open as a mailbox named after the query, and a note says
    how many matched.
 
+{try:notmuch}
+
 A query that matches nothing, or that notmuch refuses, says so and
 leaves you where you were. At most 1,000 hits are shown.
 

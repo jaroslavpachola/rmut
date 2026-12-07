@@ -47,6 +47,13 @@ Preferences, under Compose):
 editor = "builtin"
 ```
 
+## Shell commands {#shell}
+
+{key:shell-escape} asks for a shell command and runs it; an empty
+answer opens your shell. In the window it runs in the same terminal
+emulator as an external editor ({set:terminal}), and the window waits
+until that terminal closes.
+
 ## Headers in the editor {#headers}
 
 By default rmut asks for To and Subject at prompts, and you attach

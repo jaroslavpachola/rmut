@@ -16,6 +16,8 @@ check the draft on the compose menu and send it.
 5. The compose menu shows the draft: its headers, then the text and
    any attachments. Check it and send.
 
+{try:compose}
+
 Cc and Bcc are not asked by default; you add them on the compose menu.
 `askcc` and `askbcc` under `[mail]` add those questions after To.
 

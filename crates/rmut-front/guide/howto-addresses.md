@@ -67,6 +67,8 @@ To fill it from the mail you sent before rmut:
 - `rmut --learn-addresses` does the same from the shell. Run twice, it
   counts nothing twice.
 
+{try:learn-addresses}
+
 With {set:alias_nudge} on, the third message you send to an address no
 alias holds says so, and how to make one.
 
@@ -75,6 +77,8 @@ alias holds says so, and how to make one.
 {key:query} opens the address book. It asks what to look for; an empty
 answer lists every alias and every address you have written to. Each
 row says whether it is an alias, and how many messages went to it.
+
+{try:query}
 
 | Key | What it does |
 |---|---|

@@ -10,8 +10,43 @@ use rmut_front::guide::{Block, Inline, Section};
 use crate::app::{Gui, Mode};
 use crate::look::Look;
 
+/// What the screen behind the help can run, for the Try buttons
+/// (R140): set at the start of each frame the help is drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Behind {
+    Index,
+    Pager,
+    Compose,
+    Other,
+}
+
+thread_local! {
+    /// The screen behind the help, and whether a question waits there.
+    static BEHIND: std::cell::Cell<(Behind, bool)> =
+        const { std::cell::Cell::new((Behind::Other, false)) };
+}
+
+/// Whether a Try button can run `name` on the screen behind the help,
+/// and why not.
+fn can_try(name: &str) -> Result<(), &'static str> {
+    let (behind, waiting) = BEHIND.with(|b| b.get());
+    if waiting {
+        return Err("a question is waiting: leave the help and answer it first");
+    }
+    match name {
+        "window/choose-files" if behind != Behind::Compose => Err("on the compose menu"),
+        "window/quick-filter" if behind != Behind::Index => Err("from the message list"),
+        n if n.starts_with("window/") => Ok(()),
+        n if n.starts_with("pager/") && behind != Behind::Pager => Err("open a message first"),
+        n if n.starts_with("pager/") => Ok(()),
+        _ if matches!(behind, Behind::Index | Behind::Pager) => Ok(()),
+        _ => Err("from the message list or a message"),
+    }
+}
+
 /// What a click in the help asks for, carried out after the drawing.
 enum Click {
+    Try(String),
     Page(usize),
     Follow(String),
     Hit(usize),
@@ -22,9 +57,16 @@ enum Click {
 
 /// The help, filling `ui`.
 pub fn draw(gui: &mut Gui, ui: &mut egui::Ui, look: &Look, size: f32) {
-    let Mode::Guide { view, .. } = &gui.mode else {
+    let Mode::Guide { view, back, prompt } = &gui.mode else {
         return;
     };
+    let behind = match back.as_ref() {
+        Mode::Index => Behind::Index,
+        Mode::Pager(_) => Behind::Pager,
+        Mode::Compose { .. } => Behind::Compose,
+        _ => Behind::Other,
+    };
+    BEHIND.with(|b| b.set((behind, prompt.is_some())));
     let mut click: Option<Click> = None;
     // The mouse's side buttons are Back and Forward, as in a browser.
     let (back_button, forward_button) = ui.input(|i| {
@@ -234,6 +276,11 @@ pub fn draw(gui: &mut Gui, ui: &mut egui::Ui, look: &Look, size: f32) {
     let Some(click) = click else {
         return;
     };
+    if let Click::Try(name) = click {
+        gui.close_guide();
+        gui.run_named(&name);
+        return;
+    }
     let Mode::Guide { view, .. } = &mut gui.mode else {
         return;
     };
@@ -246,6 +293,7 @@ pub fn draw(gui: &mut Gui, ui: &mut egui::Ui, look: &Look, size: f32) {
             }
         }
         Click::Hit(at) => view.open_hit(at),
+        Click::Try(_) => {}
         Click::Back => view.go_back(),
         Click::Forward => view.go_forward(),
         Click::Search => view.start_search(),
@@ -476,6 +524,33 @@ fn inlines_in(
                 }
             },
             Inline::Kbd(key) => keycap(ui, look, size, key),
+            Inline::TryIt(name) => {
+                let state = can_try(name);
+                let button = egui::Button::new(RichText::new("Try it").size(size * 0.9).color(
+                    match state {
+                        Ok(()) => look.accent,
+                        Err(_) => look.weak,
+                    },
+                ));
+                ui.add_space(4.0);
+                let response = ui.add_enabled(state.is_ok(), button);
+                let response = match state {
+                    Ok(()) => response.on_hover_text(format!("leave the help and run {name}")),
+                    Err(why) => response.on_disabled_hover_text(why),
+                };
+                if response.clicked() {
+                    *click = Some(Click::Try(name.clone()));
+                }
+                ui.add_space(4.0);
+            }
+            Inline::Try(name) => {
+                ui.label(
+                    RichText::new(name)
+                        .monospace()
+                        .size(size * 0.9)
+                        .color(look.error),
+                );
+            }
             Inline::Key(name) => {
                 ui.label(
                     RichText::new(name)
@@ -552,4 +627,89 @@ fn keycap(ui: &mut egui::Ui, look: &Look, size: f32, key: &str) {
         .show(ui, |ui| {
             ui.add(egui::Label::new(text).wrap_mode(egui::TextWrapMode::Extend));
         });
+}
+
+/// The card a start offers (R140): a welcome the first time, what is
+/// new after an update. Put away by its buttons, Esc, or a click
+/// beside it; either way it is not offered again for this version.
+pub fn draw_intro(gui: &mut Gui, root: &mut egui::Ui, look: &Look, size: f32) {
+    use rmut_front::guide::news::Intro;
+    let Some(intro) = gui.intro.clone() else {
+        return;
+    };
+    let window = crate::app::guide::window_keys();
+    let screens = crate::paint::guide_screens();
+    let welcome = rmut_front::guide::welcome_card(&rmut_front::guide::Context {
+        keymap: &gui.keymap,
+        screens: &screens,
+        window: &window,
+        config: Some(&gui.session.config),
+    });
+    let mut open: Option<&'static str> = None;
+    let mut close = false;
+    let mut ignored = None;
+    let response = egui::Modal::new(egui::Id::unique("guide-intro")).show(root.ctx(), |ui| {
+        ui.set_width(520.0);
+        let family = match look.faces {
+            true => egui::FontFamily::Name(crate::look::BOLD.into()),
+            false => egui::FontFamily::Proportional,
+        };
+        let title = match &intro {
+            Intro::Welcome => "Welcome to rmut".to_string(),
+            Intro::News(_) => format!("What's new in rmut {}", env!("CARGO_PKG_VERSION")),
+        };
+        ui.label(
+            RichText::new(title)
+                .font(FontId::new(size * 1.5, family))
+                .color(look.text),
+        );
+        ui.add_space(look.space[1]);
+        egui::ScrollArea::vertical()
+            .max_height(380.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| match &intro {
+                Intro::Welcome => {
+                    for block in &welcome {
+                        draw_block(ui, look, size, block, &mut ignored);
+                    }
+                }
+                Intro::News(releases) => {
+                    for release in releases {
+                        draw_block(
+                            ui,
+                            look,
+                            size,
+                            &Block::Heading {
+                                level: 3,
+                                text: format!("rmut {} ({})", release.version, release.date),
+                                anchor: release.anchor(),
+                            },
+                            &mut ignored,
+                        );
+                        for block in &release.blocks {
+                            draw_block(ui, look, size, block, &mut ignored);
+                        }
+                    }
+                }
+            });
+        ui.add_space(look.space[2]);
+        ui.horizontal(|ui| {
+            let (label, page) = match &intro {
+                Intro::Welcome => ("Open the help", "start-welcome"),
+                Intro::News(_) => ("All release notes", "whats-new"),
+            };
+            if ui.button(label).clicked() {
+                open = Some(page);
+            }
+            if ui.button("Close").clicked() {
+                close = true;
+            }
+        });
+    });
+    if let Some(page) = open {
+        gui.dismiss_intro();
+        gui.open_guide(page);
+    } else if close || response.should_close() {
+        gui.dismiss_intro();
+    }
 }

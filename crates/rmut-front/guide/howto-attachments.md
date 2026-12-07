@@ -11,6 +11,8 @@ message you are reading: each with its type, its size and its file
 name. In the window, a click selects a part and a double click opens
 it. These keys work in the list:
 
+{try:attachments}
+
 | Keys | What they do |
 |---|---|
 | {kbd:Enter} | View the part: text in the pager, other types through their viewer |
@@ -73,7 +75,8 @@ On the compose menu, after you have written the draft:
   messages.
 - In the window, Draft > Choose files to attach... opens the desktop's
   own file chooser, several files at once. It is also in the command
-  palette ({key:window/palette}) as choose-files.
+  palette ({key:window/palette}) as choose-files. From a draft's
+  compose menu: {try:window/choose-files}
 - In the window, files dropped on the compose menu are attached. This
   works under X11 and XWayland, not yet in a native Wayland window.
 

@@ -90,6 +90,11 @@ a clean checkout of the version's tag.
   that does it or a `- PLAN.md: ...` commit right after; a finished
   round's heading reads `(done, unreleased)` until a release names it.
   Something found and not fixed goes into the plan as an item.
+- **The help names it.** A new function, pager action, window palette
+  entry or `set` option is named on a page of the window's help
+  (`crates/rmut-front/guide/*.md`, or the man pages it is built from);
+  `nothing_ships_unnamed` and `every_window_entry_is_in_the_help`
+  fail until it is.
 - **No version bump per commit.** A release is one commit,
   `released X.Y.Z: <what users get>`, that bumps `version` and the
   three path dependencies' versions in the root `Cargo.toml` (plus

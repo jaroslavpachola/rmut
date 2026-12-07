@@ -254,14 +254,16 @@ fn setting(ui: &mut egui::Ui, look: &Look, name: &str, control: impl FnOnce(&mut
 /// name and what it does.
 struct KeyGroup {
     heading: &'static str,
-    rows: Vec<(String, &'static str, &'static str)>,
+    rows: Vec<(String, String, String)>,
 }
 
 /// The bindings in force, narrowed by `filter`: the index's, the
 /// pager's own, and the window's shortcuts.
 fn key_groups(gui: &Gui, filter: &str) -> Vec<KeyGroup> {
     use rmut_front::palette::{Pick, Scope, matches};
-    let bound = |e: &rmut_front::palette::Entry| (e.keys.clone(), e.name, e.describe);
+    let bound = |e: &rmut_front::palette::Entry| {
+        (e.keys.clone(), e.name.to_string(), e.describe.to_string())
+    };
     let index = matches(&gui.keymap, filter, Scope::Index, &[])
         .into_iter()
         .filter(|e| !e.keys.is_empty())
@@ -381,15 +383,17 @@ fn keys_section(ui: &mut egui::Ui, look: &Look, filter: &mut String, groups: &[K
                                 ui.set_min_width(140.0);
                                 ui.add(
                                     egui::Label::new(
-                                        RichText::new(*name).color(look.text).size(12.5),
+                                        RichText::new(name.as_str()).color(look.text).size(12.5),
                                     )
                                     .truncate(),
                                 );
                             },
                         );
                         ui.add(
-                            egui::Label::new(RichText::new(*describe).color(look.weak).size(12.5))
-                                .truncate(),
+                            egui::Label::new(
+                                RichText::new(describe.as_str()).color(look.weak).size(12.5),
+                            )
+                            .truncate(),
                         );
                     });
                 }

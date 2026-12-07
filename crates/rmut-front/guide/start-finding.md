@@ -12,6 +12,8 @@ messages.
 2. The cursor moves to the next message that matches.
 3. {key:search-next} goes on to the next match, in the same direction.
 
+{try:search}
+
 {key:search-reverse} searches backwards. A search wraps around the end
 of the mailbox with a note. Inside an open message,
 {key:pager/search} looks for text in the message itself, not for
@@ -24,6 +26,8 @@ match it. The status bar (or the footer in the modern look) shows the
 limit while it is in force, and {key:show-limit} names it. To see
 everything again, limit to `all`, or give an empty answer.
 
+{try:limit}
+
 A limit is a good way to work through a set of mail: limit to it, read
 or file what is there, then limit to `all`.
 
@@ -34,6 +38,8 @@ word must match the sender, a recipient or the subject, taken as plain
 text, not as a pattern. Its toggles keep only unread mail, flagged
 mail, or mail to you. {key:window/quick-filter} puts the cursor in it,
 {kbd:Esc} empties it. See [the quick filter](keys-window#quick-filter).
+
+{try:window/quick-filter}
 
 ## Patterns
 

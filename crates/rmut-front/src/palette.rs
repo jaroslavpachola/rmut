@@ -9,12 +9,14 @@ use rmut_session::Function;
 use crate::keymap::{Keymap, PagerAction};
 
 /// What a palette entry runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pick {
     Index(Function),
     Pager(PagerAction),
     /// One of the front end's own entries, by its name.
     Window(&'static str),
+    /// A place in the help (R140): `page` or `page#anchor`.
+    Help(String),
 }
 
 /// Where the palette was opened, which says what it lists.
@@ -42,8 +44,8 @@ pub struct Extra {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub pick: Pick,
-    pub name: &'static str,
-    pub describe: &'static str,
+    pub name: std::borrow::Cow<'static, str>,
+    pub describe: std::borrow::Cow<'static, str>,
     /// The keys bound to it, "" for none.
     pub keys: String,
 }
@@ -58,8 +60,8 @@ pub fn matches(keymap: &Keymap, query: &str, scope: Scope, extra: &[Extra]) -> V
         for &action in PagerAction::all() {
             all.push(Entry {
                 pick: Pick::Pager(action),
-                name: action.name(),
-                describe: action.describe(),
+                name: action.name().into(),
+                describe: action.describe().into(),
                 keys: keymap.pager_keys(action).join(" "),
             });
         }
@@ -72,8 +74,8 @@ pub fn matches(keymap: &Keymap, query: &str, scope: Scope, extra: &[Extra]) -> V
             }
             all.push(Entry {
                 pick: Pick::Index(function),
-                name,
-                describe: function.describe(),
+                name: name.into(),
+                describe: function.describe().into(),
                 keys: keymap.index_keys(function).join(" "),
             });
         }
@@ -81,8 +83,8 @@ pub fn matches(keymap: &Keymap, query: &str, scope: Scope, extra: &[Extra]) -> V
     for e in extra {
         all.push(Entry {
             pick: Pick::Window(e.name),
-            name: e.name,
-            describe: e.describe,
+            name: e.name.into(),
+            describe: e.describe.into(),
             keys: e.keys.to_string(),
         });
     }
@@ -105,6 +107,33 @@ pub fn matches(keymap: &Keymap, query: &str, scope: Scope, extra: &[Extra]) -> V
         .collect();
     out.sort_by_key(|(rank, _)| *rank);
     out.into_iter().map(|(_, e)| e).collect()
+}
+
+/// The help's places a palette query finds (R140), after the
+/// functions: "help: Page > Heading", a few at most, and none for a
+/// query shorter than two letters.
+pub fn help_entries(guide: &crate::guide::Guide, query: &str) -> Vec<Entry> {
+    if query.trim().chars().count() < 2 {
+        return Vec::new();
+    }
+    guide
+        .search(query)
+        .into_iter()
+        .take(5)
+        .map(|hit| {
+            let page = &guide.pages[hit.page];
+            let target = match &hit.anchor {
+                Some(anchor) => format!("{}#{anchor}", page.id),
+                None => page.id.clone(),
+            };
+            Entry {
+                pick: Pick::Help(target),
+                name: format!("help: {}", hit.place).into(),
+                describe: hit.snippet.into(),
+                keys: String::new(),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

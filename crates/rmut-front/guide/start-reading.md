@@ -60,7 +60,8 @@ Choose which show with {set:ignore}.
 Quoted lines are tinted by how deep they are quoted.
 {key:pager/toggle-quoted} hides the quoted text and shows it again,
 and {key:pager/skip-quoted} jumps past the quote below. To find words
-in the message, use {key:pager/search} and {key:pager/search-next}.
+in the message, use {key:pager/search}, then {key:pager/search-next}
+for the next match and {key:pager/search-prev} for the one before.
 
 ## Attachments and links
 
@@ -82,6 +83,8 @@ in front, the desktop shows a notification naming the new messages,
 unless {set:new_mail_command} is set to run a command of your own
 instead.
 
+{try:fetch-mail}
+
 ## Changing mailbox
 
 - {key:change-mailbox} asks for a mailbox. {kbd:Tab} completes its
@@ -91,6 +94,8 @@ instead.
 - In the sidebar ({key:sidebar-toggle}) a click opens a mailbox.
 - {key:change-mailbox-readonly} opens one read-only, where nothing is
   changed.
+
+{try:folders}
 
 {key:sync} writes the changes you made (deletions, flags, read marks)
 to the mailbox, and {key:quit} writes them as it leaves rmut;

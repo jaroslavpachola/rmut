@@ -19,9 +19,13 @@ A binding joins a key to a function, so you need both names.
   `up`, `down`, `left`, `right`, `pgup`, `pgdn`, `home`, `end`, and
   `f1` to `f12`. In the window F1 stays the help's key.
 
+{try:window/palette}
+
 Not sure what a key is called? Run `what-key` ({key:what-key}, or
 type its name in the palette, or `:exec what-key`): it names every key
 you press until {kbd:Ctrl+G}.
+
+{try:what-key}
 
 ## Try a key for this session {#bind}
 

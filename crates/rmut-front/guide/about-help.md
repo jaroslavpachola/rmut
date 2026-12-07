@@ -22,7 +22,9 @@ network, and it always matches the version you run.
 {key:window/guide} opens the help from anywhere, and so does Help >
 Rmut Help in the menu bar, or "guide" in the command palette
 ({key:window/palette}). A question you were answering waits for you
-and is back when you leave the help.
+and is back when you leave the help. The help is the one for the
+version you run, which {key:show-version} names; Help > About
+rmut-egui says it too, with the license. {try:window/about}
 
 ## Keys shown here are your keys {#your-keys}
 

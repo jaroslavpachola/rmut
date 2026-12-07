@@ -63,7 +63,9 @@ left, with counts of new mail. A click on one opens it, and you can
 drag a message from the index onto one to save it there. Drag the
 sidebar's edge to make it wider or narrower. It lists the mailboxes in
 {set:mailboxes}; whether it starts shown is {set:visible} under
-`[sidebar]`.
+`[sidebar]`. From the keyboard, {key:sidebar-next} and
+{key:sidebar-prev} move its highlight and {key:sidebar-open} opens the
+mailbox highlighted.
 
 ## The status bar
 
