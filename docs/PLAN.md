@@ -4660,7 +4660,7 @@ And there is no place to see, correct or forget what rmut knows.
 Each item is picked up only as asked; the decision of R130 stands
 (learned from sent mail only).
 
-- [ ] K1: starting without knowing (S). Tab at an address prompt with
+- [x] K1: starting without knowing (S), as R135. Tab at an address prompt with
       an empty history says so and how to fill it. Learning is a
       function too (`learn-addresses`: `:exec`, the palette, the
       window's Mailbox menu), run in the background as a child
@@ -4707,6 +4707,36 @@ Each item is picked up only as asked; the decision of R130 stands
   model of its own; revisit after K2 if wanted)
 - Order, if all are wanted: K1 and K2 first (they make the rest
   visible), then K3, then K4 to K7 as asked
+
+## R135: starting without knowing (done, unreleased; asked for by name, 2026-12-07)
+
+Goal: K1 of "Known addresses, done well". The address history is
+there only once `rmut --learn-addresses` has run, and nothing says so.
+Tab with nothing learned should say how to fill it, learning should be
+a function anyone can find, and a first start should do it by itself.
+The decision of R130 stands: learned from the sent mail only.
+
+- [ ] Tab at an address prompt (To, Cc, Bcc, bounce, create-alias's
+      address) finding nothing while the history is empty says so and
+      how to fill it, and while a learning runs, that it is under way.
+      A front test
+- [ ] `learn-addresses`, a function (`:exec`, `bind`, the palette, the
+      window's Mailbox menu): the Sent folder `--learn-addresses`
+      reads (`[mail] sent`, else the first IMAP account's) opened on
+      a thread of its own, read-only, and learned from as the command
+      does, with a note when it starts and when it ends. Not a child
+      `rmut --learn-addresses`, as proposed: the window ships without
+      the terminal binary, and a thread reuses the password already
+      asked for rather than running `password_command` again; the
+      open mailbox and its connection stay untouched all the same. It
+      outlives a change of mailbox. Session tests
+- [ ] The first start of either front end that finds no history file,
+      the history on and a Sent folder known, runs it once with a
+      note. A run that fails leaves an empty history, so the next
+      start does not try again, and says how to retry. A session test
+      and an e2e scenario: a first start, then Tab finding a learned
+      address
+- [ ] The man pages say all of it
 
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
