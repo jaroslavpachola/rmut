@@ -215,6 +215,13 @@ impl App {
                     self.print_part();
                 }
             }
+            KeyKind::PurgeDrafts { paths } => {
+                if rmut_front::compose::purges(code) {
+                    self.session.delete_postponed(&paths);
+                } else {
+                    self.note("");
+                }
+            }
         }
     }
 

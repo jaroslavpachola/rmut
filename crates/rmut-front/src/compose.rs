@@ -327,6 +327,97 @@ pub fn run_file_filter(command: &str, path: &std::path::Path) -> Result<String, 
     }
 }
 
+/// What a key in the recall list comes to (R132).
+#[derive(Debug, PartialEq, Eq)]
+pub enum PostponedKey {
+    /// Moved, marked, or nothing: draw it again.
+    Stay,
+    /// q or Esc: the list closes; `purge` is what goes, asked about
+    /// first when `ask`.
+    Leave {
+        purge: Vec<std::path::PathBuf>,
+        ask: bool,
+    },
+    /// Enter: recall this one; the other marked drafts go, unasked.
+    Pick {
+        path: std::path::PathBuf,
+        purge: Vec<std::path::PathBuf>,
+    },
+}
+
+/// One key in the recall list, mutt's postponed menu (postpone.c,
+/// select_msg): `d` and `u` set and clear the mark on the draft at the
+/// cursor and move on (mutt's $resolve, on by default there); leaving
+/// purges the marked drafts as `delete` ($delete) says, which asks by
+/// default; a pick purges the others marked without asking. The one
+/// picked is never purged here: rmut keeps a recalled draft until it
+/// is sent.
+pub fn postponed_key(
+    code: crate::KeyCode,
+    sel: &mut usize,
+    deleted: &mut Vec<bool>,
+    drafts: &[(std::path::PathBuf, String)],
+    delete: Option<rmut_core::config::Quad>,
+) -> PostponedKey {
+    use crate::KeyCode;
+    use crate::list::{ListKey, key};
+    use rmut_core::config::Quad;
+    deleted.resize(drafts.len(), false);
+    let marked = |deleted: &[bool], except: Option<usize>| -> Vec<std::path::PathBuf> {
+        drafts
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| deleted[*i] && Some(*i) != except)
+            .map(|(_, (path, _))| path.clone())
+            .collect()
+    };
+    match code {
+        KeyCode::Char(c @ ('d' | 'u')) if *sel < drafts.len() => {
+            deleted[*sel] = c == 'd';
+            *sel = (*sel + 1).min(drafts.len() - 1);
+            return PostponedKey::Stay;
+        }
+        _ => {}
+    }
+    match key(code, sel, drafts.len(), None) {
+        ListKey::Stay => PostponedKey::Stay,
+        ListKey::Close => {
+            let purge = marked(deleted, None);
+            match (purge.is_empty(), delete.unwrap_or(Quad::AskYes)) {
+                (true, _) | (false, Quad::No) => PostponedKey::Leave {
+                    purge: Vec::new(),
+                    ask: false,
+                },
+                (false, Quad::Yes) => PostponedKey::Leave { purge, ask: false },
+                (false, _) => PostponedKey::Leave { purge, ask: true },
+            }
+        }
+        ListKey::Pick(at) => PostponedKey::Pick {
+            path: drafts[at].0.clone(),
+            purge: marked(deleted, Some(at)),
+        },
+    }
+}
+
+/// The question leaving the recall list asks about the marked drafts.
+pub fn purge_question(paths: Vec<std::path::PathBuf>) -> crate::prompt::Prompt {
+    let n = paths.len();
+    crate::prompt::Prompt::Key {
+        label: format!("Purge {n} deleted draft(s)? (y/n): "),
+        question: format!("Purge {n} deleted draft(s)?"),
+        kind: crate::prompt::KeyKind::PurgeDrafts { paths },
+    }
+}
+
+/// Whether a key answers the purge question yes: y, or Enter, as
+/// $delete's ask takes it.
+pub fn purges(code: crate::KeyCode) -> bool {
+    matches!(
+        code,
+        crate::KeyCode::Char('y' | 'Y') | crate::KeyCode::Enter
+    )
+}
+
 /// What recalling a postponed draft comes to.
 pub enum Postponed {
     /// The only one, recalled (None when the session refused it and
@@ -465,6 +556,84 @@ pub fn on_key(session: &mut Session, sel: &mut usize, key: crate::KeyEvent) -> M
 mod tests {
     use super::*;
     use crate::testing::session;
+
+    /// R132: d and u mark and unmark the draft at the cursor and move
+    /// on, as mutt's postponed menu does; leaving purges the marked
+    /// ones as `[mail] delete` says, and a pick purges the others
+    /// without asking, never the one picked.
+    #[test]
+    fn the_recall_list_marks_and_purges() {
+        use crate::KeyCode;
+        use rmut_core::config::Quad;
+        let drafts: Vec<(std::path::PathBuf, String)> = (0..3)
+            .map(|i| {
+                (
+                    std::path::PathBuf::from(format!("/p/{i}")),
+                    format!("draft {i}"),
+                )
+            })
+            .collect();
+        let path = |i: usize| drafts[i].0.clone();
+        let mut sel = 0;
+        let mut deleted = vec![false; 3];
+        let key = |code, sel: &mut usize, deleted: &mut Vec<bool>, quad| {
+            postponed_key(code, sel, deleted, &drafts, quad)
+        };
+        assert_eq!(
+            key(KeyCode::Char('d'), &mut sel, &mut deleted, None),
+            PostponedKey::Stay
+        );
+        assert_eq!((sel, deleted.clone()), (1, vec![true, false, false]));
+        key(KeyCode::Char('d'), &mut sel, &mut deleted, None);
+        key(KeyCode::Char('d'), &mut sel, &mut deleted, None);
+        assert_eq!(
+            (sel, deleted.clone()),
+            (2, vec![true, true, true]),
+            "stays on the last"
+        );
+        key(KeyCode::Char('u'), &mut sel, &mut deleted, None);
+        assert_eq!(deleted, [true, true, false]);
+        // Leaving, as [mail] delete says.
+        let marked = vec![path(0), path(1)];
+        assert_eq!(
+            key(KeyCode::Char('q'), &mut sel, &mut deleted, None),
+            PostponedKey::Leave {
+                purge: marked.clone(),
+                ask: true
+            }
+        );
+        assert_eq!(
+            key(KeyCode::Esc, &mut sel, &mut deleted, Some(Quad::Yes)),
+            PostponedKey::Leave {
+                purge: marked.clone(),
+                ask: false
+            }
+        );
+        assert_eq!(
+            key(KeyCode::Char('q'), &mut sel, &mut deleted, Some(Quad::No)),
+            PostponedKey::Leave {
+                purge: Vec::new(),
+                ask: false
+            }
+        );
+        // A pick: the others marked go, the one picked stays.
+        sel = 1;
+        assert_eq!(
+            key(KeyCode::Enter, &mut sel, &mut deleted, Some(Quad::No)),
+            PostponedKey::Pick {
+                path: path(1),
+                purge: vec![path(0)]
+            }
+        );
+        let mut clean = vec![false; 3];
+        assert_eq!(
+            key(KeyCode::Char('q'), &mut sel, &mut clean, None),
+            PostponedKey::Leave {
+                purge: Vec::new(),
+                ask: false
+            }
+        );
+    }
 
     /// A draft in hand, at `dir/draft`, with `head` in its header.
     fn draft(s: &mut Session, dir: &std::path::Path, head: &str) {

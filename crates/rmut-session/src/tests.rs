@@ -5084,3 +5084,29 @@ fn the_alias_nudge_comes_on_the_third_send() {
         }
     }
 }
+
+/// R132: deleting postponed drafts removes those files of the
+/// postponed folder, says how many, and refuses anything else.
+#[test]
+fn postponed_drafts_are_deleted_from_their_folder_only() {
+    let mut f = Fixture::new(&["one"]);
+    let drafts = f.session.dir.join("Drafts");
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(drafts.join(sub)).unwrap();
+    }
+    let a = drafts.join("cur/1.x:2,D");
+    let b = drafts.join("cur/2.x:2,D");
+    for p in [&a, &b] {
+        fs::write(p, "To: jane@example.com\nSubject: draft\n\nbody\n").unwrap();
+    }
+    assert_eq!(f.session.postponed_dir().as_deref(), Some(drafts.as_path()));
+    let outside = f.session.msgs[0].env.file.path.clone();
+    assert_eq!(f.session.delete_postponed(&[a.clone(), outside.clone()]), 1);
+    assert!(
+        !a.exists() && b.exists() && outside.exists(),
+        "only the draft went"
+    );
+    assert_eq!(f.log.last_text(), "1 postponed draft deleted");
+    assert_eq!(f.session.delete_postponed(std::slice::from_ref(&b)), 1);
+    assert!(!f.session.has_postponed());
+}

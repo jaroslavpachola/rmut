@@ -20,7 +20,7 @@ const ATTACH_HELP: &str = "q:Back j/k:Move Enter:View m:Mailcap T:Text R:Render 
 const FOLDERS_HELP: &str = "q:Back j/k:Move Enter:Open c:Browse C:Create d:Del r:Rename s/u:Sub";
 const COMPOSE_HELP: &str = "y:Send e:Edit Enter:View t:To c:Cc b:Bcc s:Subj a:Attach A:AttMsg n:New D:Detach d:Desc ^T:Type ^O:Name u:Unlink K/J:Move w:Write i:Spell f:Fcc p:PGP M:Markdown P:Postpone q:Quit";
 const HELP_HELP: &str = "q:Back j/k:Scroll Space/-:Page";
-const POSTPONED_HELP: &str = "q:Back j/k:Move Enter:Recall";
+const POSTPONED_HELP: &str = "q:Back j/k:Move Enter:Recall d:Del u:Undel";
 const QUERY_HELP: &str = "q:Back j/k:Move Enter:Compose";
 const URLS_HELP: &str = "q:Back j/k:Move Enter:Open y:Copy";
 const FILES_HELP: &str = "q:Back j/k:Move Enter:Select t:Tag c:Chdir";
@@ -159,7 +159,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 let several = app.session.config.accounts.len() > 1;
                 draw_folders(frame, content_area, dirs, *sel, several)
             }
-            Mode::Postponed { drafts, sel } => draw_postponed(frame, content_area, drafts, *sel),
+            Mode::Postponed {
+                drafts,
+                sel,
+                deleted,
+            } => draw_postponed(frame, content_area, drafts, *sel, deleted),
             Mode::Query { results, sel } => draw_list(frame, content_area, results, *sel),
             Mode::Urls { urls, sel, .. } => {
                 draw_list(frame, content_area, urls, *sel);
@@ -627,6 +631,7 @@ fn draw_postponed(
     area: Rect,
     drafts: &[(std::path::PathBuf, String)],
     sel: usize,
+    deleted: &[bool],
 ) {
     let width = area.width as usize;
     let rows = area.height as usize;
@@ -637,7 +642,13 @@ fn draw_postponed(
         .skip(first_row(sel, rows))
         .take(rows)
     {
-        let text = format!("{:>3} {}", i + 1, label);
+        // A draft marked with d, as a deleted message shows in the
+        // index (R132).
+        let mark = match deleted.get(i).copied().unwrap_or(false) {
+            true => 'D',
+            false => ' ',
+        };
+        let text = format!("{:>3} {mark} {}", i + 1, label);
         let text = format!("{text:<width$}");
         let mut style = Style::new();
         if i == sel {

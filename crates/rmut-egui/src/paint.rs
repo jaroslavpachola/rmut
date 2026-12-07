@@ -1150,8 +1150,14 @@ fn draw_list(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
     use crate::look::icon;
     ui.spacing_mut().item_spacing.y = 0.0;
     let look = LOOK.with(|l| l.get());
+    // The drafts marked with d (R132): a trash mark in the modern
+    // look, mutt's D in the classic one.
+    let deleted: Vec<bool> = match &gui.mode {
+        Mode::Postponed { deleted, .. } => deleted.clone(),
+        _ => Vec::new(),
+    };
     let (rows_text, sel) = match &gui.mode {
-        Mode::Postponed { drafts, sel } => {
+        Mode::Postponed { drafts, sel, .. } => {
             (drafts.iter().map(|d| d.1.clone()).collect::<Vec<_>>(), *sel)
         }
         Mode::Query { results, sel } => (results.clone(), *sel),
@@ -1197,11 +1203,19 @@ fn draw_list(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
                         title: name,
                         detail: address,
                         selected: i == sel,
+                        mark: deleted.get(i).copied().unwrap_or(false).then_some((
+                            icon::TRASH,
+                            look.error,
+                            "deleted",
+                        )),
                         ..Default::default()
                     },
                 )
             }
-            false => text_row(ui, text, i == sel, false, size),
+            false => match deleted.get(i).copied().unwrap_or(false) {
+                true => text_row(ui, &format!("D {text}"), i == sel, false, size),
+                false => text_row(ui, text, i == sel, false, size),
+            },
         };
         if response.clicked() {
             clicked = Some((i, response.double_clicked()));
@@ -2696,7 +2710,7 @@ const FOLDERS_HELP: &str =
     "q:Back j/k:Move Enter:Open c:Browse C:Create d:Del r:Rename s/u:Sub T:Subscribed";
 const ATTACH_HELP: &str = "q:Back j/k:Move Enter:View m:Mailcap T:Text R:Render s:Save y:Copy |:Pipe p:Print f:Fwd d/u:Del/Undel";
 const COMPOSE_HELP: &str = "y:Send e:Edit Enter:View t:To c:Cc b:Bcc s:Subj a:Attach n:New D:Detach d:Desc f:Fcc p:PGP M:Markdown P:Postpone q:Quit";
-const POSTPONED_HELP: &str = "q:Back j/k:Move Enter:Recall";
+const POSTPONED_HELP: &str = "q:Back j/k:Move Enter:Recall d:Del u:Undel";
 const EDIT_HELP: &str = "Ctrl+Enter:Done Esc:Abandon (the draft is kept)";
 const NVIM_HELP: &str = "nvim owns the keyboard - :wq finishes, :q! abandons";
 const QUERY_HELP: &str = "q:Back j/k:Move Enter:Compose";

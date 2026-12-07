@@ -518,7 +518,10 @@ makes it the default; the choice survives a postpone). PGP signing and encryptio
 included; this also works for forwards with `forward = "attach"`.
 
 With several postponed drafts, recalling (`m`, then `r`) opens a
-picker instead of silently taking the newest. `$recall` controls the
+picker instead of silently taking the newest; there `d` marks a draft
+for deletion and `u` unmarks it, as in mutt's postponed menu, and
+leaving with `q` purges the marked ones (asked first, as `$delete`
+says). `$recall` controls the
 offer: `no` never asks (always a new message), `yes` recalls the
 newest outright, the default asks.
 

@@ -139,6 +139,9 @@ pub enum KeyKind {
     PrintPart,
     /// Confirm deleting the selected mailbox.
     DeleteMailbox { spec: String },
+    /// R132: purge the drafts marked in the recall list on leaving
+    /// it; Enter is yes, as $delete's ask is.
+    PurgeDrafts { paths: Vec<std::path::PathBuf> },
 }
 
 impl KeyKind {
@@ -163,6 +166,11 @@ impl KeyKind {
             KeyKind::Ask(what) => what.choices(),
             KeyKind::PrintPart => yes_no("Print"),
             KeyKind::DeleteMailbox { .. } => yes_no("Delete"),
+            KeyKind::PurgeDrafts { .. } => {
+                let mut choices = yes_no("Purge");
+                choices[0].default = true;
+                choices
+            }
         }
     }
 }

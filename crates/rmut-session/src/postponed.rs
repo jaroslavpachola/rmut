@@ -45,6 +45,36 @@ impl Session {
             .is_some_and(|files| !files.is_empty())
     }
 
+    /// R132: the postponed drafts marked in the recall list, gone. Only
+    /// files of the postponed folder (its cur/ and new/) are removed;
+    /// any other path is left alone. Says how many went; how many.
+    pub fn delete_postponed(&mut self, paths: &[PathBuf]) -> usize {
+        let Some(dir) = self.postponed_dir() else {
+            return 0;
+        };
+        let inside = |p: &PathBuf| {
+            ["cur", "new"]
+                .iter()
+                .any(|sub| p.parent() == Some(dir.join(sub).as_path()))
+        };
+        let mut gone = 0;
+        let mut failed = None;
+        for path in paths.iter().filter(|p| inside(p)) {
+            match std::fs::remove_file(path) {
+                Ok(()) => gone += 1,
+                Err(err) => failed = Some(format!("cannot delete {}: {err}", path.display())),
+            }
+        }
+        match failed {
+            Some(err) => self.error(err),
+            None => self.note(match gone {
+                1 => "1 postponed draft deleted".to_string(),
+                n => format!("{n} postponed drafts deleted"),
+            }),
+        }
+        gone
+    }
+
     /// mutt's postpone: the draft goes to the postponed maildir,
     /// headers and all, ready for a recall.
     pub fn postpone_draft(&mut self, compose_state: Compose) {

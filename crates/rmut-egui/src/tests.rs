@@ -3946,6 +3946,42 @@ fn alt_a_aliases_the_suggestion() {
     );
 }
 
+/// R132: in the recall list d marks a draft and moves on, and leaving
+/// asks to purge the marked ones; Enter is yes.
+#[test]
+fn the_recall_list_deletes_drafts() {
+    let (dir, mut gui) = fixture(&["one"]);
+    let drafts = dir.path().join("Drafts");
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(drafts.join(sub)).unwrap();
+    }
+    for i in 0..2 {
+        fs::write(
+            drafts.join(format!("cur/{i}.x:2,D")),
+            format!("To: jane@example.com\nSubject: draft {i}\n\nbody\n"),
+        )
+        .unwrap();
+    }
+    gui.open_postponed();
+    assert!(
+        matches!(gui.mode, Mode::Postponed { .. }),
+        "two drafts: the list"
+    );
+    press(&mut gui, "d");
+    let Mode::Postponed { sel, deleted, .. } = &gui.mode else {
+        panic!("still the list");
+    };
+    assert_eq!((*sel, deleted.as_slice()), (1, &[true, false][..]));
+    press(&mut gui, "q");
+    assert!(
+        matches!(&gui.prompt, Some(crate::app::Prompt::Key { question, .. }) if question == "Purge 1 deleted draft(s)?")
+    );
+    key(&mut gui, KeyCode::Enter);
+    let left = fs::read_dir(drafts.join("cur")).unwrap().count();
+    assert_eq!(left, 1, "one draft purged");
+    assert_eq!(gui.notice().unwrap().text(), "1 postponed draft deleted");
+}
+
 /// The embedded nvim gets a paste (as `nvim_paste`), and Ctrl+C,
 /// which egui sends as `Copy` alone: without it, `:wq` would be typed
 /// into the text and nvim would never leave. Skipped where nvim is

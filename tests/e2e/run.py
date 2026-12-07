@@ -2076,6 +2076,35 @@ def scenario_alias_when_needed(tmp):
     r.close()
 
 
+def scenario_recall_list_deletes(tmp):
+    """R132: d in the recall list marks a draft (a D in its row), u
+    takes the mark back, and q asks to purge the marked ones, as
+    mutt's postponed menu does; y deletes them, the rest stay."""
+    md = make_maildir(tmp, "md")
+    write_msgs(md, ["jane"])
+    drafts = make_maildir(md, ".Drafts")
+    for i in range(3):
+        with open(os.path.join(drafts, f"cur/17730000{i}.1.host:2,D"), "w") as f:
+            f.write(f"To: sam@example.com\r\nSubject: old draft {i}\r\n"
+                    f"Date: Mon, {2 + i} Mar 2026 10:00:00 +0000\r\n\r\nbody\r\n")
+        os.utime(os.path.join(drafts, f"cur/17730000{i}.1.host:2,D"), (1773000000 + i,) * 2)
+    r = Rmut(md, base_env(tmp))
+    r.expect("Msgs:1")
+    r.keys(b"mr")
+    r.expect("postponed drafts [Found:3]", "d:Del")
+    r.keys(b"d")          # the newest, old draft 2
+    r.expect("D Mar")
+    r.keys(b"du")         # old draft 1 marked, then old draft 0 left alone
+    r.keys(b"q")
+    r.expect("Purge 2 deleted draft(s)?")
+    r.keys(b"y")
+    r.expect("2 postponed drafts deleted")
+    left = os.listdir(os.path.join(drafts, "cur"))
+    assert left == ["177300000.1.host:2,D"], left
+    r.keys(b"q")
+    r.close()
+
+
 def scenario_pager_search(tmp):
     """R24: / inside the pager searches the displayed text
     (case-insensitive), n/N step through the hits and wrap with a
@@ -7009,6 +7038,7 @@ SCENARIOS = [
     scenario_address_history,
     scenario_learn_addresses,
     scenario_alias_when_needed,
+    scenario_recall_list_deletes,
     scenario_enter_command,
     scenario_patterns_v3,
     scenario_batch_cli,

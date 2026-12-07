@@ -849,7 +849,14 @@ to the menu, and any other key leaves the question standing. mutt's $postpone
 sets that question (yes / no skip it, ask\-yes / ask\-no choose the
 default), and $recall the new\-or\-recall offer when drafts wait
 (no never asks, yes recalls the newest, the default asks). Recalling
-with several postponed drafts offers a picker.
+with several postponed drafts offers a picker, as mutt's postponed
+menu: Enter recalls the draft, d marks it for deletion (a D in its
+row) and u takes the mark back, both moving on. Leaving with q purges
+the marked drafts as
+.B delete
+says (the default asks, Enter purging); recalling one purges the
+others marked without asking. With one postponed draft there is no
+picker: it is recalled straight away, as in mutt.
 .PP
 Related [mail] switches: fast_reply skips the To/Subject prompts on
 replies (Subject on forwards); autoedit (with edit_headers) skips

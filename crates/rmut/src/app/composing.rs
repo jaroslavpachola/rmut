@@ -118,22 +118,47 @@ impl App {
             }
             Ok(rmut_front::compose::Postponed::Recalled(None)) => {}
             Ok(rmut_front::compose::Postponed::Several(drafts)) => {
-                self.mode = Mode::Postponed { drafts, sel: 0 };
+                let deleted = vec![false; drafts.len()];
+                self.mode = Mode::Postponed {
+                    drafts,
+                    sel: 0,
+                    deleted,
+                };
             }
             Err(err) => self.error(err),
         }
     }
 
     pub(super) fn handle_postponed_key(&mut self, key: KeyEvent) {
-        let Mode::Postponed { drafts, sel } = &mut self.mode else {
+        use rmut_front::compose::PostponedKey;
+        let delete = self.session.config.mail.delete;
+        let Mode::Postponed {
+            drafts,
+            sel,
+            deleted,
+        } = &mut self.mode
+        else {
             return;
         };
-        match rmut_front::list::key(key.code, sel, drafts.len(), None) {
-            rmut_front::list::ListKey::Stay => {}
-            rmut_front::list::ListKey::Close => self.mode = Mode::Index,
-            rmut_front::list::ListKey::Pick(at) => {
-                let path = drafts[at].0.clone();
+        match rmut_front::compose::postponed_key(key.code, sel, deleted, drafts, delete) {
+            PostponedKey::Stay => {}
+            PostponedKey::Leave { purge, ask } => {
                 self.mode = Mode::Index;
+                match (purge.is_empty(), ask) {
+                    (true, _) => {}
+                    (false, true) => {
+                        self.prompt = Some(rmut_front::compose::purge_question(purge));
+                    }
+                    (false, false) => {
+                        self.session.delete_postponed(&purge);
+                    }
+                }
+            }
+            PostponedKey::Pick { path, purge } => {
+                self.mode = Mode::Index;
+                if !purge.is_empty() {
+                    self.session.delete_postponed(&purge);
+                }
                 if let Some(compose) = self.session.recall_file(path) {
                     self.pending_editor = Some(compose);
                 }

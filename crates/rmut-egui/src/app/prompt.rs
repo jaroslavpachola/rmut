@@ -39,6 +39,13 @@ impl Gui {
                             self.print_part();
                         }
                     }
+                    KeyKind::PurgeDrafts { paths } => {
+                        if rmut_front::compose::purges(key.code) {
+                            self.session.delete_postponed(&paths);
+                        } else {
+                            self.session.clear_notice();
+                        }
+                    }
                     KeyKind::DeleteMailbox { spec } => {
                         if key.code == KeyCode::Char('y') {
                             self.session.delete_folder(&spec);

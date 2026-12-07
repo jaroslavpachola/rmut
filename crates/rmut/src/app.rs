@@ -70,6 +70,8 @@ pub enum Mode {
     Postponed {
         drafts: Vec<(PathBuf, String)>,
         sel: usize,
+        /// The drafts marked with `d`, by index (R132).
+        deleted: Vec<bool>,
     },
     /// query_command results (`Q`); Enter composes to the pick.
     Query {
