@@ -167,6 +167,26 @@ impl Gui {
     /// against the folder candidates; with nothing typed at the c
     /// prompt, the folder browser opens instead. Repeated Tab
     /// cycles. The TUI's, ported.
+    /// R130: the address prompt's suggestions, worked out again when
+    /// its line or cursor moved (the alias file and the history are
+    /// read then, not every frame).
+    pub(super) fn refresh_suggestions(&mut self) {
+        let Some(Prompt::Line { edit, .. }) = &self.prompt else {
+            self.suggest = None;
+            return;
+        };
+        let (buf, cursor) = (edit.buf.clone(), edit.cursor);
+        if self
+            .suggest
+            .as_ref()
+            .is_some_and(|(b, c, _)| *b == buf && *c == cursor)
+        {
+            return;
+        }
+        let list = rmut_front::prompt::suggestions(&self.prompt, &self.session);
+        self.suggest = Some((buf, cursor, list));
+    }
+
     pub(super) fn tab_complete(&mut self) {
         match rmut_front::prompt::tab(&mut self.prompt, &mut self.complete, &mut self.session) {
             Tab::Nothing => {}

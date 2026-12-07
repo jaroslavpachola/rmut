@@ -229,6 +229,9 @@ pub struct Gui {
     pager_search_text: String,
     /// Address completion state at a prompt (Tab cycles).
     pub(crate) complete: Option<Complete>,
+    /// R130: what the address prompt suggests as it is typed, for the
+    /// line and cursor it was worked out for.
+    pub(crate) suggest: Option<(String, usize, Vec<String>)>,
     /// The file prompt's line as the last Tab left it: a Tab on it
     /// unchanged opens the file browser (mutt's enter.c tempbuf).
     file_tab: Option<String>,
@@ -347,6 +350,7 @@ impl Gui {
             pager_search_off: false,
             pager_search_text: String::new(),
             complete: None,
+            suggest: None,
             file_tab: None,
             last_file_dir: None,
             chooser: None,
@@ -1517,6 +1521,7 @@ impl Gui {
             // A viewer's exit only frees its temp file: no hurry.
             ctx.request_repaint_after(Duration::from_secs(1));
         }
+        self.refresh_suggestions();
         crate::paint::draw(self, ui);
         // mutt's suspend, asked for this frame: sent at its end, and
         // again until a pass egui keeps carries it (a discarded pass's

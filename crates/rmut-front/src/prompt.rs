@@ -351,9 +351,36 @@ pub enum FileTab {
     },
 }
 
+/// R130: what an address prompt suggests as it is typed, from the
+/// second letter of the word before the cursor: the aliases and the
+/// address history, as Tab offers them, but not $query_command (a
+/// command run on every key). Empty at any other prompt, and when the
+/// one suggestion is what is typed already.
+pub fn suggestions(prompt: &Option<Prompt>, session: &Session) -> Vec<String> {
+    let Some(Prompt::Line { edit, kind, .. }) = prompt else {
+        return Vec::new();
+    };
+    if kind.completes() != Some(Completes::Addresses) {
+        return Vec::new();
+    }
+    let (_, word) = Complete::token(&edit.buf, edit.cursor, true);
+    if word.chars().count() < 2 {
+        return Vec::new();
+    }
+    let found = candidates_for(session, &word, false);
+    match found.as_slice() {
+        [only] if *only == word => Vec::new(),
+        _ => found,
+    }
+}
+
 /// Aliases, then the address history, then $query_command's answers,
 /// for a word at an address prompt.
-pub fn address_candidates(session: &Session, word: &str) -> Vec<String> {
+fn address_candidates(session: &Session, word: &str) -> Vec<String> {
+    candidates_for(session, word, true)
+}
+
+fn candidates_for(session: &Session, word: &str, query: bool) -> Vec<String> {
     let mail = &session.config.mail;
     let history = session
         .config
@@ -365,7 +392,7 @@ pub fn address_candidates(session: &Session, word: &str) -> Vec<String> {
         &alias::load(mail.alias_file.as_deref()),
         &history,
         rmut_core::addresses::now(),
-        mail.query_command.as_deref(),
+        mail.query_command.as_deref().filter(|_| query),
         mail.sort_alias.as_deref(),
     )
 }

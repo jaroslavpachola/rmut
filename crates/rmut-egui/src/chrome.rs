@@ -629,15 +629,33 @@ pub fn command_bar(ctx: &egui::Context, gui: &Gui, look: &Look, size: f32, above
                 })
                 .show(ui, |ui| {
                     ui.set_width(width - 24.0);
-                    if let (Prompt::Line { .. }, Some(complete)) = (prompt, &gui.complete) {
-                        let (candidates, at) = complete.candidates();
-                        if candidates.len() > 1 {
-                            for (i, c) in candidates.iter().enumerate().take(8) {
-                                let color = if i == at { look.accent } else { look.weak };
-                                ui.label(RichText::new(c).color(color).size(size * 0.9));
-                            }
-                            ui.separator();
+                    // Tab's candidates while the line is the one Tab
+                    // left; else, at an address prompt, what it
+                    // suggests as it is typed (R130), the one Tab
+                    // takes first in the accent.
+                    let tabbed = match (prompt, &gui.complete) {
+                        (Prompt::Line { edit, .. }, Some(complete))
+                            if complete.is_for(&edit.buf) =>
+                        {
+                            let (candidates, at) = complete.candidates();
+                            (candidates.len() > 1).then_some((candidates, at))
                         }
+                        _ => None,
+                    };
+                    let suggested = match (prompt, &gui.suggest) {
+                        (Prompt::Line { edit, .. }, Some((buf, cursor, list)))
+                            if *buf == edit.buf && *cursor == edit.cursor && !list.is_empty() =>
+                        {
+                            Some((list.as_slice(), 0))
+                        }
+                        _ => None,
+                    };
+                    if let Some((candidates, at)) = tabbed.or(suggested) {
+                        for (i, c) in candidates.iter().enumerate().take(8) {
+                            let color = if i == at { look.accent } else { look.weak };
+                            ui.label(RichText::new(c).color(color).size(size * 0.9));
+                        }
+                        ui.separator();
                     }
                     let mono = FontId::new(size, FontFamily::Monospace);
                     match prompt {

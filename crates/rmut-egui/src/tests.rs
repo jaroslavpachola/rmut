@@ -3843,6 +3843,74 @@ fn a_click_closes_the_palette_and_runs() {
     assert_ne!(gui.session.sel, sel, "and the key moved the cursor");
 }
 
+/// R130: at an address prompt the window suggests as you type, from
+/// the second letter: the aliases and the people written to, in the
+/// command bar's list, without a Tab; Tab then takes the first.
+#[test]
+fn an_address_prompt_suggests_as_you_type() {
+    use egui_kittest::kittest::Queryable as _;
+    let (_dir, mut gui) = fixture(&["one"]);
+    let now = rmut_core::addresses::now();
+    let mut history = rmut_core::addresses::History::default();
+    history.record("Petr Novák", "petr@example.com", now);
+    history.record("Sam Doe", "sam@example.com", now);
+    history
+        .save(&gui.session.config.address_history_path().unwrap(), now)
+        .unwrap();
+    press(&mut gui, "m");
+    press(&mut gui, "n");
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 500.0));
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Petr Novák <petr@example.com>")
+            .is_none(),
+        "not from one letter"
+    );
+    harness
+        .state_mut()
+        .handle_keys(vec![KeyEvent::new(KeyCode::Char('o'), KeyModifiers::NONE)]);
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Petr Novák <petr@example.com>")
+            .is_some(),
+        "suggested at \"no\""
+    );
+    assert!(
+        harness
+            .query_by_label("Sam Doe <sam@example.com>")
+            .is_none()
+    );
+    harness
+        .state_mut()
+        .handle_keys(vec![KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)]);
+    harness.run();
+    assert_eq!(
+        prompt_text(harness.state()),
+        "Petr Novák <petr@example.com>"
+    );
+    // Not at a prompt that takes no address.
+    harness
+        .state_mut()
+        .handle_keys(vec![KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)]);
+    harness
+        .state_mut()
+        .handle_keys(vec![KeyEvent::new(KeyCode::Char('l'), KeyModifiers::NONE)]);
+    for c in "no".chars() {
+        harness
+            .state_mut()
+            .handle_keys(vec![KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)]);
+    }
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Petr Novák <petr@example.com>")
+            .is_none()
+    );
+}
+
 /// The embedded nvim gets a paste (as `nvim_paste`), and Ctrl+C,
 /// which egui sends as `Copy` alone: without it, `:wq` would be typed
 /// into the text and nvim would never leave. Skipped where nvim is

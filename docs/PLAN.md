@@ -4478,10 +4478,19 @@ The alias file stays mutt's and is never written by the history.
       with an accent and replies to Jane, then Tab on "nova" and "doe"
       fills in both, and checks the file is mode 600 and holds no own
       address; it failed on the old code
-- [ ] In the window the suggestions show as you type at an address
+- [x] In the window the suggestions show as you type at an address
       prompt, from the second letter, in the command bar's list that
       Tab fills today; the terminal keeps Tab, as mutt does. A window
       test
+      Done: `prompt::suggestions` (the aliases and the history, not
+      query_command, which would run a command on every key; it waits
+      for Tab), worked out again only when the line or cursor moves.
+      The first is in the accent, as Tab takes it first. Found on the
+      way: Tab's list stayed on the bar after the line was edited
+      past it; it now shows only while the line is the one Tab left
+      (`Complete::is_for`). The modern look only: the classic one has
+      no list to show them in. A window test: nothing from one letter,
+      the person at two, Tab taking it, nothing at a pattern prompt
 - [ ] A start from the mail already sent: `rmut --learn-addresses`
       reads the `[mail] sent` folder's To, Cc and Bcc headers (with
       names, which the header cache does not keep: it holds bare
