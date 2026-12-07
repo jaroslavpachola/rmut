@@ -163,6 +163,11 @@ pub struct Config {
     /// opens, and so does this.
     #[serde(skip)]
     pub cache_dir: Option<std::path::PathBuf>,
+    /// Where what rmut keeps goes instead of `~/.local/share/rmut`
+    /// (the address history): not a setting either, for the tests'
+    /// temporary directories, as [`Config::cache_dir`] is.
+    #[serde(skip)]
+    pub data_dir: Option<std::path::PathBuf>,
 }
 
 /// One `[[folder_hooks]]` entry: mutt's folder-hook. Like mutt, a
@@ -485,6 +490,13 @@ pub struct Mail {
     /// ~/.config/rmut/aliases, when unset.
     #[serde(skip_serializing_if = "is_default")]
     pub alias_file: Option<String>,
+    /// rmut's own: keep a history of the addresses written to (To,
+    /// Cc and Bcc of every message sent, never of mail received), for
+    /// Tab at an address prompt to find them by any part of the name
+    /// or address. In `addresses` in rmut's data directory. True
+    /// unless set otherwise.
+    #[serde(skip_serializing_if = "is_default")]
+    pub address_history: Option<bool>,
     /// mutt's $attribution: the line a quoted reply opens with, over
     /// the message being replied to (%a address, %n name, %f the From
     /// header, %s subject, %i message-id, %d date, %{...} strftime).
@@ -1556,6 +1568,22 @@ impl Config {
         self.cache_dir
             .clone()
             .unwrap_or_else(crate::remote::cache_base)
+    }
+
+    /// The data base: [`Config::data_dir`], else `~/.local/share/rmut`.
+    pub fn data_base(&self) -> std::path::PathBuf {
+        self.data_dir
+            .clone()
+            .unwrap_or_else(crate::remote::data_base)
+    }
+
+    /// The address history's file, or None when `address_history` is
+    /// off.
+    pub fn address_history_path(&self) -> Option<std::path::PathBuf> {
+        match self.mail.address_history.unwrap_or(true) {
+            true => Some(crate::addresses::path_in(&self.data_base())),
+            false => None,
+        }
     }
 
     pub fn account(&self, name: &str) -> Option<&Account> {

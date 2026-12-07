@@ -4427,7 +4427,7 @@ learns from the mail you send only**, never from incoming mail
 the one it answers, so whoever you write back to is learned anyway.
 The alias file stays mutt's and is never written by the history.
 
-- [ ] An address history, its own file in the data directory
+- [x] An address history, its own file in the data directory
       (`~/.local/share/rmut/addresses`, under `remote::data_base`, not
       the cache, which may be cleared): one line per address, plain
       text, tab-separated (address, name, times written to, last
@@ -4438,13 +4438,31 @@ The alias file stays mutt's and is never written by the history.
       `alternates`) are never kept. A setting turns it off
       (`[mail] address_history`, on by default) and the man page says
       where the file is
-- [ ] Every send records its To, Cc and Bcc, names included, as the
+      Done: `rmut_core::addresses` (`History`: parse, load read to 4
+      MiB at most, record, floor, forget, ranked, matching; `fold`,
+      `word_starts`, `recipients`). Ranked by the count halved for
+      every 90 days since last use. `Config::data_dir` keeps the tests'
+      histories in their temporary directories, as `cache_dir` does
+      for the caches. Two processes sending at once may lose one
+      record (each reads, adds and writes back whole); said in the
+      module. Unit tests for the matching, the counting, the floor,
+      the ranking, the file and its bounds
+- [x] Every send records its To, Cc and Bcc, names included, as the
       draft has them, when the send goes out: a send held for undo
       (R40) and undone records nothing, a failed one nothing, and a
       bounce records its address. Session tests: a send, a reply
       (the one answered learned), a send held and undone, and a send
       to yourself
-- [ ] Tab at To, Cc, Bcc and bounce matches the word against the start
+      Done in `Session::delivered` (the send's own text, Bcc still on
+      it) and the bounce's continuation; a history that cannot be
+      written is an error and the send stands. Found on the way: an
+      encoded name holding a comma ("Novák, Petr") splits when the
+      header is decoded before it is parsed, so the recipients are
+      parsed by `mailparse::addrparse_header`. Session tests for a
+      send (names, Bcc, yourself left out), a failed send, one held
+      and taken back, a bounce, and the setting off; the reply is in
+      the e2e scenario
+- [x] Tab at To, Cc, Bcc and bounce matches the word against the start
       of any word of an alias's nick, a name or an address,
       case-insensitive and with accents folded ("nova" finds Novák;
       a small table, no new dependency): aliases first, then the
@@ -4453,6 +4471,13 @@ The alias file stays mutt's and is never written by the history.
       in core for the matching and the ranking, a front test for the
       order, and an e2e scenario: a send, then a new message where
       Tab on a part of the name fills in the whole address
+      Done: `alias::complete` takes the history; an alias is offered
+      whole, a history or query answer only when it brings an address
+      not offered yet. A name with a special character is quoted on
+      the way in. The e2e scenario `address_history` sends to a name
+      with an accent and replies to Jane, then Tab on "nova" and "doe"
+      fills in both, and checks the file is mode 600 and holds no own
+      address; it failed on the old code
 - [ ] In the window the suggestions show as you type at an address
       prompt, from the second letter, in the command bar's list that
       Tab fills today; the terminal keeps Tab, as mutt does. A window

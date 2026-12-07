@@ -121,22 +121,28 @@ pub fn remove_from(configured: Option<&str>, nicks: &[String]) -> anyhow::Result
     Ok(removed)
 }
 
-/// Completion candidates for a partial address: expansions of every
-/// alias whose nick starts with `word` (case-insensitive), then
-/// query_command results, sorted and deduplicated. `sort` is mutt's
-/// $sort_alias: "address" (by the expansion; the default), "alias"
-/// (by nick; "unsorted" reads the same, the file being a map), with
-/// "reverse-" flipping either.
+/// Completion candidates for a partial address (R130): the aliases
+/// whose nick `word` begins, or a word of whose expansion it begins;
+/// then the address history's people it begins a word of (in the name
+/// or the address), most used first; then query_command's answers.
+/// Case and accents aside; an address offered once, by whichever
+/// comes first. `sort` is mutt's $sort_alias over the aliases:
+/// "address" (by the expansion; the default), "alias" (by nick;
+/// "unsorted" reads the same, the file being a map), with "reverse-"
+/// flipping either.
 pub fn complete(
     word: &str,
     aliases: &HashMap<String, String>,
+    history: &crate::addresses::History,
+    now: i64,
     query_command: Option<&str>,
     sort: Option<&str>,
 ) -> Vec<String> {
-    let lower = word.to_lowercase();
+    use crate::addresses::{fold, word_starts};
+    let folded = fold(word.trim());
     let mut hits: Vec<(&String, &String)> = aliases
         .iter()
-        .filter(|(nick, _)| nick.to_lowercase().starts_with(&lower))
+        .filter(|(nick, expansion)| fold(nick).starts_with(&folded) || word_starts(expansion, word))
         .collect();
     let crate::config::SortSpec { reverse, key, .. } =
         crate::config::SortSpec::parse(sort.unwrap_or("address"));
@@ -147,11 +153,34 @@ pub fn complete(
     if reverse {
         hits.reverse();
     }
-    let mut out: Vec<String> = hits.into_iter().map(|(_, e)| e.clone()).collect();
-    if let Some(command) = query_command {
-        out.extend(query(command, word));
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<String> = Vec::new();
+    // An address seen before (in an alias, or earlier in the list)
+    // is not offered again; an alias is offered whole whatever it
+    // shares, as it is the user's own.
+    let mut offer = |candidate: String, alias: bool, out: &mut Vec<String>| {
+        let addrs = crate::compose::addresses(&candidate);
+        let fresh = addrs
+            .iter()
+            .any(|a| !seen.contains(&a.to_ascii_lowercase()));
+        if alias || fresh || addrs.is_empty() {
+            seen.extend(addrs.iter().map(|a| a.to_ascii_lowercase()));
+            if !out.contains(&candidate) {
+                out.push(candidate);
+            }
+        }
+    };
+    for (_, expansion) in hits {
+        offer(expansion.clone(), true, &mut out);
     }
-    out.dedup();
+    for entry in history.matching(word, now) {
+        offer(entry.mailbox(), false, &mut out);
+    }
+    if let Some(command) = query_command {
+        for found in query(command, word) {
+            offer(found, false, &mut out);
+        }
+    }
     out
 }
 
@@ -208,6 +237,7 @@ pub fn expand(input: &str, aliases: &HashMap<String, String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::addresses::History;
 
     /// A line of the alias file is one alias: a newline in what is
     /// stored (a From decoded from a crafted header) must not write a
@@ -231,20 +261,62 @@ mod tests {
         assert!(append_to(Some(path), "", "x@example.com").is_err());
     }
 
+    /// R130: Tab finds a person by the start of any word of an alias's
+    /// nick or expansion, or of a name or address in the history
+    /// (accents and case aside): aliases first, then the history by
+    /// use, then query_command; one address offered once.
+    #[test]
+    fn complete_finds_people_by_any_word() {
+        let map = parse(
+            "alias pn Petr Nemec <nemec@example.com>\nalias boss Jana Svobodova <jana@example.com>\n",
+        );
+        let now = 100 * 86_400;
+        let mut history = History::default();
+        history.floor("Novák, Petr", "petr@example.com", 5, now);
+        history.floor("Petra Old", "petra@example.com", 1, now - 400 * 86_400);
+        // Already an alias: offered as the alias only.
+        history.floor("Jana S", "jana@example.com", 9, now);
+        assert_eq!(
+            complete("petr", &map, &history, now, None, None),
+            [
+                "Petr Nemec <nemec@example.com>",
+                "\"Novák, Petr\" <petr@example.com>",
+                "Petra Old <petra@example.com>",
+            ]
+        );
+        assert_eq!(
+            complete("NOVA", &map, &history, now, None, None),
+            ["\"Novák, Petr\" <petr@example.com>"]
+        );
+        assert_eq!(
+            complete("jana", &map, &history, now, None, None),
+            ["Jana Svobodova <jana@example.com>"]
+        );
+        assert_eq!(
+            complete("svob", &map, &history, now, None, None),
+            ["Jana Svobodova <jana@example.com>"],
+            "an alias's expansion is searched too"
+        );
+        assert!(complete("etr", &map, &history, now, None, None).is_empty());
+    }
+
     #[test]
     fn complete_matches_nick_prefixes() {
         let map = parse(
             "alias petr Petr Novak <petr@example.com>\nalias pete pete@example.org\nalias jane jane@example.com\n",
         );
         assert_eq!(
-            complete("PE", &map, None, None),
+            complete("PE", &map, &History::default(), 0, None, None),
             vec![
                 "Petr Novak <petr@example.com>".to_string(),
                 "pete@example.org".into(),
             ]
         );
-        assert_eq!(complete("jane", &map, None, None).len(), 1);
-        assert!(complete("zz", &map, None, None).is_empty());
+        assert_eq!(
+            complete("jane", &map, &History::default(), 0, None, None).len(),
+            1
+        );
+        assert!(complete("zz", &map, &History::default(), 0, None, None).is_empty());
     }
 
     #[test]
@@ -267,6 +339,8 @@ mod tests {
         let all = complete(
             "zd",
             &map,
+            &History::default(),
+            0,
             Some("printf 'found\\nzdenka@example.com\\tZdenka Q\\n'"),
             None,
         );
@@ -328,14 +402,21 @@ mod tests {
         ]
         .into_iter()
         .collect();
-        let by_address = complete("", &aliases, None, None);
+        let by_address = complete("", &aliases, &History::default(), 0, None, None);
         assert!(by_address[0].starts_with("Aaron"), "{by_address:?}");
-        let by_alias = complete("", &aliases, None, Some("alias"));
+        let by_alias = complete("", &aliases, &History::default(), 0, None, Some("alias"));
         assert!(
             by_alias[0].starts_with("Zoe"),
             "amy before zed: {by_alias:?}"
         );
-        let reversed = complete("", &aliases, None, Some("reverse-alias"));
+        let reversed = complete(
+            "",
+            &aliases,
+            &History::default(),
+            0,
+            None,
+            Some("reverse-alias"),
+        );
         assert!(reversed[0].starts_with("Aaron"), "{reversed:?}");
     }
 }

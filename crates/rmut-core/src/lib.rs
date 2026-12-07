@@ -1,3 +1,4 @@
+pub mod addresses;
 pub mod alias;
 pub mod command;
 pub mod compose;

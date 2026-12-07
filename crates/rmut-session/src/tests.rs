@@ -164,6 +164,7 @@ fn open_here(
     mut config: rmut_core::config::Config,
 ) -> anyhow::Result<(Session, Vec<String>)> {
     config.cache_dir = Some(dir.join(".rmut-cache"));
+    config.data_dir = Some(dir.join(".rmut-data"));
     Session::open(dir, config)
 }
 
@@ -4753,4 +4754,100 @@ fn a_key_question_lists_its_answers() {
             .iter()
             .any(|c| c.key == Key::Char('d') && c.label == "Date")
     );
+}
+
+/// A draft in hand with this text, for the sending fixture.
+fn hand_draft(f: &mut Fixture, out: &Path, name: &str, text: &str) {
+    let path = out.join(name);
+    fs::write(&path, text).unwrap();
+    f.session.set_draft(crate::Compose {
+        path,
+        recall_source: None,
+        security: crate::Security::None,
+        attach: None,
+        hidden_head: None,
+        fcc: None,
+        opportunistic: false,
+    });
+}
+
+fn address_history(f: &Fixture) -> rmut_core::addresses::History {
+    rmut_core::addresses::History::load(&f.session.config.address_history_path().unwrap())
+}
+
+/// R130: a send that goes out teaches the address history its To, Cc
+/// and Bcc, names and all, and never the user's own address; a send
+/// that fails, or one held for $undo_send and taken back, teaches it
+/// nothing.
+#[test]
+fn a_send_teaches_the_address_history() {
+    let (mut f, out) = sending_fixture(reply_config());
+    hand_draft(
+        &mut f,
+        out.path(),
+        "draft-1",
+        "From: me@example.com\nTo: Jane Doe <jane@example.com>, me@example.com\n\
+         Cc: \"Novák, Petr\" <petr@example.com>\nBcc: sam@example.com\nSubject: hi\n\nhello\n",
+    );
+    assert!(f.send_draft().is_none());
+    assert!(f.log.said("message sent"), "{}", f.log.last_text());
+    let history = address_history(&f);
+    assert_eq!(history.len(), 3, "{history:?}");
+    assert_eq!(history.find("jane@example.com").unwrap().name, "Jane Doe");
+    assert_eq!(
+        history.find("petr@example.com").unwrap().name,
+        "Novák, Petr"
+    );
+    assert_eq!(history.find("sam@example.com").unwrap().count, 1);
+    assert!(history.find("me@example.com").is_none(), "never yourself");
+
+    // A failed send: nothing learned.
+    fs::write(out.path().join("sendmail"), "#!/bin/sh\nexit 1\n").unwrap();
+    hand_draft(
+        &mut f,
+        out.path(),
+        "draft-2",
+        "From: me@example.com\nTo: failed@example.com\nSubject: hi\n\nhello\n",
+    );
+    f.send_draft();
+    assert!(address_history(&f).find("failed@example.com").is_none());
+}
+
+#[test]
+fn a_send_taken_back_teaches_nothing() {
+    let mut config = reply_config();
+    config.mail.undo_send = 30;
+    let (mut f, out) = sending_fixture(config);
+    hand_draft(
+        &mut f,
+        out.path(),
+        "draft-1",
+        "From: me@example.com\nTo: held@example.com\nSubject: hi\n\nhello\n",
+    );
+    assert!(f.send_draft().is_none());
+    assert!(f.session.cancel_send());
+    assert!(address_history(&f).is_empty());
+}
+
+/// A bounce learns the address it went to; with `address_history`
+/// off nothing is kept at all.
+#[test]
+fn a_bounce_teaches_the_address_history_unless_off() {
+    let (mut f, _out) = sending_fixture(reply_config());
+    f.session.bounce_current("Sam Doe <sam@example.com>", false);
+    f.sent();
+    assert!(f.log.said("bounced"), "{}", f.log.last_text());
+    assert_eq!(
+        address_history(&f).find("sam@example.com").unwrap().name,
+        "Sam Doe"
+    );
+
+    let mut config = reply_config();
+    config.mail.address_history = Some(false);
+    let (mut f, out) = sending_fixture(config);
+    assert!(f.session.config.address_history_path().is_none());
+    f.send_draft();
+    assert!(f.log.said("message sent"), "{}", f.log.last_text());
+    assert!(!out.path().join(".rmut-data").exists());
+    assert!(!f.session.dir.join(".rmut-data/addresses").exists());
 }

@@ -22,6 +22,7 @@ pub(crate) fn session_with(n: usize, config: Config) -> (tempfile::TempDir, Sess
     }
     let config = Config {
         cache_dir: Some(dir.path().join(".rmut-cache")),
+        data_dir: Some(dir.path().join(".rmut-data")),
         ..config
     };
     let (session, _) = Session::open(dir.path(), config).unwrap();

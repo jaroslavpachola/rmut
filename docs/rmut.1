@@ -709,6 +709,13 @@ commas at an address prompt, and lines are joined with spaces
 elsewhere; Tab is a space and other control characters are dropped,
 and no more than 64 KiB goes in. With no prompt open, a paste does
 nothing: pasted text never runs as keys.
+Tab at an address prompt (To, Cc, Bcc, bounce) finds a person by the
+start of any word of an alias's nick or expansion, or of a name or
+address in the address history (see
+.BR address_history ),
+case and accents aside: "nova" finds "Petr Novák <petr@example.com>".
+The aliases come first, then the history, most used and most recent
+first, then query_command's answers; an address is offered once.
 .SS File prompts and the file browser
 The prompts that take a path (compose's
 .B a
@@ -1194,6 +1201,14 @@ along as a message/rfc822 part, mutt's mime_forward).
 .B query_command
 External address lookup for Tab completion at the To prompt (%s is
 the word, or it is appended), e.g. "khard email \-\-parsable %s".
+.TP
+.B address_history
+rmut's own: keep the addresses written to, for Tab at an address
+prompt (on by default). Every message sent adds its To, Cc and Bcc,
+names and all, when it goes out (one held for undo_send and taken
+back, or one that fails, adds nothing); a bounce adds the address it
+went to. Mail received never adds anything, and neither do your own
+addresses. The history keeps the 2,000 most used; false keeps none.
 .TP
 .B triage_command
 rmut's own: the command Esc+i hands the visible messages to, on
@@ -2044,6 +2059,13 @@ Mutt-style alias file, lines of "alias nick address..."
 then
 .B $RMUT_ALIASES
 override).
+.TP
+.I ~/.local/share/rmut/addresses
+The address history
+.RB ( $XDG_DATA_HOME /rmut/addresses):
+one address a line, tab-separated: the address, the name, the times
+written to and the last time (Unix seconds); readable by you alone,
+replaced whole. Delete a line to forget an address.
 .TP
 .I ~/.mailcap
 Where an auto_view type with an empty [filters] command gets one

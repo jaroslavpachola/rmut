@@ -414,11 +414,15 @@ Aliases are read from `[mail] alias_file` (mutt's own setting),
 `$RMUT_ALIASES`, or `~/.config/rmut/aliases`, one mutt-style
 `alias nick address...` per line; `a` in the index appends to the same
 file. At the To prompt (compose
-and bounce), **Tab** completes the word under the cursor: alias nicks
-by prefix, plus hits from `query_command` when one is configured
-(mutt's protocol: `%s` is the search word, the first output line is a
-message, then `address<TAB>name` lines). Repeated Tab cycles through
-multiple matches.
+and bounce), **Tab** completes the word under the cursor: the aliases
+whose nick or expansion has a word it begins, then the people you have
+written to (the address history, learned from the mail you send and
+never from mail received, kept in `~/.local/share/rmut/addresses`; off
+with `[mail] address_history = false`), by any part of the name or
+address, accents aside, then hits from `query_command` when one is
+configured (mutt's protocol: `%s` is the search word, the first output
+line is a message, then `address<TAB>name` lines). Repeated Tab cycles
+through multiple matches.
 
 A reply quotes the original under mutt's `$attribution` line, one
 `$indent_string` per line, and a forward takes its subject from

@@ -316,10 +316,15 @@ impl Session {
         // What the sent copy holds, which $fcc_attach and $fcc_clear
         // may have made different from what went out.
         let replied = compose::in_reply_to(&final_text);
+        let learned = match send_result.is_ok() {
+            true => rmut_core::addresses::recipients(&final_text),
+            false => Vec::new(),
+        };
         let copy = fcc_text.unwrap_or(final_text);
         match send_result {
             Ok(()) => {
                 self.mark_replied(&replied);
+                self.learn_addresses(&learned);
                 let mut note = String::from("message sent");
                 // Where the server's copy goes (None: the account's
                 // Sent), kept in the background.
@@ -419,6 +424,30 @@ impl Session {
                 self.hand_back(compose_state);
                 Err(err.context("send failed"))
             }
+        }
+    }
+
+    /// R130: the addresses a message went to, into the address
+    /// history: the user's own left out, nothing kept with
+    /// `address_history` off. A history that cannot be written is
+    /// said, and the send stands.
+    pub(crate) fn learn_addresses(&mut self, sent_to: &[(String, String)]) {
+        let Some(path) = self.config.address_history_path() else {
+            return;
+        };
+        let me = self.me();
+        let theirs: Vec<&(String, String)> =
+            sent_to.iter().filter(|(_, addr)| !me.is_me(addr)).collect();
+        if theirs.is_empty() {
+            return;
+        }
+        let now = rmut_core::addresses::now();
+        let mut history = rmut_core::addresses::History::load(&path);
+        for (name, addr) in theirs {
+            history.record(name, addr, now);
+        }
+        if let Err(err) = history.save(&path, now) {
+            self.error(format!("the address history was not kept: {err:#}"));
         }
     }
 

@@ -1901,6 +1901,58 @@ def scenario_bracketed_paste(tmp):
     r.close()
 
 
+def scenario_address_history(tmp):
+    """R130: a send teaches the address history, and a reply teaches
+    it the one answered; Tab at a new message's To then finds them by
+    part of the name, accents aside, and fills in the whole address.
+    The history file is the user's alone."""
+    md = make_maildir(tmp, "md")
+    write_msgs(md, ["jane"])
+    sent_file = os.path.join(tmp, "sent-ah.eml")
+    sendmail = script(tmp, "sendmail-ah.sh", f"#!/bin/sh\ncat >> {sent_file}\nexit 0\n")
+    editor = script(tmp, "ah-editor.sh", '#!/bin/sh\nprintf "ah body\\n" >> "$1"\n')
+    cfg = os.path.join(tmp, "ah-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f'[identity]\nemail = "alex@example.com"\n'
+                f'[mail]\nsendmail = "{sendmail}"\neditor = "{editor}"\ninclude = "no"\n')
+    r = Rmut(md, base_env(tmp, {"RMUT_CONFIG": cfg}))
+    r.expect("Msgs:1")
+    r.keys(b"m")
+    r.expect("To:")
+    r.keys("Petr Novák <petr@example.com>\r".encode())
+    r.expect("Subject:")
+    r.keys(b"first\r")
+    r.expect("y:Send")
+    r.keys(b"y")
+    r.expect("message sent")
+    # A reply: the one answered is learned too.
+    r.keys(b"r")
+    r.expect("To:")
+    r.keys(b"\r")
+    r.expect("Subject:")
+    r.keys(b"\r")
+    r.expect("y:Send")
+    r.keys(b"y")
+    wait_for(lambda: os.path.exists(sent_file)
+             and open(sent_file).read().count("Subject:") == 2,
+             desc="both messages sent")
+    history = os.path.join(tmp, "data", "rmut", "addresses")
+    wait_for(lambda: os.path.exists(history)
+             and "jane@example.com" in open(history).read(),
+             desc="the reply's address kept")
+    assert os.stat(history).st_mode & 0o777 == 0o600
+    assert "alex@example.com" not in open(history).read(), "never yourself"
+    r.keys(b"m")
+    r.expect("To:")
+    r.keys(b"nova\t")
+    r.expect("To: Petr Novák <petr@example.com>")
+    r.keys(b", doe\t")
+    r.expect("To: Petr Novák <petr@example.com>, Jane Doe <jane@example.com>")
+    r.keys(b"\x07")
+    r.keys(b"q")
+    r.close()
+
+
 def scenario_pager_search(tmp):
     """R24: / inside the pager searches the displayed text
     (case-insensitive), n/N step through the hits and wrap with a
@@ -6831,6 +6883,7 @@ SCENARIOS = [
     scenario_mutt_flow,
     scenario_line_editor,
     scenario_bracketed_paste,
+    scenario_address_history,
     scenario_enter_command,
     scenario_patterns_v3,
     scenario_batch_cli,

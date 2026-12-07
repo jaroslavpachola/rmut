@@ -351,13 +351,20 @@ pub enum FileTab {
     },
 }
 
-/// Aliases, then $query_command's answers, for a word at an address
-/// prompt.
-fn address_candidates(session: &Session, word: &str) -> Vec<String> {
+/// Aliases, then the address history, then $query_command's answers,
+/// for a word at an address prompt.
+pub fn address_candidates(session: &Session, word: &str) -> Vec<String> {
     let mail = &session.config.mail;
+    let history = session
+        .config
+        .address_history_path()
+        .map(|path| rmut_core::addresses::History::load(&path))
+        .unwrap_or_default();
     alias::complete(
         word,
         &alias::load(mail.alias_file.as_deref()),
+        &history,
+        rmut_core::addresses::now(),
         mail.query_command.as_deref(),
         mail.sort_alias.as_deref(),
     )
@@ -457,6 +464,65 @@ mod tests {
         assert_eq!(
             tab(&mut prompt, &mut complete, &mut s),
             Tab::Error("no matches for /nowhere/at-all".into())
+        );
+    }
+
+    /// R130: Tab at To finds a person written to before by part of
+    /// their name, the alias first, and fills in the whole address.
+    #[test]
+    fn tab_finds_people_written_to_before() {
+        let (dir, mut s) = session(1);
+        let aliases = dir.path().join("aliases");
+        std::fs::write(&aliases, "alias pn Petr Nemec <nemec@example.com>\n").unwrap();
+        s.config.mail.alias_file = Some(aliases.display().to_string());
+        let mut history = rmut_core::addresses::History::default();
+        history.record(
+            "Novák, Petr",
+            "petr@example.com",
+            rmut_core::addresses::now(),
+        );
+        history
+            .save(
+                &s.config.address_history_path().unwrap(),
+                rmut_core::addresses::now(),
+            )
+            .unwrap();
+        let to = |buf: &str| {
+            Some(Prompt::line(
+                "To: ",
+                buf.into(),
+                LineKind::Ask {
+                    what: LineAsk::Limit,
+                    wants: Wants::Address,
+                },
+            ))
+        };
+        let mut complete = None;
+        let mut prompt = to("jane@example.com, nova");
+        assert_eq!(tab(&mut prompt, &mut complete, &mut s), Tab::Nothing);
+        assert_eq!(
+            line(&prompt),
+            "jane@example.com, \"Novák, Petr\" <petr@example.com>"
+        );
+        let mut complete = None;
+        let mut prompt = to("petr");
+        tab(&mut prompt, &mut complete, &mut s);
+        assert_eq!(line(&prompt), "Petr Nemec <nemec@example.com>");
+        let (candidates, _) = complete.as_ref().unwrap().candidates();
+        assert_eq!(
+            candidates,
+            [
+                "Petr Nemec <nemec@example.com>",
+                "\"Novák, Petr\" <petr@example.com>"
+            ]
+        );
+        // With the history off, only the alias.
+        s.config.mail.address_history = Some(false);
+        let mut complete = None;
+        let mut prompt = to("nova");
+        assert_eq!(
+            tab(&mut prompt, &mut complete, &mut s),
+            Tab::Error("no matches for nova".into())
         );
     }
 

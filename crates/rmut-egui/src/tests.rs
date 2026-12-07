@@ -19,6 +19,7 @@ fn open_here(
     mut config: rmut_core::config::Config,
 ) -> anyhow::Result<(Session, Vec<String>)> {
     config.cache_dir = Some(dir.join(".rmut-cache"));
+    config.data_dir = Some(dir.join(".rmut-data"));
     Session::open(dir, config)
 }
 

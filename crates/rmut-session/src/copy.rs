@@ -345,10 +345,17 @@ impl Session {
             "bouncing".into(),
             list,
             Box::new(move |session, sent| match sent {
-                Ok(()) => session.note(match count {
-                    1 => format!("message bounced to {to}"),
-                    _ => format!("{count} messages bounced to {to}"),
-                }),
+                Ok(()) => {
+                    let learned: Vec<(String, String)> = rmut_core::message::mailboxes(&to)
+                        .into_iter()
+                        .map(|m| (m.display_name.unwrap_or_default(), m.addr))
+                        .collect();
+                    session.learn_addresses(&learned);
+                    session.note(match count {
+                        1 => format!("message bounced to {to}"),
+                        _ => format!("{count} messages bounced to {to}"),
+                    })
+                }
                 Err(err) => session.error(format!("bounce failed: {err:#}")),
             }),
         );
