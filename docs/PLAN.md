@@ -4305,7 +4305,7 @@ toggles: how most Thunderbird users search.
       many); body text in the bar, which on IMAP is a server search
       per word and wants a debounce
 
-## R128: paste and copy at the prompts (done, unreleased; from daily use, 2026-12-07)
+## R128: paste and copy at the prompts (done, 2.37.0; from daily use, 2026-12-07)
 
 Goal: reported from daily use: pasting into To (and every other
 prompt) does nothing. Nothing in either front end handled a paste.
@@ -4381,7 +4381,7 @@ is Enter, which answers the prompt early and runs the rest as keys
       out of Mailbox. After R129, which stops the menus typing into an
       open prompt
 
-## R129: the pointer typing into an open prompt (done, unreleased; found 2026-12-07)
+## R129: the pointer typing into an open prompt (done, 2.37.0; found 2026-12-07)
 
 Goal: found while weighing an Edit menu. In the window every pointer
 action that runs a function does it by queueing its keys
@@ -4414,7 +4414,7 @@ prompt through the same `click`, and must keep doing so.
       Done in `click` and `click_row`; the test failed on the old code
       with the palette still open and the key in its query
 
-## R130: addresses from the mail you send (done, unreleased; asked for by name, 2026-12-07)
+## R130: addresses from the mail you send (done, 2.37.0; asked for by name, 2026-12-07)
 
 Goal: asked for: aliases are rigid. Tab at an address prompt knows
 only alias nicks, by prefix, and `query_command`; the one way to
@@ -4510,7 +4510,7 @@ The alias file stays mutt's and is never written by the history.
       Sent folder with no body fetched and no STORE, then Tab finding
       the IMAP-learned address
 
-## R131: aliases when you need them (done, unreleased; asked for by name, 2026-12-07)
+## R131: aliases when you need them (done, 2.37.0; asked for by name, 2026-12-07)
 
 Goal: an alias made at the moment it is wanted, not only from a
 message's sender with `a`. Everything here writes the same alias file
@@ -5228,6 +5228,44 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.37.0 (released 2026-12-07)
+
+Paste, and addresses without typing them out (R128 to R131):
+
+- Pasting works at To and every other prompt, in both front ends. A
+  copied list of addresses, one a line, goes in joined with commas;
+  elsewhere the lines are joined with spaces. In the terminal a
+  pasted newline no longer answers the prompt, and with no prompt
+  open a paste does nothing, so pasted text never runs as keys
+  (rmut now turns on the terminal's bracketed paste).
+- In the window, Ctrl+V, middle click, Shift+Insert and Ctrl+Shift+V
+  paste, and Ctrl+C and Ctrl+X copy and cut the whole prompt line
+  (also in the filter bar and the palette). The embedded Neovim gets
+  pastes and Ctrl+C; its visual block is Ctrl+Q, as Ctrl+V pastes.
+- In the window, a menu item or a click no longer types into an open
+  prompt: the menus' items are greyed out while a prompt is open, and
+  a click says to answer it first. A click elsewhere closes the
+  palette.
+- rmut remembers whom you write to: every message you send adds its
+  To, Cc and Bcc, with names, to `~/.local/share/rmut/addresses`
+  (never mail you receive, never your own addresses;
+  `[mail] address_history = false` turns it off). Tab at an address
+  prompt finds people by any part of their name or address, accents
+  aside ("nova" finds Novák): your aliases first, then the people you
+  write to most, then `query_command`. The window suggests them as
+  you type.
+- `rmut --learn-addresses` fills that history once from your Sent
+  folder, so Tab knows people from the first day.
+- Alt+a at an address prompt saves the address Tab filled in as an
+  alias, then gives you the line back.
+- `a` (create-alias) asks as mutt does: the nick, then the address,
+  which is the recipient on a message you sent and the Reply-To
+  before the From otherwise; Tab lists the message's other
+  addresses. A nick you already have is refused instead of being
+  overridden. With no message open it asks for the address first.
+- `[mail] alias_nudge = true` mentions, on the third message to an
+  address with no alias, how to make one.
 
 ## 2.36.0 (released 2026-12-06)
 
@@ -5967,6 +6005,11 @@ Easy to lose under a (done, x.y) heading:
   no body text in it (a server search per word on IMAP)
 - R128: an Edit menu in the window, sometime, for discoverability
   only
+- R129: a message's right-click menu is not greyed out under a prompt
+  (its items are refused with a note instead)
+- R130, R131: the window's suggestions and Alt+a not yet tried on the
+  desktop, and --learn-addresses over IMAP only against the test
+  server
 
 ## The GUI front end (proposed, 2026-08-27)
 
