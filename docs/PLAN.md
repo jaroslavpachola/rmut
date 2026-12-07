@@ -4708,7 +4708,7 @@ Each item is picked up only as asked; the decision of R130 stands
 - Order, if all are wanted: K1 and K2 first (they make the rest
   visible), then K3, then K4 to K7 as asked
 
-## R135: starting without knowing (done, unreleased; asked for by name, 2026-12-07)
+## R135: starting without knowing (done, 2.39.0; asked for by name, 2026-12-07)
 
 Goal: K1 of "Known addresses, done well". The address history is
 there only once `rmut --learn-addresses` has run, and nothing says so.
@@ -5425,6 +5425,20 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.39.0 (released 2026-12-07)
+
+- Tab at To knows people from the first day (R135). The first start
+  with no address history learns it from your Sent folder by itself,
+  in the background, with a note when it is done
+  (`address_history = false` in `[mail]` stops it, as it stops the
+  rest).
+- `learn-addresses`, a new function: `:exec learn-addresses`, the
+  command palette, a key you `bind`, or Mailbox > Learn addresses
+  from sent mail in the window. It learns as `rmut --learn-addresses`
+  does, without holding up the mailbox you have open.
+- Tab at an address prompt that finds nothing, with nothing learned
+  yet, now says so and how to learn.
 
 ## 2.38.2 (released 2026-12-07)
 
