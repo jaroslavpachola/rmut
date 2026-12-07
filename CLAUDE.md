@@ -38,9 +38,10 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   in the plan, and the classic look and layout stay one setting away.
   **The window, on par with Thunderbird** (proposed 2026-12-06,
   T0 to T9, each picked up only as asked): T0 as R126 and T2 as R127
-  done (2.36.0). No round is queued:
-  bugs and paper cuts from daily use come first, then whatever the
-  plan's "Still open" list holds.
+  done (2.36.0). **Queued (asked for 2026-12-07): R130, an address
+  history learned from sent mail only, completing by name, and R131,
+  aliases made when wanted.** Bugs and paper cuts from daily use
+  still come first, then whatever the plan's "Still open" list holds.
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or
   setting is documented there.
 - `tests/e2e/run.py` - the end-to-end suite: the real terminal binary in
