@@ -4305,6 +4305,43 @@ toggles: how most Thunderbird users search.
       many); body text in the bar, which on IMAP is a server search
       per word and wants a debounce
 
+## R128: paste and copy at the prompts (from daily use, 2026-12-07)
+
+Goal: reported from daily use: pasting into To (and every other
+prompt) does nothing. Nothing in either front end handled a paste.
+The window drops it: egui-winit reads the clipboard on Ctrl+V and
+sends `Event::Paste` with no key event, and `input::keys` reads only
+text and keys (middle-click's `MiddleClickPaste`, and `Cut`, are
+dropped the same way). The terminal never turns bracketed paste on,
+so a paste arrives as typed keys: one line works, but a newline in it
+is Enter, which answers the prompt early and runs the rest as keys
+(at the compose menu, `y` sends).
+
+- [ ] One paste in `rmut-front`: the clipboard's text made into a
+      line (control characters dropped, Tab a space; lines trimmed,
+      blank ones dropped, and joined with ", " at an address prompt,
+      a space elsewhere; capped, with a note when cut short), and
+      put in at the cursor of a line prompt or the quick filter.
+      Pasted text never becomes keys: with no line open, nothing
+      happens
+- [ ] The window takes `Event::Paste` and `Event::MiddleClickPaste`,
+      in order with the keys of the frame, into the palette, the
+      quick filter, a line prompt, or the embedded nvim
+      (`nvim_paste`)
+- [ ] The window pastes on Shift+Insert and Ctrl+Shift+V too, which
+      egui-winit takes for paste only on Windows: it asks for the
+      clipboard (`ViewportCommand::RequestPaste`)
+- [ ] Ctrl+C and Ctrl+X at the window's prompts: there is no selection
+      in a prompt line, so they copy the whole line (Ctrl+X empties
+      it too), in the palette and the quick filter as well. In the
+      embedded nvim they reach nvim as `<C-c>` and `<C-x>`, which
+      egui swallowed until now
+- [ ] The terminal turns bracketed paste on (and off around $EDITOR,
+      `!`, a suspend, and at exit) and takes `Event::Paste` the same
+      way as the window
+- [ ] Left for later: an Edit menu with Paste in it (the window has
+      no Edit menu yet)
+
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
 Goal: the leftovers R117 and R118 named open, and anything found on
