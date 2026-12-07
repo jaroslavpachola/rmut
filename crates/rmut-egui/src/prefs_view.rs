@@ -15,6 +15,57 @@ use crate::look::{Look, icon};
 pub struct Asked {
     pub reset: bool,
     pub close: bool,
+    /// R138: a setting's name clicked: its entry in the help.
+    pub help: Option<&'static str>,
+}
+
+/// A row's setting in the help's reference (R138), by the row's name.
+pub(crate) fn doc_of(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "Look" => "ref-window-configuration#look",
+        "Colors" => "ref-window-configuration#appearance",
+        "" | "Background" | "Foreground" => "ref-window-configuration#background",
+        "Layout" => "ref-window-configuration#layout",
+        "Text size" => "ref-window-configuration#size",
+        "Window" => "ref-window-the-window#window",
+        "Font file" => "ref-window-configuration#font",
+        "Message text" | "Body" => "ref-window-configuration#proportional",
+        "Images" => "ref-window-configuration#inline-images",
+        "HTML" => "ref-window-configuration#html",
+        "Editor" => "ref-window-configuration#editor",
+        "Terminal" => "ref-window-configuration#terminal",
+        _ => return None,
+    })
+}
+
+thread_local! {
+    /// The help a row's name asked for this frame.
+    static HELP_ASKED: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+/// A setting's name, a link to its entry in the help where it has one.
+pub(crate) fn setting_name(ui: &mut egui::Ui, look: &Look, name: &str, width: f32) {
+    let text = RichText::new(name).color(look.weak);
+    let Some(doc) = doc_of(name).filter(|_| !name.is_empty()) else {
+        ui.add_sized([width, 22.0], egui::Label::new(text));
+        return;
+    };
+    let clicked = ui
+        .add_sized(
+            [width, 22.0],
+            egui::Label::new(text).sense(egui::Sense::click()),
+        )
+        .on_hover_cursor(egui::CursorIcon::Help)
+        .on_hover_text("this setting in the help")
+        .clicked();
+    if clicked {
+        HELP_ASKED.with(|h| h.set(Some(doc)));
+    }
+}
+
+/// The help a setting's name asked for since the last call.
+pub(crate) fn take_help_asked() -> Option<&'static str> {
+    HELP_ASKED.with(|h| h.take())
 }
 
 /// The look the dialog's choices would give, for the preview.
@@ -194,10 +245,7 @@ pub(crate) fn window_row(
 /// The settings of one row: its name on the left, the control right.
 fn setting(ui: &mut egui::Ui, look: &Look, name: &str, control: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
-        ui.add_sized(
-            [130.0, 22.0],
-            egui::Label::new(RichText::new(name).color(look.weak)),
-        );
+        setting_name(ui, look, name, 130.0);
         control(ui);
     });
 }
@@ -537,5 +585,6 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui, look: &Look) -> (Asked, bool) {
         });
     });
     let should_close = response.should_close();
+    asked.help = take_help_asked();
     (asked, should_close)
 }

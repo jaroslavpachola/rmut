@@ -7,6 +7,7 @@
 //! [`Block`]s, and the keys and the search live in [`view`].
 
 pub mod markdown;
+pub mod roff;
 pub mod view;
 
 use rmut_core::addresses::fold;
@@ -38,8 +39,15 @@ pub enum Inline {
     },
     /// A fixed key, as it reads (`Ctrl+A`).
     Kbd(String),
-    /// A setting, by name.
+    /// `{set:NAME}` as written, not resolved (yet, or at all).
     Set(String),
+    /// A setting, with its entry in the reference (`page#anchor`) and
+    /// its value when the configuration sets one.
+    Setting {
+        name: String,
+        target: Option<String>,
+        value: Option<String>,
+    },
 }
 
 /// One block of a page.
@@ -62,6 +70,23 @@ pub enum Block {
         head: Vec<Vec<Inline>>,
         rows: Vec<Vec<Vec<Inline>>>,
     },
+    /// An entry of the reference (a man page's `.TP`): its term, the
+    /// anchor links reach it by, and its paragraphs.
+    Term {
+        term: Vec<Inline>,
+        anchor: String,
+        body: Vec<Vec<Inline>>,
+    },
+}
+
+impl Block {
+    /// The anchor a link can reach this block by.
+    pub fn anchor(&self) -> Option<&str> {
+        match self {
+            Block::Heading { anchor, .. } | Block::Term { anchor, .. } => Some(anchor),
+            _ => None,
+        }
+    }
 }
 
 /// Where a page sits in the tree, in the tree's order.
@@ -140,6 +165,8 @@ pub struct Context<'a> {
     pub keymap: &'a Keymap,
     pub screens: &'a [Screen],
     pub window: &'a [Extra],
+    /// For the values `{set:NAME}` shows; none shows none.
+    pub config: Option<&'a rmut_core::config::Config>,
 }
 
 /// Every page, in the tree's order.
@@ -161,8 +188,11 @@ impl Guide {
         for screen in cx.screens {
             pages.push(screen_keys(screen));
         }
+        pages.extend(roff::pages(&roff::RMUT));
+        pages.extend(roff::pages(&roff::WINDOW));
+        let settings = settings_index(&pages);
         for page in &mut pages {
-            resolve(&mut page.blocks, cx);
+            resolve(&mut page.blocks, cx, &settings);
         }
         // The tree's order: by section, then as listed.
         pages.sort_by_key(|p| p.section);
@@ -186,7 +216,7 @@ impl Guide {
             && !self.pages[page]
                 .blocks
                 .iter()
-                .any(|b| matches!(b, Block::Heading { anchor: a, .. } if a == anchor))
+                .any(|b| b.anchor() == Some(anchor))
         {
             return None;
         }
@@ -200,6 +230,10 @@ impl Guide {
         for (at, page) in self.pages.iter().enumerate() {
             each_inline(&page.blocks, &mut |inline| match inline {
                 Inline::Key(name) => out.push(format!("{}: no function {name}", page.id)),
+                Inline::Set(name)
+                | Inline::Setting {
+                    name, target: None, ..
+                } => out.push(format!("{}: no setting {name}", page.id)),
                 Inline::Link { target, .. } if self.target(at, target).is_none() => {
                     out.push(format!("{}: no page or heading {target}", page.id))
                 }
@@ -252,6 +286,37 @@ impl Guide {
     }
 }
 
+/// The help's page for a prompt (R138): the patterns at a pattern
+/// prompt, completing at an address prompt, and so on; `page` or
+/// `page#anchor`.
+pub fn prompt_page(prompt: &crate::prompt::Prompt) -> &'static str {
+    use crate::prompt::{LineKind, Prompt};
+    use rmut_session::Wants;
+    match prompt {
+        Prompt::Key { .. } => "keys-line#questions",
+        Prompt::Line { kind, .. } => match kind {
+            LineKind::Ask { wants, .. } => match wants {
+                Wants::Pattern => "ref-patterns",
+                Wants::Address => "keys-line#completing",
+                Wants::Mailbox => "ref-mailboxes",
+                Wants::Command => "ref-enter-command",
+                Wants::File => "keys-files",
+                Wants::Other => "keys-line#editing",
+            },
+            LineKind::EnterCommand => "ref-enter-command",
+            LineKind::ChangeDir { .. } => "ref-mailboxes",
+            LineKind::SavePart | LineKind::FileChdir => "keys-files",
+            LineKind::Query => "keys-book",
+            LineKind::PagerSearch => "keys-pager",
+            LineKind::AliasAs { .. } => "keys-line#completing",
+            LineKind::BrowseDir | LineKind::CreateDir | LineKind::RenameMailbox { .. } => {
+                "keys-folders"
+            }
+            LineKind::PipePart | LineKind::Notmuch => "keys-line#editing",
+        },
+    }
+}
+
 /// A place the search found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hit {
@@ -284,6 +349,11 @@ fn parts(page: &Page) -> Vec<Part> {
                 anchor: Some(anchor.clone()),
                 text: String::new(),
             }),
+            Block::Term { term, anchor, body } => out.push(Part {
+                heading: plain(term),
+                anchor: Some(anchor.clone()),
+                text: body.iter().map(|p| plain(p)).collect::<Vec<_>>().join(" "),
+            }),
             other => {
                 if let Some(last) = out.last_mut() {
                     last.text.push_str(&block_text(other));
@@ -308,6 +378,11 @@ pub fn block_text(block: &Block) -> String {
             .flat_map(|row| row.iter().map(|c| plain(c)))
             .collect::<Vec<_>>()
             .join(" "),
+        Block::Term { term, body, .. } => std::iter::once(term)
+            .chain(body)
+            .map(|p| plain(p))
+            .collect::<Vec<_>>()
+            .join(" "),
     }
 }
 
@@ -320,6 +395,7 @@ pub fn plain(inlines: &[Inline]) -> String {
             Inline::Link { text, .. } => text.clone(),
             Inline::Key(name) | Inline::Kbd(name) | Inline::Set(name) => name.clone(),
             Inline::Keys { name, keys } => format!("{} {name}", keys.join(" ")),
+            Inline::Setting { name, .. } => name.clone(),
         })
         .collect()
 }
@@ -352,6 +428,9 @@ fn each_inline(blocks: &[Block], f: &mut impl FnMut(&Inline)) {
                 .chain(rows.iter().flatten())
                 .flatten()
                 .for_each(&mut *f),
+            Block::Term { term, body, .. } => {
+                term.iter().chain(body.iter().flatten()).for_each(&mut *f)
+            }
             Block::Heading { .. } | Block::Code(_) => {}
         }
     }
@@ -367,9 +446,41 @@ fn each_inline_mut(blocks: &mut [Block], f: &mut impl FnMut(&mut Inline)) {
                 .chain(rows.iter_mut().flatten())
                 .flatten()
                 .for_each(&mut *f),
+            Block::Term { term, body, .. } => term
+                .iter_mut()
+                .chain(body.iter_mut().flatten())
+                .for_each(&mut *f),
             Block::Heading { .. } | Block::Code(_) => {}
         }
     }
+}
+
+/// The settings' entries in the reference: each name an entry's term
+/// holds ("sent, postponed" holds two), as an anchor, to the
+/// `page#anchor` of the entry; rmut's settings first, the first entry
+/// naming a setting kept.
+fn settings_index(pages: &[Page]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for id in ["ref-configuration", "ref-window-configuration"] {
+        let Some(page) = pages.iter().find(|p| p.id == id) else {
+            continue;
+        };
+        for block in &page.blocks {
+            if let Block::Term { term, anchor, .. } = block {
+                let names = plain(term);
+                for name in names
+                    .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
+                    .filter(|n| !n.is_empty())
+                {
+                    let key = markdown::slug(name);
+                    if !out.iter().any(|(k, _)| *k == key) {
+                        out.push((key, format!("{id}#{anchor}")));
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The keys bound to `name` now: an index function, `pager/ACTION`,
@@ -401,16 +512,32 @@ fn once(keys: Vec<String>) -> Vec<String> {
     out
 }
 
-fn resolve(blocks: &mut [Block], cx: &Context) {
-    each_inline_mut(blocks, &mut |inline| {
-        if let Inline::Key(name) = inline
-            && let Some(keys) = keys_of(name, cx)
-        {
-            *inline = Inline::Keys {
+fn resolve(blocks: &mut [Block], cx: &Context, settings: &[(String, String)]) {
+    each_inline_mut(blocks, &mut |inline| match inline {
+        Inline::Key(name) => {
+            if let Some(keys) = keys_of(name, cx) {
+                *inline = Inline::Keys {
+                    name: std::mem::take(name),
+                    keys,
+                };
+            }
+        }
+        Inline::Set(name) => {
+            let anchor = markdown::slug(name);
+            let target = settings
+                .iter()
+                .find(|(a, _)| *a == anchor)
+                .map(|(_, t)| t.clone());
+            let value = cx
+                .config
+                .and_then(|c| rmut_core::command::value_set(c, name));
+            *inline = Inline::Setting {
                 name: std::mem::take(name),
-                keys,
+                target,
+                value,
             };
         }
+        _ => {}
     });
 }
 
@@ -719,6 +846,7 @@ mod tests {
             keymap: &keymap,
             screens: &screens,
             window: WINDOW,
+            config: None,
         })
     }
 
@@ -744,7 +872,9 @@ mod tests {
                 keymap: &keymap,
                 screens: &screens,
                 window: WINDOW,
+                config: None,
             },
+            &[],
         );
         let id = g.pages[0].id.clone();
         assert_eq!(
@@ -817,6 +947,114 @@ mod tests {
         // A key's function name finds its row.
         let hits = g.search("group-reply");
         assert!(hits.iter().any(|h| g.pages[h.page].id == "keys-index"));
+    }
+
+    /// R138: a setting named in a page links to its entry in the
+    /// reference, and shows its value when the configuration sets one;
+    /// a setting with no entry is a problem.
+    #[test]
+    fn settings_link_to_the_reference() {
+        let (keymap, screens) = context_parts();
+        let mut config = rmut_core::config::Config::default();
+        config.index.sort = Some("threads".into());
+        let mut g = Guide::build(&Context {
+            keymap: &keymap,
+            screens: &screens,
+            window: WINDOW,
+            config: Some(&config),
+        });
+        let mut blocks = vec![Block::Para(markdown::inlines(
+            "{set:sort} {set:sig_dashes} {set:no_such}",
+        ))];
+        resolve(
+            &mut blocks,
+            &Context {
+                keymap: &keymap,
+                screens: &screens,
+                window: WINDOW,
+                config: Some(&config),
+            },
+            &settings_index(&g.pages),
+        );
+        let Block::Para(inlines) = &blocks[0] else {
+            panic!("a paragraph");
+        };
+        let Inline::Setting { target, value, .. } = &inlines[0] else {
+            panic!("a setting");
+        };
+        assert_eq!(target.as_deref(), Some("ref-configuration#sort"));
+        assert_eq!(value.as_deref(), Some("threads"));
+        assert!(g.target(0, "ref-configuration#sort").is_some());
+        let Inline::Setting { target, value, .. } = &inlines[2] else {
+            panic!("a setting");
+        };
+        assert_eq!(value, &None, "unset: no value guessed");
+        assert_eq!(
+            target.as_deref(),
+            Some("ref-configuration#signature"),
+            "the second name of a pair"
+        );
+        g.pages[0].blocks.extend(blocks);
+        let id = g.pages[0].id.clone();
+        assert_eq!(g.problems(), [format!("{id}: no setting no_such")]);
+        // A window setting is found in the window's reference.
+        assert!(g.target(0, "ref-window-configuration#look").is_some());
+    }
+
+    /// R138: every prompt's page is there, in the guide the window
+    /// builds (its screens' pages included).
+    #[test]
+    fn every_prompt_has_its_page() {
+        use crate::prompt::{KeyKind, LineKind, Prompt};
+        use rmut_session::{LineAsk, Wants};
+        let (keymap, _) = context_parts();
+        let screens: Vec<Screen> = ["files", "folders", "book"]
+            .into_iter()
+            .map(|id| Screen {
+                id,
+                title: id,
+                about: "",
+                help: "q:Back",
+            })
+            .collect();
+        let g = Guide::build(&Context {
+            keymap: &keymap,
+            screens: &screens,
+            window: WINDOW,
+            config: None,
+        });
+        let line = |kind| Prompt::line("x", String::new(), kind);
+        let mut prompts = vec![
+            Prompt::Key {
+                label: "Quit? (y/n)".into(),
+                question: "Quit?".into(),
+                kind: KeyKind::PrintPart,
+            },
+            line(LineKind::EnterCommand),
+            line(LineKind::ChangeDir { read_only: false }),
+            line(LineKind::SavePart),
+            line(LineKind::Query),
+            line(LineKind::PagerSearch),
+            line(LineKind::BrowseDir),
+            line(LineKind::Notmuch),
+        ];
+        for wants in [
+            Wants::Pattern,
+            Wants::Address,
+            Wants::Mailbox,
+            Wants::Command,
+            Wants::File,
+            Wants::Other,
+        ] {
+            prompts.push(line(LineKind::Ask {
+                what: LineAsk::Limit,
+                wants,
+            }));
+        }
+        for prompt in &prompts {
+            let page = prompt_page(prompt);
+            assert!(g.target(0, page).is_some(), "{page}");
+        }
     }
 
     /// Links resolve to a page and an anchor in it.

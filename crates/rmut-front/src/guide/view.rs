@@ -53,6 +53,15 @@ impl View {
         }
     }
 
+    /// The help at a page and a heading in it.
+    pub fn at(page: usize, anchor: Option<String>) -> View {
+        View {
+            page,
+            anchor,
+            ..View::default()
+        }
+    }
+
     /// Go to a page (and a heading in it), Back coming here again.
     pub fn open(&mut self, page: usize, anchor: Option<String>) {
         if page != self.page {

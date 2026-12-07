@@ -4169,7 +4169,8 @@ fn the_help_opens_on_f1_and_gives_the_screen_back() {
     let Mode::Guide { view, .. } = &gui.mode else {
         panic!("the help");
     };
-    assert_eq!(gui.guide.pages.pages[view.page].id, "about-help");
+    // R138: on the index, the index's page.
+    assert_eq!(gui.guide.pages.pages[view.page].id, "keys-index");
     assert_eq!(gui.guide.pages.problems(), Vec::<String>::new());
     assert!(gui.guide.pages.find("keys-compose").is_some());
     key(&mut gui, KeyCode::Esc);
@@ -4213,4 +4214,54 @@ fn the_help_opens_on_f1_and_gives_the_screen_back() {
     harness.get_by_label("Back").click();
     harness.run();
     assert_eq!(page_id(&harness), "keys-index");
+}
+
+/// R138: F1 opens the page for what is on screen: a pattern prompt
+/// the patterns, the compose menu its keys; each Preferences row with a
+/// setting links to an entry that is there, and a click on one closes
+/// the dialog and opens the help on it.
+#[test]
+fn f1_opens_the_page_for_what_is_on_screen() {
+    use egui_kittest::kittest::Queryable as _;
+    let (_dir, mut gui) = fixture(&["one"]);
+    let page_of = |gui: &Gui| match &gui.mode {
+        Mode::Guide { view, .. } => gui.guide.pages.pages[view.page].id.clone(),
+        _ => panic!("the help"),
+    };
+    press(&mut gui, "l");
+    key(&mut gui, KeyCode::F(1));
+    assert_eq!(page_of(&gui), "ref-patterns");
+    key(&mut gui, KeyCode::Esc);
+    key(&mut gui, KeyCode::Esc);
+    assert!(gui.prompt.is_none());
+    for (row, page) in [
+        ("Look", "ref-window-configuration"),
+        ("Window", "ref-window-the-window"),
+        ("Images", "ref-window-configuration"),
+        ("Terminal", "ref-window-configuration"),
+    ] {
+        gui.open_guide("about-help");
+        let target = crate::prefs_view::doc_of(row).unwrap();
+        let at = gui.guide.pages.target(0, target);
+        assert!(at.is_some(), "{row}: {target}");
+        assert_eq!(gui.guide.pages.pages[at.unwrap().0].id, page);
+        gui.close_guide();
+    }
+    gui.prefs = Some(crate::app::Prefs::from_config(&gui.session.config));
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(1100.0, 700.0));
+    harness.run();
+    harness.get_by_label("Look").click();
+    harness.run();
+    harness.run();
+    assert!(harness.state().prefs.is_none(), "the dialog closed");
+    let state = harness.state();
+    let Mode::Guide { view, .. } = &state.mode else {
+        panic!("the help");
+    };
+    assert_eq!(
+        state.guide.pages.pages[view.page].id,
+        "ref-window-configuration"
+    );
+    assert_eq!(view.anchor.as_deref().unwrap_or("look"), "look");
 }

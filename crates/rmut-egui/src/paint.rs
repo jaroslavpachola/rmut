@@ -604,11 +604,20 @@ fn draw_prefs(gui: &mut Gui, root: &mut egui::Ui) {
         {
             prefs.reset();
         }
-        gui.prefs_frame(root.ctx(), asked.close || should_close);
+        // A setting's name clicked: the dialog closes (its changes
+        // kept, as closing keeps them) and the help opens on it.
+        gui.prefs_frame(
+            root.ctx(),
+            asked.close || should_close || asked.help.is_some(),
+        );
+        if let Some(target) = asked.help {
+            gui.open_guide(target);
+        }
         return;
     }
     let mut reset = false;
     let mut close = false;
+    let mut help = false;
     let response = egui::Modal::new(egui::Id::unique("prefs")).show(root.ctx(), |ui| {
         ui.set_width(380.0);
         ui.heading("Preferences");
@@ -698,12 +707,22 @@ fn draw_prefs(gui: &mut Gui, root: &mut egui::Ui) {
             if ui.button("Close").clicked() {
                 close = true;
             }
+            if ui
+                .button("Help")
+                .on_hover_text("the window's settings in the help")
+                .clicked()
+            {
+                help = true;
+            }
         });
     });
     if reset && let Some(prefs) = gui.prefs.as_mut() {
         prefs.reset();
     }
-    gui.prefs_frame(root.ctx(), close || response.should_close());
+    gui.prefs_frame(root.ctx(), close || help || response.should_close());
+    if help {
+        gui.open_guide("ref-window-configuration");
+    }
 }
 
 /// The About box.

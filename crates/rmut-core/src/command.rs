@@ -855,6 +855,32 @@ fn query(cfg: &mut Config, name: &str) -> Result<String, String> {
     Ok(text)
 }
 
+/// R138: a setting's value as the configuration has it, for the
+/// help: None when it is not one `set` knows, and when the
+/// configuration leaves an optional one unset, whose value in force
+/// is a default this table does not know.
+pub fn value_set(cfg: &Config, name: &str) -> Option<String> {
+    let mut cfg = cfg.clone();
+    match slot(&mut cfg, name)? {
+        Slot::Text(field) => field.clone().filter(|v| !v.is_empty()),
+        Slot::Quad(field) => field.map(|q| q.as_str().to_string()),
+        Slot::Flag(field) => Some(yes_no(*field)),
+        Slot::FlagOpt(field) => field.map(yes_no),
+        Slot::Num16(field) => Some(field.to_string()),
+        Slot::NumUsize(field) => Some(field.to_string()),
+        Slot::NumU64(field) => Some(field.to_string()),
+        Slot::NumU64Opt(field) => field.map(|n| n.to_string()),
+        Slot::NumI64Opt(field) => field.map(|n| n.to_string()),
+    }
+}
+
+fn yes_no(on: bool) -> String {
+    match on {
+        true => "yes".into(),
+        false => "no".into(),
+    }
+}
+
 fn flag_text(name: &str, on: bool) -> String {
     if on {
         name.to_string()
@@ -970,6 +996,22 @@ fn rule(pattern: &str, fg: String, bg: String) -> ColorRule {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// R138: the help shows a setting's value only where it is known:
+    /// set in the configuration, or a plain number or flag; an
+    /// optional one left unset shows nothing.
+    #[test]
+    fn a_value_set_is_shown_and_a_default_is_not_guessed() {
+        let mut cfg = Config::default();
+        assert_eq!(value_set(&cfg, "wrap_search"), None);
+        assert_eq!(value_set(&cfg, "sort"), None);
+        assert_eq!(value_set(&cfg, "no_such_setting"), None);
+        cfg.mail.wrap_search = Some(false);
+        cfg.index.sort = Some("threads".into());
+        assert_eq!(value_set(&cfg, "wrap_search").as_deref(), Some("no"));
+        assert_eq!(value_set(&cfg, "sort").as_deref(), Some("threads"));
+        assert!(value_set(&cfg, "pager_index_lines").is_some());
+    }
 
     fn one(line: &str) -> Command {
         let mut cmds = parse(line).expect("parses");

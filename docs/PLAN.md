@@ -4819,7 +4819,7 @@ Goal: H4 and H5 of "The window's help". The reference the help links
 to is the man pages themselves, so a setting stays documented once;
 F1 opens the page about what is on screen.
 
-- [ ] rmut.1 and rmut-egui.1 built into `rmut-front` (symlinks in the
+- [x] rmut.1 and rmut-egui.1 built into `rmut-front` (symlinks in the
       crate to `docs/`, which `cargo package` follows) and read by a
       roff subset of our own (`.SH`, `.SS`, `.TP`, `.PP`, `.br`,
       `.nf`/`.fi`, `.RS`/`.RE`, `.IP`, the font macros, and the escapes
@@ -4828,18 +4828,34 @@ F1 opens the page about what is on screen.
       drawn (`\(em` reads as a hyphen), no glyph the classic look's
       font lacks (`\(->` reads `>`). A test that every section with
       a title is a page and every page resolves
-- [ ] `{set:NAME}` in a page links to the setting's entry, and says its
+      Done: `guide::roff` (`Manual`, `pages`), `Block::Term` drawn as
+      a term over its indented text; 13 pages from rmut.1 and 6 from
+      rmut-egui.1 under Reference, ids `ref-SECTION` and
+      `ref-window-SECTION`. A term's anchor is its first name, and a
+      later one taken on the page gets `-2`. `cargo package` lists
+      both man pages in rmut-front
+- [x] `{set:NAME}` in a page links to the setting's entry, and says its
       value when the configuration sets one; a setting with no entry
       is a problem. The value is never guessed: an option the
       configuration leaves unset says nothing (`set NAME?` reads an
       unset yes-by-default flag as no; see Still open)
-- [ ] F1 opens the page for what is on screen: each screen's keys, a
+      Done: `rmut_core::command::value_set` (the value of a `set`
+      option the configuration has, a plain number or flag, never an
+      unset optional's guess); every name of an entry's term is a
+      setting there ("sent, postponed"). Found: some options have no
+      entry of their own (`wrap_search` is told only under the keys),
+      so a page can link only those that do
+- [x] F1 opens the page for what is on screen: each screen's keys, a
       pattern prompt the patterns, an address prompt completing, the
       `:` prompt the commands, a one-key question the questions; the
       Preferences dialog's setting names open their `[gui]` entry
       (the dialog closing, its changes kept). Front test for the
       prompt pages, kittests for F1 on a screen and on Preferences
-- [ ] rmut-egui.1 says so
+      Done: `guide::prompt_page`, `Gui::guide_page_here`; the modern
+      dialog's names are links (`prefs_view::doc_of`), the classic
+      dialog a Help button. R137's kittest now expects the index's
+      page on F1 over the index, as this round means
+- [x] rmut-egui.1 says so
 
 ## R137: a help viewer and the keys in it (done, 2.41.0; asked for by name, 2026-12-07)
 

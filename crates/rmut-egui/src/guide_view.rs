@@ -208,7 +208,7 @@ pub fn draw(gui: &mut Gui, ui: &mut egui::Ui, look: &Look, size: f32) {
                     ui.add_space(look.space[1]);
                     for block in &page.blocks {
                         let rect = draw_block(ui, look, size, block, &mut click);
-                        if let (Block::Heading { anchor: a, .. }, Some(wanted)) = (block, &anchor)
+                        if let (Some(a), Some(wanted)) = (block.anchor(), &anchor)
                             && a == wanted
                         {
                             ui.scroll_to_rect(rect, Some(egui::Align::TOP));
@@ -336,6 +336,37 @@ fn draw_block(
             ui.add_space(look.space[1]);
             response.rect
         }
+        Block::Term { term, body, .. } => {
+            let top = ui.cursor().min;
+            ui.add_space(look.space[0]);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                for inline in term {
+                    match inline {
+                        Inline::Strong(t) | Inline::Text(t) | Inline::Em(t) => {
+                            ui.label(
+                                RichText::new(t)
+                                    .monospace()
+                                    .size(size * 0.95)
+                                    .color(look.accent),
+                            );
+                        }
+                        other => inlines_in(ui, look, size, std::slice::from_ref(other), click),
+                    }
+                }
+            });
+            ui.horizontal_top(|ui| {
+                ui.add_space(look.space[3]);
+                ui.vertical(|ui| {
+                    for para in body {
+                        wrapped(ui, look, size, para, click);
+                        ui.add_space(look.space[0]);
+                    }
+                });
+            });
+            ui.add_space(look.space[0]);
+            egui::Rect::from_min_max(top, ui.cursor().min)
+        }
         Block::Table { head, rows } => {
             let columns = head.len().max(rows.first().map_or(0, Vec::len)).max(1);
             let id = ui.next_auto_id();
@@ -453,8 +484,39 @@ fn inlines_in(
                     RichText::new(name)
                         .monospace()
                         .size(size * 0.9)
-                        .color(look.accent),
+                        .color(look.error),
                 );
+            }
+            Inline::Setting {
+                name,
+                target,
+                value,
+            } => {
+                let text = RichText::new(name)
+                    .monospace()
+                    .size(size * 0.9)
+                    .color(look.accent);
+                match target {
+                    Some(target) => {
+                        if ui
+                            .link(text)
+                            .on_hover_text("the setting in the reference")
+                            .clicked()
+                        {
+                            *click = Some(Click::Follow(target.clone()));
+                        }
+                    }
+                    None => {
+                        ui.label(text);
+                    }
+                }
+                if let Some(value) = value {
+                    ui.label(
+                        RichText::new(format!(" (yours: {value})"))
+                            .size(size * 0.9)
+                            .color(look.weak),
+                    );
+                }
             }
         }
     }

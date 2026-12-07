@@ -35,20 +35,48 @@ pub(crate) fn window_keys() -> Vec<rmut_front::palette::Extra> {
 }
 
 impl Gui {
-    /// The help on `page` (its id), over whatever is open. Open
-    /// already, it goes to that page.
-    pub(crate) fn open_guide(&mut self, page: &str) {
+    /// The help's page for what is on screen (R138): the open
+    /// question's, else the screen's.
+    pub(crate) fn guide_page_here(&self) -> String {
+        if let Some(prompt) = &self.prompt {
+            return rmut_front::guide::prompt_page(prompt).to_string();
+        }
+        match &self.mode {
+            Mode::Index | Mode::Help { .. } => "keys-index",
+            Mode::Pager(_) => "keys-pager",
+            Mode::Folders(_) => "keys-folders",
+            Mode::Attach { .. } | Mode::Image { .. } => "keys-attach",
+            Mode::Compose { .. } => "keys-compose",
+            Mode::Postponed { .. } => "keys-postponed",
+            Mode::Query { .. } => "keys-book",
+            Mode::Urls { .. } => "keys-urls",
+            Mode::Edit { .. } | Mode::NvimEdit => "keys-editor",
+            Mode::Files { .. } => "keys-files",
+            Mode::Triage { .. } => "keys-triage",
+            Mode::Guide { .. } => "about-help",
+        }
+        .to_string()
+    }
+
+    /// The help on `target` (`page` or `page#anchor`), over whatever
+    /// is open; open already, it goes there. A target that is not
+    /// there opens the first page.
+    pub(crate) fn open_guide(&mut self, target: &str) {
         let window = window_keys();
         let screens = crate::paint::guide_screens();
         self.guide.pages = Guide::build(&Context {
             keymap: &self.keymap,
             screens: &screens,
             window: &window,
+            config: Some(&self.session.config),
         });
+        let (page, anchor) = self
+            .guide
+            .pages
+            .target(0, target)
+            .unwrap_or((self.guide.pages.find("about-help").unwrap_or(0), None));
         if let Mode::Guide { view, .. } = &mut self.mode {
-            if let Some(at) = self.guide.pages.find(page) {
-                view.open(at, None);
-            }
+            view.open(page, anchor);
             return;
         }
         self.palette = None;
@@ -57,7 +85,7 @@ impl Gui {
         let prompt = self.prompt.take().map(Box::new);
         self.guide.drawn = None;
         self.mode = Mode::Guide {
-            view: View::new(&self.guide.pages, page),
+            view: View::at(page, anchor),
             back: Box::new(back),
             prompt,
         };

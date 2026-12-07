@@ -1032,7 +1032,8 @@ impl Gui {
             && !self.about
             && !matches!(self.mode, Mode::NvimEdit)
         {
-            self.open_guide("about-help");
+            let here = self.guide_page_here();
+            self.open_guide(&here);
             return;
         }
         // The command palette has the keyboard while it is open; it
