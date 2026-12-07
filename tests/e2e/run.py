@@ -2023,6 +2023,31 @@ imap_tls = false
     assert not any("BODY.PEEK[]" in c.upper() for c in imap.commands), imap.commands
     assert not any("STORE" in c.upper() for c in imap.commands), imap.commands
 
+    # R134: a Sent folder past the 500 headers a first open mirrors:
+    # the oldest message's recipient is learned too.
+    big = FakeImap()
+    for uid in range(1, 521):
+        big.add(uid, {"\\Seen"}, (
+            f"From: alex@example.com\r\nTo: p{uid}@example.com\r\n"
+            f"Subject: bulk {uid}\r\nDate: Mon, 2 Mar 2026 10:00:00 +0000\r\n"
+            f"Message-ID: <b{uid}@remote>\r\n\r\nbody\r\n"))
+    big.start()
+    with open(cfg, "a") as f:
+        f.write(f"""
+[[accounts]]
+name = "big"
+user = "jane"
+auth = "xoauth2"
+token_command = "echo test-token"
+imap_host = "127.0.0.1"
+imap_port = {big.port}
+imap_tls = false
+""")
+    proc = rmut(["--learn-addresses", "-f", "imap:big/Sent"])
+    assert proc.returncode == 0, proc.stderr
+    assert b"from 520 message(s)" in proc.stderr, proc.stderr
+    assert "p1@example.com" in entries() and "p520@example.com" in entries()
+
     md = make_maildir(tmp, "md")
     write_msgs(md, ["jane"])
     r = Rmut(md, env)

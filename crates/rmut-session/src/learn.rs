@@ -29,6 +29,9 @@ impl Session {
             .config
             .address_history_path()
             .context("address_history is off: nothing is kept")?;
+        // A big IMAP folder's first open has only its newest headers
+        // (R134).
+        self.fetch_every_header()?;
         let me = self.me();
         // address (lowercase) -> (name, address, count, last)
         let mut seen: std::collections::HashMap<String, (String, String, u32, i64)> =

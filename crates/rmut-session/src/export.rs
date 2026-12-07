@@ -72,6 +72,25 @@ impl Format {
 }
 
 impl Session {
+    /// Every message's headers here, for a run with no screen: what
+    /// the open left running goes first (one connection, one
+    /// conversation), then the headers a huge folder's first open left
+    /// to the background backfill, which only the screen runs; without
+    /// this an export or a learning pass would end at the newest 500
+    /// without a word.
+    pub fn fetch_every_header(&mut self) -> Result<()> {
+        self.settle();
+        if let Backend::Imap { imap, .. } = &mut self.backend {
+            let uids = imap.take_backfill();
+            if !uids.is_empty() {
+                imap.blocking(Job::FetchHeaders(uids))
+                    .map_err(|err| anyhow!("cannot fetch the message headers: {err:#}"))?;
+                self.rescan();
+            }
+        }
+        Ok(())
+    }
+
     /// The messages `pattern` matches, in the index's order, as
     /// records. `all` (or an empty pattern) takes every message, as a
     /// limit does. IMAP bodies not yet cached are fetched first; one
@@ -81,21 +100,7 @@ impl Session {
     /// difference between the cache and the whole folder's mail.
     pub fn export(&mut self, pattern: &str, bodies: bool) -> Result<Vec<Record>> {
         let pattern = pattern.trim();
-        // Whatever the open left running goes first: one connection,
-        // one conversation.
-        self.settle();
-        // A huge folder's first open mirrors only its newest headers
-        // and leaves the rest to a background backfill, which the TUI
-        // runs and this never does: fetch them here, or the export
-        // would end at the window without a word.
-        if let Backend::Imap { imap, .. } = &mut self.backend {
-            let uids = imap.take_backfill();
-            if !uids.is_empty() {
-                imap.blocking(Job::FetchHeaders(uids))
-                    .map_err(|err| anyhow!("cannot fetch the message headers: {err:#}"))?;
-                self.rescan();
-            }
-        }
+        self.fetch_every_header()?;
         if pattern.is_empty() || pattern == "all" {
             self.limit = None;
         } else {

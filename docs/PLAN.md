@@ -4630,7 +4630,7 @@ struck through in the modern one.
       and struck through. Both tests failed on the old code (the
       functions were missing)
 
-## R134: learning from all of a big Sent folder (found 2026-12-07)
+## R134: learning from all of a big Sent folder (done, unreleased; found 2026-12-07)
 
 Goal: found while helping set up the address history: a first open of
 an IMAP folder mirrors only its newest headers (500) and leaves the
@@ -4639,9 +4639,12 @@ fetches the rest before it reads (R106); `--learn-addresses` (R130)
 does not, so on a big IMAP Sent folder it learns from the newest 500
 messages and says nothing of the rest.
 
-- [ ] `--learn-addresses` fetches every header first, as `--export`
+- [x] `--learn-addresses` fetches every header first, as `--export`
       does, through one session call both use. An e2e scenario over a
       Sent folder past the 500, failing on the old code
+      Done: `Session::fetch_every_header`, export's step moved out.
+      `learn_addresses` now has a 520-message IMAP Sent folder; on the
+      old code it learned "500 address(es) from 500 message(s)"
 
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 
