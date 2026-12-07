@@ -4813,7 +4813,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R140: try it, a welcome, one search, nothing left out (done, unreleased; asked for by name, 2026-12-07)
+## R140: try it, a welcome, one search, nothing left out (done, 2.44.0; asked for by name, 2026-12-07)
 
 Goal: H6 to H9 of "The window's help", the last of it.
 
@@ -5803,6 +5803,18 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.44.0 (released 2026-12-07)
+
+- The help's pages have Try it buttons (R140): one press leaves the
+  help and runs what the page teaches (a search, the limit, the
+  address book, Preferences), on the screen you came from.
+- The window says hello: the first start offers a short welcome, and
+  after an update a card with what is new since the version you last
+  ran. All the release notes are in the help under About, What's new.
+  `[gui] welcome = false` turns the card off.
+- The command palette finds the help's pages too: type what you want
+  to do, and the pages about it are listed after the commands.
 
 ## 2.43.0 (released 2026-12-07)
 
