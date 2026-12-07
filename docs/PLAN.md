@@ -4761,14 +4761,14 @@ Decisions, proposed with it (to confirm when H0 is picked up):
       filter). Made from the keymap and the window's tables, so a
       `bind` shows. `?` still opens the cheat sheet; it gains a "more
       in the help" link
-- [ ] H2: getting started (M), about six pages: what rmut is (mutt's
+- [x] H2: getting started (M), as R139, about six pages: what rmut is (mutt's
       index and pager in a window, the classic and modern looks), the
       parts of the window, a first account (the config file, IMAP and
       SMTP, a password command, `--import-muttrc` for a mutt user),
       reading (open, move, threads, flags, the pager), writing
       (compose, reply, forward, attach, send, postpone, undo send),
       finding (search, limit, the quick filter, patterns in brief)
-- [ ] H3: how to (L), a page a task, about twenty: tag and act on
+- [x] H3: how to (L), as R139, a page a task, about twenty: tag and act on
       many; save, copy and file mail; delete, purge and the trash;
       undo; labels and flags; the address book, aliases and the
       address history; several identities and hooks; IMAP offline
@@ -4812,6 +4812,29 @@ Decisions, proposed with it (to confirm when H0 is picked up):
 - Order, if all are wanted: H0, then H1 and H4 (both made from what
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
+
+## R139: getting started and how to (done, unreleased; asked for by name, 2026-12-07)
+
+Goal: H2 and H3 of "The window's help": the pages that teach, written
+for a reader, every fact taken from the man pages or the code (a
+feature not there is not written about), keys and settings never
+spelled out but named (`{key:..}`, `{set:..}`), so the check holds
+them to what exists.
+
+- [ ] Getting started, six pages: welcome (what rmut is, the two
+      looks), the parts of the window, setting up your mail (the
+      config file, an IMAP and SMTP account, a password command,
+      importing a muttrc), reading, writing, finding
+- [ ] How to, twenty pages: tag and act on many; threads; save, copy
+      and file; delete, purge and the trash; undo; flags and labels;
+      attachments in and out; the address book, aliases and the
+      history; identities and hooks; IMAP offline and new mail;
+      mailing lists; HTML mail and images; PGP; notmuch; triage; keys
+      and macros; colors and the look; the editor; printing; the
+      command line and mailto:
+- [ ] Each page reviewed against its sources; the guide's check
+      passes over all of them; the search finds a task by its words
+      (a test with a few: "attach a file", "undo", "encrypt")
 
 ## R138: the man pages in the help, and help where you are (done, 2.42.0; asked for by name, 2026-12-07)
 
