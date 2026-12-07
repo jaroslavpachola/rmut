@@ -4381,7 +4381,7 @@ is Enter, which answers the prompt early and runs the rest as keys
       out of Mailbox. After R129, which stops the menus typing into an
       open prompt
 
-## R129: the pointer typing into an open prompt (found 2026-12-07)
+## R129: the pointer typing into an open prompt (done, unreleased; found 2026-12-07)
 
 Goal: found while weighing an Edit menu. In the window every pointer
 action that runs a function does it by queueing its keys
@@ -4394,16 +4394,25 @@ into its query the same way, as the palette has no backdrop and the
 menu bar stays clickable. The modern look's yes/no dialog answers its
 prompt through the same `click`, and must keep doing so.
 
-- [ ] While a prompt is open the menus' key items are greyed out,
+- [x] While a prompt is open the menus' key items are greyed out,
       saying why on hover, and a click that queues keys (the hint
       strip, the compose buttons, a row's double click or Ctrl+click)
       is refused with a note; a click on a row does not move the
       selection under the prompt either. The yes/no dialog answers by
       a path of its own. Window tests: Reply at an open To, a double
       click at an open prompt, and the dialog still answering
-- [ ] A click that queues keys while the palette is open closes the
+      Done: `Gui::click` and `click_row` refuse under a prompt with
+      "answer the prompt first (Esc cancels it)", the same words the
+      greyed-out items give on hover; the menu bar's chrome
+      (Preferences, About) stays on. The question dialog queues its
+      answer through `Gui::answer`, and the existing dialog test still
+      quits and stays by click. The window test failed on the old
+      code with "janer" in To
+- [x] A click that queues keys while the palette is open closes the
       palette first, as a click elsewhere closes any popup, and then
       runs. A window test: a menu item with the palette open
+      Done in `click` and `click_row`; the test failed on the old code
+      with the palette still open and the key in its query
 
 ## R119: what is left after R118 (done, 2.29.1 and 2.29.2)
 

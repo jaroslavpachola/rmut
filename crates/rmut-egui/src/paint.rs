@@ -576,7 +576,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
         crate::chrome::toast(&ctx, gui, &look, size, footer_height, chips);
         crate::chrome::command_bar(&ctx, gui, &look, size, footer_height);
         if let Some(keys) = crate::chrome::question_dialog(&ctx, gui, &look, size) {
-            gui.click(&keys);
+            gui.answer(&keys);
         }
     }
     if gui.palette.is_some() {
@@ -1929,15 +1929,24 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
             session.sort == key && (key == SortKey::Threads || session.sort_rev == rev),
         )
     };
+    // Under an open prompt an item's keys would be typed into it:
+    // every key item is off, saying why (the window's chrome is not).
+    let prompt_open = gui.prompt.is_some();
+    let item_in =
+        |target: &mut Option<&'static str>, ui: &mut egui::Ui, label, keys, state: ItemState| {
+            let state = match prompt_open {
+                true => ItemState {
+                    off: Some(crate::app::PROMPT_FIRST),
+                    ..state
+                },
+                false => state,
+            };
+            if menu_item_in(ui, label, keys, state) {
+                *target = Some(keys);
+            }
+        };
     let item = |target: &mut Option<&'static str>, ui: &mut egui::Ui, label, keys| {
-        if menu_item(ui, label, keys) {
-            *target = Some(keys);
-        }
-    };
-    let item_in = |target: &mut Option<&'static str>, ui: &mut egui::Ui, label, keys, state| {
-        if menu_item_in(ui, label, keys, state) {
-            *target = Some(keys);
-        }
+        item_in(target, ui, label, keys, ItemState::ON);
     };
     egui::MenuBar::new().ui(ui, |ui| {
         ui.menu_button("Mailbox", |ui| {

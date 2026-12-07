@@ -3755,6 +3755,93 @@ fn copy_and_cut_take_the_prompt_line() {
     assert_eq!(frame_copies(&ctx, &mut gui, vec![Event::Copy]), ["prefer"]);
 }
 
+/// R129: a pointer action runs by queueing its keys, and with a
+/// prompt open they went into it: Message › Reply at To typed an `r`,
+/// a double click on a row (Enter) answered the prompt, a click moved
+/// the selection under it. Now the menus' key items are off while a
+/// prompt is open and a click that queues keys is refused with a note.
+#[test]
+fn a_click_never_types_into_an_open_prompt() {
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    let (_dir, mut gui) = fixture(&["one", "two"]);
+    press(&mut gui, "m");
+    press(&mut gui, "jane");
+    let ctx = eframe::egui::Context::default();
+    gui.click("r");
+    frame_commands(&ctx, &mut gui, Vec::new());
+    assert_eq!(prompt_text(&gui), "jane", "nothing typed");
+    gui.click("<enter>");
+    frame_commands(&ctx, &mut gui, Vec::new());
+    assert_eq!(prompt_text(&gui), "jane", "nothing answered");
+    let sel = gui.session.sel;
+    gui.click_row(1 - sel);
+    assert_eq!(gui.session.sel, sel, "the selection stays under the prompt");
+    assert_eq!(
+        gui.notice().unwrap().text(),
+        "answer the prompt first (Esc cancels it)"
+    );
+    // The menus say so: their key items are off, the window's own
+    // chrome (About) is not.
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 500.0));
+    harness.run();
+    let disabled = |harness: &egui_kittest::Harness<'_, Gui>, label: &str| {
+        harness
+            .query_all_by_label_contains(label)
+            .find(|n| {
+                n.accesskit_node()
+                    .label()
+                    .is_some_and(|l| l == label || l.starts_with(&format!("{label} ")))
+            })
+            .expect(label)
+            .accesskit_node()
+            .is_disabled()
+    };
+    harness.get_by_label("Message").click();
+    harness.run();
+    assert!(disabled(&harness, "Reply"), "Reply off under a prompt");
+    // Esc closes the menu and cancels the prompt; the menus are back.
+    for _ in 0..2 {
+        harness.key_press(eframe::egui::Key::Escape);
+        harness.run();
+    }
+    assert!(harness.state().prompt.is_none());
+    harness.get_by_label("Mailbox").click();
+    harness.run();
+    assert!(!disabled(&harness, "Open…"));
+    // The window's own chrome stays on under a prompt.
+    harness.key_press(eframe::egui::Key::Escape);
+    harness.run();
+    harness
+        .state_mut()
+        .handle_keys(vec![KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE)]);
+    harness.run();
+    assert!(harness.state().prompt.is_some());
+    harness.get_by_label("Mailbox").click();
+    harness.run();
+    assert!(disabled(&harness, "Open…"));
+    assert!(!disabled(&harness, "Preferences…"), "chrome stays on");
+}
+
+/// R129: with the palette open, a click that queues keys typed them
+/// into its query (it has no backdrop, the menu bar stays live). A
+/// click elsewhere closes the palette, as it closes any popup, and the
+/// keys run.
+#[test]
+fn a_click_closes_the_palette_and_runs() {
+    let (_dir, mut gui) = fixture(&["one", "two"]);
+    gui.handle_keys(vec![KeyEvent::new(
+        KeyCode::Char('P'),
+        KeyModifiers::CONTROL,
+    )]);
+    assert!(gui.palette.is_some());
+    let sel = gui.session.sel;
+    gui.click(if sel == 0 { "j" } else { "k" });
+    frame_commands(&eframe::egui::Context::default(), &mut gui, Vec::new());
+    assert!(gui.palette.is_none(), "the palette closed");
+    assert_ne!(gui.session.sel, sel, "and the key moved the cursor");
+}
+
 /// The embedded nvim gets a paste (as `nvim_paste`), and Ctrl+C,
 /// which egui sends as `Copy` alone: without it, `:wq` would be typed
 /// into the text and nvim would never leave. Skipped where nvim is

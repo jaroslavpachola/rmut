@@ -961,17 +961,47 @@ impl Gui {
             });
             return;
         }
-        // A menu item is its keys, for the index: never typed into
-        // the filter bar.
+        // The keys go where the keyboard is, and under an open
+        // prompt that is the prompt: a menu's Reply would type an `r`
+        // into To, a double click would answer it. The menus grey
+        // their key items out meanwhile; anything else is refused.
+        if self.prompt_first() {
+            return;
+        }
+        // A click elsewhere closes the palette, as it closes any
+        // popup, and a menu item is its keys for the index: never
+        // typed into the palette's query or the filter bar.
+        self.palette = None;
         self.quick.focused = false;
+        self.answer(keys);
+    }
+
+    /// The modern look's question dialog: a button is its answer's
+    /// key, for the prompt it stands for.
+    pub fn answer(&mut self, keys: &str) {
         if let Some(seq) = parse_sequence(keys) {
             self.pending_keys.extend(seq);
         }
     }
 
+    /// Whether a prompt is open, which a pointer action must leave
+    /// alone; the note says why nothing happened.
+    fn prompt_first(&mut self) -> bool {
+        if self.prompt.is_none() {
+            return false;
+        }
+        self.note(PROMPT_FIRST);
+        true
+    }
+
     /// Select by index-row position (a click on the row): the keys go
-    /// back to the list, as in any mail window.
+    /// back to the list, as in any mail window. Not under an open
+    /// prompt, which may be about the selected message.
     pub fn click_row(&mut self, vi: usize) {
+        if self.prompt_first() {
+            return;
+        }
+        self.palette = None;
         self.quick.focused = false;
         self.session.select(vi);
     }
@@ -1531,6 +1561,10 @@ pub(crate) enum ZoomStep {
     Out,
     Reset,
 }
+
+/// What a pointer action under an open prompt says, and what the
+/// menus' key items say on hover meanwhile.
+pub(crate) const PROMPT_FIRST: &str = "answer the prompt first (Esc cancels it)";
 
 /// The window's own palette entries: what its menus do that no mail
 /// function does.
