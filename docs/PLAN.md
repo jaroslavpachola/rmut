@@ -4708,7 +4708,7 @@ Each item is picked up only as asked; the decision of R130 stands
 - Order, if all are wanted: K1 and K2 first (they make the rest
   visible), then K3, then K4 to K7 as asked
 
-## R136: an address book on Q (done, unreleased; asked for by name, 2026-12-07)
+## R136: an address book on Q (done, 2.40.0; asked for by name, 2026-12-07)
 
 Goal: K2 of "Known addresses, done well": a place to see, use and
 correct what rmut knows about addresses. Today `Q` is mutt's query
@@ -5485,6 +5485,17 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.40.0 (released 2026-12-07)
+
+- An address book on `Q` (R136). It no longer needs a
+  `query_command`: it lists your aliases and the people you have
+  written to that the query matches (Enter on an empty query lists
+  them all), then `query_command`'s answers when you have one. Each
+  row says whether it is an alias and how many messages went to it.
+- In the list, Enter or `m` writes to the entry, `a` makes an alias
+  of it, and `d` forgets an address (a typo once sent stops coming
+  back at Tab) or removes an alias, after asking.
 
 ## 2.39.0 (released 2026-12-07)
 
