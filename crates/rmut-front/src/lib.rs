@@ -21,6 +21,7 @@ pub mod palette;
 pub mod prompt;
 pub mod quick;
 pub mod signals;
+pub mod start;
 pub mod status;
 pub mod style;
 pub mod theme;

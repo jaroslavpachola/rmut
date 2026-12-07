@@ -578,100 +578,11 @@ fn expand_tilde(input: &str) -> PathBuf {
     PathBuf::from(input)
 }
 
-/// Where a mailbox may be found when none was given, in the order
-/// rmut tries them. Split out from the environment so it can be
-/// tested against a directory of its own.
-struct MailEnv {
-    home: Option<PathBuf>,
-    mail: Option<String>,
-    user: Option<String>,
-}
-
-impl MailEnv {
-    fn current() -> MailEnv {
-        MailEnv {
-            home: std::env::var("HOME").ok().map(PathBuf::from),
-            mail: std::env::var("MAIL").ok().filter(|m| !m.is_empty()),
-            user: std::env::var("USER").ok().filter(|u| !u.is_empty()),
-        }
-    }
-}
-
+/// The mailbox to open with nothing named: the configured ones, then
+/// where mutt looks (`rmut_front::start`, shared with the window).
 fn default_mailbox(config: &rmut_core::config::Config) -> Result<String> {
-    find_default_mailbox(config, &MailEnv::current())
-}
-
-/// The mailbox rmut opens with nothing on the command line: the
-/// configured ones first, then where mutt looks. A maildir is one
-/// with `cur/`; a directory of maildirs answers with its inbox, since
-/// that is what "~/Mail" usually is; an mbox is any existing file,
-/// which is what $MAIL and /var/mail/$USER classically are.
-fn find_default_mailbox(config: &rmut_core::config::Config, env: &MailEnv) -> Result<String> {
-    let mut tried: Vec<String> = Vec::new();
-    let maildir = |path: PathBuf, tried: &mut Vec<String>| -> Option<String> {
-        if path.join("cur").is_dir() {
-            return Some(path.display().to_string());
-        }
-        // A directory of maildirs (mutt's $folder): take its inbox.
-        for name in ["inbox", "INBOX", "Inbox"] {
-            let inbox = path.join(name);
-            if inbox.join("cur").is_dir() {
-                return Some(inbox.display().to_string());
-            }
-        }
-        tried.push(path.display().to_string());
-        None
-    };
-    for mailbox in &config.mail.mailboxes {
-        if mailbox.starts_with("imap:") {
-            return Ok(mailbox.clone());
-        }
-        if let Some(found) = maildir(expand_tilde(mailbox), &mut tried) {
-            return Ok(found);
-        }
-    }
-    if let Some(folder) = &config.mail.folder {
-        if folder.starts_with("imap:") {
-            return Ok(folder.clone());
-        }
-        if let Some(found) = maildir(expand_tilde(folder), &mut tried) {
-            return Ok(found);
-        }
-    }
-    // $MAIL is classically an mbox file, and rmut reads those too.
-    if let Some(mail) = &env.mail {
-        let path = expand_tilde(mail);
-        if path.is_file() {
-            return Ok(mail.clone());
-        }
-        if let Some(found) = maildir(path, &mut tried) {
-            return Ok(found);
-        }
-    }
-    if let Some(home) = &env.home {
-        for name in ["Maildir", "Mail", "mail"] {
-            if let Some(found) = maildir(home.join(name), &mut tried) {
-                return Ok(found);
-            }
-        }
-    }
-    if let Some(user) = &env.user {
-        for dir in ["/var/mail", "/var/spool/mail"] {
-            let spool = PathBuf::from(dir).join(user);
-            if spool.is_file() {
-                return Ok(spool.display().to_string());
-            }
-            tried.push(spool.display().to_string());
-        }
-    }
-    bail!(
-        "no mailbox found. Give one (rmut ~/Mail/inbox), set [mail] mailboxes \
-         in ~/.config/rmut/config.toml, or point $MAIL at one.\n\
-         Looked in: {}\n\
-         A maildir is a directory with cur/, new/ and tmp/ in it:\n\
-         \tmkdir -p ~/Mail/inbox/{{cur,new,tmp}} && rmut ~/Mail/inbox\n{USAGE}",
-        tried.join(", ")
-    );
+    rmut_front::start::default_mailbox(config, "rmut")
+        .map_err(|err| anyhow::anyhow!("{err}\n{USAGE}"))
 }
 
 #[cfg(test)]
@@ -758,63 +669,5 @@ mod tests {
         config.mail.sent = Some("/home/jane/Mail/Sent".into());
         assert_eq!(learn_spec(&config, None).unwrap(), "/home/jane/Mail/Sent");
         assert_eq!(learn_spec(&config, Some("=Old")).unwrap(), "=Old");
-    }
-
-    fn maildir(at: &std::path::Path) {
-        for sub in ["cur", "new", "tmp"] {
-            std::fs::create_dir_all(at.join(sub)).unwrap();
-        }
-    }
-
-    #[test]
-    fn default_mailbox_looks_where_mutt_looks() {
-        let tmp = tempfile::tempdir().unwrap();
-        let home = tmp.path().join("home");
-        std::fs::create_dir_all(&home).unwrap();
-        let env = |mail: Option<&str>| MailEnv {
-            home: Some(home.clone()),
-            mail: mail.map(String::from),
-            user: Some("nobody".into()),
-        };
-        let cfg = rmut_core::config::Config::default();
-
-        // Nothing at all: an error naming what was tried.
-        let err = find_default_mailbox(&cfg, &env(None))
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("no mailbox found"), "{err}");
-        assert!(err.contains("Maildir"), "{err}");
-
-        // ~/Mail is a directory of maildirs (mutt's $folder): its
-        // inbox is the answer.
-        maildir(&home.join("Mail/inbox"));
-        assert_eq!(
-            find_default_mailbox(&cfg, &env(None)).unwrap(),
-            home.join("Mail/inbox").display().to_string()
-        );
-
-        // ~/Maildir, being a maildir itself, comes first.
-        maildir(&home.join("Maildir"));
-        assert_eq!(
-            find_default_mailbox(&cfg, &env(None)).unwrap(),
-            home.join("Maildir").display().to_string()
-        );
-
-        // $MAIL wins over both, and may be an mbox file.
-        let spool = tmp.path().join("spool");
-        std::fs::write(&spool, "From x\n").unwrap();
-        let spool = spool.display().to_string();
-        assert_eq!(
-            find_default_mailbox(&cfg, &env(Some(&spool))).unwrap(),
-            spool
-        );
-
-        // A configured mailbox wins over everything, imap: included.
-        let mut cfg = rmut_core::config::Config::default();
-        cfg.mail.mailboxes = vec!["imap:work/INBOX".into()];
-        assert_eq!(
-            find_default_mailbox(&cfg, &env(Some(&spool))).unwrap(),
-            "imap:work/INBOX"
-        );
     }
 }

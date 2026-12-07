@@ -6,7 +6,7 @@
 //! quits; a host that puts rmut in a part of its own window
 //! ([`Boot::frame_hosted`]) is told instead, and decides.
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use eframe::egui;
 
 use crate::app::Gui;
@@ -540,14 +540,41 @@ fn boot_canvas_of(gui: &rmut_core::config::Gui) -> (egui::Color32, egui::Color32
     )
 }
 
-/// The mailbox to open when none is named: $folder-aware, like the
-/// TUI's, but without the $MAIL environment archaeology.
+/// The mailbox to open when none is named: the configured ones, then
+/// $MAIL, ~/Maildir, ~/Mail and the spool, the terminal's own answer.
 pub fn default_mailbox(config: &rmut_core::config::Config) -> Result<String> {
-    if let Some(first) = config.mail.mailboxes.first() {
-        return Ok(first.clone());
+    default_mailbox_in(config, &rmut_front::start::MailEnv::current())
+}
+
+fn default_mailbox_in(
+    config: &rmut_core::config::Config,
+    env: &rmut_front::start::MailEnv,
+) -> Result<String> {
+    rmut_front::start::find_default_mailbox(config, env, "rmut-egui").map_err(anyhow::Error::msg)
+}
+
+#[cfg(test)]
+mod mailbox_tests {
+    use super::*;
+
+    /// With nothing configured the window looks where the terminal
+    /// does ($MAIL, ~/Maildir, ~/Mail, the spool), as rmut-egui.1 says.
+    #[test]
+    fn with_nothing_configured_the_window_finds_a_maildir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().to_path_buf();
+        for sub in ["cur", "new", "tmp"] {
+            std::fs::create_dir_all(home.join("Maildir").join(sub)).unwrap();
+        }
+        let env = rmut_front::start::MailEnv {
+            home: Some(home.clone()),
+            mail: None,
+            user: None,
+        };
+        let cfg = rmut_core::config::Config::default();
+        assert_eq!(
+            default_mailbox_in(&cfg, &env).unwrap(),
+            home.join("Maildir").display().to_string()
+        );
     }
-    if let Some(folder) = config.mail.folder.as_deref() {
-        return Ok(folder.to_string());
-    }
-    bail!("no mailbox configured (set [mail] mailboxes or pass one)")
 }

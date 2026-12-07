@@ -4813,6 +4813,26 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R141: what the help's writers found (done, unreleased; from daily use, 2026-12-07)
+
+Goal: the two bugs R139's writers found in the window, before any
+new round: it gives up where the terminal finds a mailbox, and its
+menus type default keys a `bind` may have moved.
+
+- [x] One answer to "which mailbox opens with none named", for both
+      front ends: the configured ones, then $MAIL, ~/Maildir, ~/Mail
+      and the spool
+      Done: `rmut_front::start` (`MailEnv`, `find_default_mailbox`),
+      moved whole from the terminal's main.rs with its test; the
+      window's `boot::default_mailbox` calls it, as rmut-egui.1
+      already promised. The window now also skips a configured
+      maildir that does not exist, as the terminal does. A window
+      test that fails on the old code (a ~/Maildir, nothing
+      configured). Found: started from the desktop with no mail
+      anywhere, the window's error goes to stderr and it exits with
+      no window at all; see below
+- [ ] The menus run functions, not default keys
+
 ## R140: try it, a welcome, one search, nothing left out (done, 2.44.0; asked for by name, 2026-12-07)
 
 Goal: H6 to H9 of "The window's help", the last of it.
@@ -4910,11 +4930,12 @@ them to what exists.
       back (it is undo, `z`); rmut.1's list of what `;` reaches left
       out Y, the decode and decrypt saves and copies, and Ctrl+K.
       Found and not fixed: see below
-- [ ] The window, with no mailbox named and none configured, gives up
+- [x] The window, with no mailbox named and none configured, gives up
       ("no mailbox configured", `boot::default_mailbox`) where the
       terminal goes on to $MAIL, ~/Maildir, ~/Mail and the spool;
       rmut-egui.1 says it opens "the one rmut(1) would". One
       function in `rmut-front` for both, and a test
+      Done in R141
 - [ ] The window's menus queue default keys (the Tagged menu `;d`,
       the Thread menu `<alt+v>`): a `bind` that moves `;` or Alt+v
       makes an item run something else. They should run the function
