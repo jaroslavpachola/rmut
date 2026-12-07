@@ -34,6 +34,11 @@ rmut \- a mutt-like terminal mail client
 .IR CMD ]...
 .RI [ MAILBOX ]
 .br
+.B rmut \-\-learn\-addresses
+.RB [ \-e
+.IR CMD ]...
+.RI [ MAILBOX ]
+.br
 .B rmut \-\-import\-muttrc
 .RI [ MUTTRC ]
 .br
@@ -177,6 +182,19 @@ With
 .BR \-\-export :
 one JSON object per line (the default), or Markdown, a heading per
 message with its headers and its body in a fence.
+.TP
+.B \-\-learn\-addresses
+Fill the address history (what Tab at an address prompt finds people
+by, see
+.BR address_history )
+from the mail you have sent: the To, Cc and Bcc of every message in
+MAILBOX, else
+.BR "[mail] sent" ,
+else the first IMAP account's Sent folder. Only the headers are read
+(on IMAP, the cache's copies: no message is downloaded), nothing is
+marked, and your own addresses are left out. Each address counts once
+a message it went to, and a second run counts nothing twice. The count
+goes to standard error.
 .TP
 .BI mailto: URL
 Open a draft prefilled from an RFC 6068 URL (to, cc, bcc, subject,

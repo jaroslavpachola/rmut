@@ -418,7 +418,8 @@ and bounce), **Tab** completes the word under the cursor: the aliases
 whose nick or expansion has a word it begins, then the people you have
 written to (the address history, learned from the mail you send and
 never from mail received, kept in `~/.local/share/rmut/addresses`; off
-with `[mail] address_history = false`), by any part of the name or
+with `[mail] address_history = false`; `rmut --learn-addresses` fills
+it once from your Sent folder), by any part of the name or
 address, accents aside, then hits from `query_command` when one is
 configured (mutt's protocol: `%s` is the search word, the first output
 line is a message, then `address<TAB>name` lines). Repeated Tab cycles

@@ -4851,3 +4851,63 @@ fn a_bounce_teaches_the_address_history_unless_off() {
     assert!(!out.path().join(".rmut-data").exists());
     assert!(!f.session.dir.join(".rmut-data/addresses").exists());
 }
+
+/// R130: the open mailbox (the Sent folder, for --learn-addresses)
+/// teaches the history what its messages went to: each address
+/// counted once a message, the last date kept, the user's own left
+/// out; learned twice, nothing counts twice.
+#[test]
+fn a_sent_folder_teaches_the_history_once() {
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    let sent = [
+        (
+            "1",
+            "Mon, 2 Mar 2026 10:00:00 +0000",
+            "Jane Doe <jane@example.com>",
+            "me@example.com",
+        ),
+        (
+            "2",
+            "Tue, 3 Mar 2026 10:00:00 +0000",
+            "jane@example.com, Sam <sam@example.com>",
+            "",
+        ),
+        (
+            "3",
+            "Wed, 4 Mar 2026 10:00:00 +0000",
+            "=?utf-8?q?Petr_Nov=C3=A1k?= <petr@example.com>",
+            "Jane D <jane@example.com>",
+        ),
+    ];
+    for (i, date, to, cc) in sent {
+        let cc = match cc {
+            "" => String::new(),
+            cc => format!("Cc: {cc}\n"),
+        };
+        fs::write(
+            dir.path().join(format!("cur/{i}.x:2,S")),
+            format!("From: me@example.com\nTo: {to}\n{cc}Subject: s{i}\nDate: {date}\nMessage-ID: <s{i}@example.com>\n\nbody\n"),
+        )
+        .unwrap();
+    }
+    let (mut session, _) = open_here(dir.path(), reply_config()).unwrap();
+    let learned = session.learn_addresses_here().unwrap();
+    assert_eq!((learned.messages, learned.addresses), (3, 3));
+    let history =
+        rmut_core::addresses::History::load(&session.config.address_history_path().unwrap());
+    let jane = history.find("jane@example.com").unwrap();
+    assert_eq!(jane.count, 3, "one a message, To and Cc alike");
+    assert_eq!(jane.name, "Jane D", "the newest message's name");
+    assert_eq!(history.find("petr@example.com").unwrap().name, "Petr Novák");
+    assert_eq!(history.find("sam@example.com").unwrap().count, 1);
+    assert!(history.find("me@example.com").is_none());
+    session.learn_addresses_here().unwrap();
+    let again =
+        rmut_core::addresses::History::load(&session.config.address_history_path().unwrap());
+    assert_eq!(again, history, "learned twice, counted once");
+    session.config.mail.address_history = Some(false);
+    assert!(session.learn_addresses_here().is_err());
+}

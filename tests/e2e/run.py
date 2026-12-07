@@ -1953,6 +1953,87 @@ def scenario_address_history(tmp):
     r.close()
 
 
+def scenario_learn_addresses(tmp):
+    """R130: rmut --learn-addresses fills the address history from the
+    sent mail, a local Sent folder ([mail] sent) and an IMAP one, from
+    the headers alone (no body fetched, no flag written); run twice it
+    counts nothing twice; and Tab at To then finds them."""
+    sent = make_maildir(tmp, "Sent")
+    for i, (to, date) in enumerate([
+            ("Jane Doe <jane@example.com>", "Mon, 2 Mar 2026 10:00:00 +0000"),
+            ("jane@example.com, =?utf-8?q?Petr_Nov=C3=A1k?= <petr@example.com>",
+             "Tue, 3 Mar 2026 10:00:00 +0000")]):
+        with open(os.path.join(sent, f"cur/17727{i}.1.host:2,S"), "w") as f:
+            f.write(f"From: alex@example.com\r\nTo: {to}\r\nSubject: s{i}\r\n"
+                    f"Date: {date}\r\nMessage-ID: <s{i}@example.com>\r\n\r\nbody\r\n")
+    cfg = os.path.join(tmp, "learn-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f'[identity]\nemail = "alex@example.com"\n[mail]\nsent = "{sent}"\n')
+    env = dict(os.environ)
+    env.update(base_env(tmp, {"RMUT_CONFIG": cfg}))
+
+    def rmut(args):
+        return subprocess.run([RMUT, *args], env=env, capture_output=True,
+                              timeout=15)
+
+    history = os.path.join(tmp, "data", "rmut", "addresses")
+
+    def entries():
+        out = {}
+        for line in open(history).read().splitlines():
+            addr, name, count, last = line.split("\t")
+            out[addr] = (name, int(count))
+        return out
+
+    proc = rmut(["--learn-addresses"])
+    assert proc.returncode == 0, proc.stderr
+    assert b"learned 2 address(es) from 2 message(s)" in proc.stderr, proc.stderr
+    assert entries() == {"jane@example.com": ("Jane Doe", 2),
+                         "petr@example.com": ("Petr Novák", 1)}, entries()
+    assert os.stat(history).st_mode & 0o777 == 0o600
+    proc = rmut(["--learn-addresses", "-f", sent])
+    assert proc.returncode == 0, proc.stderr
+    assert entries()["jane@example.com"] == ("Jane Doe", 2), "counted once"
+    proc = rmut(["--learn-addresses", "-s", "x"])
+    assert proc.returncode == 1 and b"--learn-addresses reads" in proc.stderr, proc.stderr
+
+    imap = FakeImap()
+    imap.add(1, {"\\Seen"}, (
+        "From: alex@example.com\r\nTo: Sam Roe <sam@example.com>\r\n"
+        "Cc: jane@example.com\r\nSubject: remote\r\n"
+        "Date: Wed, 4 Mar 2026 10:00:00 +0000\r\nMessage-ID: <r1@remote>\r\n\r\nbody\r\n"))
+    imap.start()
+    with open(cfg, "a") as f:
+        f.write(f"""
+[[accounts]]
+name = "test"
+user = "jane"
+auth = "xoauth2"
+token_command = "echo test-token"
+imap_host = "127.0.0.1"
+imap_port = {imap.port}
+imap_tls = false
+""")
+    proc = rmut(["--learn-addresses", "-f", "imap:test/Sent"])
+    assert proc.returncode == 0, proc.stderr
+    assert entries()["sam@example.com"] == ("Sam Roe", 1), entries()
+    assert entries()["jane@example.com"] == ("Jane Doe", 2), entries()
+    assert not any("BODY.PEEK[]" in c.upper() for c in imap.commands), imap.commands
+    assert not any("STORE" in c.upper() for c in imap.commands), imap.commands
+
+    md = make_maildir(tmp, "md")
+    write_msgs(md, ["jane"])
+    r = Rmut(md, env)
+    r.expect("Msgs:1")
+    r.keys(b"m")
+    r.expect("To:")
+    r.keys(b"roe\t")
+    r.expect("To: Sam Roe <sam@example.com>")
+    r.keys(b"\x07")
+    r.keys(b"q")
+    r.close()
+
+
 def scenario_pager_search(tmp):
     """R24: / inside the pager searches the displayed text
     (case-insensitive), n/N step through the hits and wrap with a
@@ -6884,6 +6965,7 @@ SCENARIOS = [
     scenario_line_editor,
     scenario_bracketed_paste,
     scenario_address_history,
+    scenario_learn_addresses,
     scenario_enter_command,
     scenario_patterns_v3,
     scenario_batch_cli,

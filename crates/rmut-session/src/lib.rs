@@ -32,6 +32,7 @@ mod folders;
 mod function;
 mod identity;
 mod index;
+mod learn;
 mod marks;
 mod network;
 mod outbox;
@@ -48,6 +49,7 @@ pub use ask::{Answer, Ask, Choice, Key, KeyAsk, LineAsk, PatternOp, Request, Wan
 pub use commands::CommandRun;
 pub use folders::FolderOp;
 pub use function::{FrontOp, Function, Outcome, PageSpot, SidebarOp};
+pub use learn::Learned;
 pub use triage::{Action as TriageAction, Proposal, Triage};
 pub use worker::{Done, Facts, Imap, Job, Manage};
 

@@ -4414,7 +4414,7 @@ prompt through the same `click`, and must keep doing so.
       Done in `click` and `click_row`; the test failed on the old code
       with the palette still open and the key in its query
 
-## R130: addresses from the mail you send (asked for by name, 2026-12-07)
+## R130: addresses from the mail you send (done, unreleased; asked for by name, 2026-12-07)
 
 Goal: asked for: aliases are rigid. Tab at an address prompt knows
 only alias nicks, by prefix, and `query_command`; the one way to
@@ -4491,13 +4491,24 @@ The alias file stays mutt's and is never written by the history.
       (`Complete::is_for`). The modern look only: the classic one has
       no list to show them in. A window test: nothing from one letter,
       the person at two, Tab taking it, nothing at a pattern prompt
-- [ ] A start from the mail already sent: `rmut --learn-addresses`
+- [x] A start from the mail already sent: `rmut --learn-addresses`
       reads the `[mail] sent` folder's To, Cc and Bcc headers (with
       names, which the header cache does not keep: it holds bare
       addresses, so the headers are read; on IMAP one header fetch)
       and fills the history. Run twice, it counts nothing twice (a
       count from it is a floor, not an addition). An e2e scenario over
       a local Sent folder and one over the fake IMAP server
+      Done: `Session::learn_addresses_here` over the open mailbox,
+      reading each message's file to 256 KiB (on IMAP the header-only
+      copies the open mirrored, so nothing is downloaded and nothing
+      marked), one count a message, the newest date and name kept,
+      then `History::floor`. The folder: `-f`, else `[mail] sent`,
+      else the first IMAP account's `sent_folder`. A session test
+      (counts, names, yourself left out, twice counted once, refused
+      with the history off), CLI tests, and the e2e scenario
+      `learn_addresses`: a local Sent folder, a second run, an IMAP
+      Sent folder with no body fetched and no STORE, then Tab finding
+      the IMAP-learned address
 
 ## R131: aliases when you need them (asked for by name, 2026-12-07)
 

@@ -15,6 +15,7 @@ const USAGE: &str =
     "usage: rmut [-R] [-e CMD]... [-p|-y] [-z|-Z] [-f MAILBOX | MAILBOX | mailto:URL]
        rmut -s SUBJECT [-c CC] [-b BCC] [-a FILE]... [-i FILE] [-e CMD]... -- ADDR...
        rmut --export PATTERN [--no-body] [-o FILE] [--format jsonl|md] [-e CMD]... [-f MAILBOX]
+       rmut --learn-addresses [-e CMD]... [-f MAILBOX]
        rmut --import-muttrc [-w] [MUTTRC]   (-V version, -h help)
 
 Reading:
@@ -54,6 +55,11 @@ Exporting without the TUI (read-only: no flag changes, no sync):
           has to read to match)
 The body is the decoded text, HTML as text, without quoting or the
 signature; encrypted mail is not decrypted. The count goes to stderr.
+
+--learn-addresses fills the address history (what Tab at To finds
+people by) from your sent mail: the To, Cc and Bcc of every message
+in MAILBOX, else [mail] sent, else the first account's Sent folder.
+Only the headers are read; run again, it counts nothing twice.
 
 --import-muttrc translates a muttrc (default ~/.muttrc or
 ~/.mutt/muttrc) into rmut TOML on stdout, for review and saving as
@@ -103,6 +109,9 @@ struct Cli {
     format: Option<String>,
     /// `--no-body` with --export.
     no_body: bool,
+    /// `--learn-addresses`: fill the address history from the Sent
+    /// folder instead of opening.
+    learn: bool,
 }
 
 /// What the command line asks for: a run, or only the usage or the
@@ -148,6 +157,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Parsed> {
             "--export" => cli.export = Some(value("--export")?),
             "--format" => cli.format = Some(value("--format")?),
             "--no-body" => cli.no_body = true,
+            "--learn-addresses" => cli.learn = true,
             "-w" | "--write" => cli.write = true,
             _ if arg.starts_with("-e") => cli.commands.push(value("-e")?),
             _ if arg.starts_with("-f") => cli.spec = Some(value("-f")?),
@@ -188,6 +198,9 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Parsed> {
     }
     if cli.export.is_some() && cli.send_mode {
         bail!("--export reads mail; it does not take -s/-c/-b/-a/-i or --\n{USAGE}");
+    }
+    if cli.learn && (cli.send_mode || cli.export.is_some()) {
+        bail!("--learn-addresses reads the Sent folder; it takes only -f and -e\n{USAGE}");
     }
     if (cli.output.is_some() || cli.format.is_some() || cli.no_body) && cli.export.is_none() {
         bail!("-o, --format and --no-body go with --export\n{USAGE}");
@@ -240,6 +253,9 @@ fn run() -> Result<ExitCode> {
     }
     if let Some(pattern) = &cli.export {
         return export(config, &cli, pattern);
+    }
+    if cli.learn {
+        return learn(config, &cli);
     }
     let spec = match cli.spec.clone() {
         Some(s) => s,
@@ -405,6 +421,46 @@ fn export(mut config: rmut_core::config::Config, cli: &Cli, pattern: &str) -> Re
             eprintln!("rmut: exported {} message(s)", records.len());
         }
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The folder --learn-addresses reads: the one named, else
+/// `[mail] sent`, else the first IMAP account's Sent folder.
+fn learn_spec(config: &rmut_core::config::Config, named: Option<&str>) -> Result<String> {
+    if let Some(spec) = named {
+        return Ok(spec.to_string());
+    }
+    if let Some(sent) = config.mail.sent.as_deref().filter(|s| !s.trim().is_empty()) {
+        return Ok(sent.to_string());
+    }
+    if let Some(account) = config.accounts.iter().find(|a| a.imap_host.is_some()) {
+        return Ok(format!("imap:{}/{}", account.name, account.sent_folder));
+    }
+    bail!("which folder holds your sent mail? name it with -f, or set [mail] sent")
+}
+
+/// `--learn-addresses`: open the Sent folder read-only and fill the
+/// address history from what its messages went to.
+fn learn(mut config: rmut_core::config::Config, cli: &Cli) -> Result<ExitCode> {
+    apply_commands(&mut config, &cli.commands)?;
+    let spec = learn_spec(&config, cli.spec.as_deref())?;
+    let tty = std::io::stderr().is_terminal();
+    let progress = Box::new(move |line: &str| {
+        if tty {
+            eprint!("\r\x1b[K{line}");
+        }
+    });
+    let opened = rmut_session::Session::open_spec(&spec, config, progress);
+    if tty {
+        eprint!("\r\x1b[K");
+    }
+    let (mut session, _warnings) = opened.with_context(|| format!("cannot open {spec}"))?;
+    session.set_read_only_session(true);
+    let learned = session.learn_addresses_here()?;
+    eprintln!(
+        "rmut: learned {} address(es) from {} message(s) in {spec}",
+        learned.addresses, learned.messages
+    );
     Ok(ExitCode::SUCCESS)
 }
 
@@ -675,6 +731,34 @@ mod tests {
         assert!(refusal(&["--export", "~d<1w", "-s", "x"]).contains("--export reads mail"));
         assert!(refusal(&["-o", "out.json"]).contains("go with --export"));
         assert!(refusal(&["-f", "one", "two"]).contains("too many arguments"));
+
+        let cli = run_of(&["--learn-addresses", "-f", "~/Mail/Sent"]);
+        assert!(cli.learn && !cli.send_mode);
+        assert_eq!(cli.spec.as_deref(), Some("~/Mail/Sent"));
+        assert!(refusal(&["--learn-addresses", "-s", "x"]).contains("--learn-addresses reads"));
+        assert!(
+            refusal(&["--learn-addresses", "--export", "all"]).contains("--learn-addresses reads")
+        );
+    }
+
+    /// R130: --learn-addresses reads the folder named, else
+    /// `[mail] sent`, else the first IMAP account's Sent folder.
+    #[test]
+    fn learning_reads_the_sent_folder() {
+        assert!(learn_spec(&rmut_core::config::Config::default(), None).is_err());
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "[[accounts]]\nname = \"work\"\nuser = \"jane\"\nimap_host = \"imap.example.com\"\nsent_folder = \"Sent Items\"\n",
+        )
+        .unwrap();
+        let (mut config, warning) = rmut_core::config::load_from(&path);
+        assert!(warning.is_none(), "{warning:?}");
+        assert_eq!(learn_spec(&config, None).unwrap(), "imap:work/Sent Items");
+        config.mail.sent = Some("/home/jane/Mail/Sent".into());
+        assert_eq!(learn_spec(&config, None).unwrap(), "/home/jane/Mail/Sent");
+        assert_eq!(learn_spec(&config, Some("=Old")).unwrap(), "=Old");
     }
 
     fn maildir(at: &std::path::Path) {
