@@ -4569,7 +4569,7 @@ history these complete from.
   edit), and `rmut --query` printing the history in
   `query_command`'s format for mutt or other tools
 
-## R132: deleting postponed drafts (done, unreleased; from daily use, 2026-12-07)
+## R132: deleting postponed drafts (done, 2.38.0; from daily use, 2026-12-07)
 
 Goal: asked for from daily use: the recall list (postponed drafts)
 can only pick or leave, so an old draft stays forever unless it is
@@ -5266,6 +5266,16 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.38.0 (released 2026-12-07)
+
+- The recall list deletes postponed drafts, as mutt's postponed menu
+  does (R132): `d` marks the draft at the cursor (a D in its row, a
+  trash mark in the window) and `u` unmarks it, both moving on.
+  Leaving with `q` asks "Purge N deleted draft(s)?", Enter purging
+  (`[mail] delete = "yes"` purges without asking, `"no"` keeps them);
+  recalling a draft purges the other marked ones. Only files of the
+  postponed folder are ever deleted.
 
 ## 2.37.0 (released 2026-12-07)
 
