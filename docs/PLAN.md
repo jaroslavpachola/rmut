@@ -4630,7 +4630,7 @@ struck through in the modern one.
       and struck through. Both tests failed on the old code (the
       functions were missing)
 
-## R134: learning from all of a big Sent folder (done, unreleased; found 2026-12-07)
+## R134: learning from all of a big Sent folder (done, 2.38.2; found 2026-12-07)
 
 Goal: found while helping set up the address history: a first open of
 an IMAP folder mirrors only its newest headers (500) and leaves the
@@ -5305,6 +5305,12 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.38.2 (released 2026-12-07)
+
+- `rmut --learn-addresses` reads all of a big IMAP Sent folder (R134):
+  it stopped at the newest 500 messages without saying so. Run it
+  again to learn the rest; nothing is counted twice.
 
 ## 2.38.1 (released 2026-12-07)
 
