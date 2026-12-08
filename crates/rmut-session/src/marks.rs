@@ -57,6 +57,16 @@ impl Session {
         });
     }
 
+    /// What undo would take back now, in a word or two for a menu: a
+    /// held send first, as undo does, else the last step; None with
+    /// nothing to undo.
+    pub fn undo_what(&self) -> Option<String> {
+        if !self.outbox.is_empty() {
+            return Some("send".into());
+        }
+        self.undo.back().map(|step| step.what.clone())
+    }
+
     pub fn push_undo_step(&mut self, step: UndoStep) {
         self.undo_marks += step.marks.len();
         self.undo.push_back(step);

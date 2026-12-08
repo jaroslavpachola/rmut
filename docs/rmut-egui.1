@@ -100,7 +100,11 @@ picks a file.
 .B Menus
 A menu bar (Mailbox, Edit, Message, Tagged, Thread, Sort, Help) offers
 the common functions by name, with their keys, and a right click on a
-message offers what applies to it, Copy body among it. Edit's Cut,
+message offers what applies to it, Copy body among it. Edit's Undo
+names the change it would take back (Undo delete, Undo flag, Undo
+send while a send is held), as mutt's undo is of the marks on
+messages, and is greyed out with nothing to undo; its Search\&... is
+the index's / (in the pager, a search of the message's text). Edit's Cut,
 Copy and Paste work on the line with the keyboard (a prompt, the quick
 filter, the palette, the embedded nvim), as Ctrl+X, Ctrl+C and Ctrl+V
 do, and Copy also takes the pager's selected page; they stay on while

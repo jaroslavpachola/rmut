@@ -2015,6 +2015,17 @@ fn menu_item(ui: &mut egui::Ui, label: &str, keys: &str) -> bool {
 /// [`menu_item`] in a given state: a greyed-out item tells why on
 /// hover and cannot be clicked; a ticked one is drawn selected.
 fn menu_item_in(ui: &mut egui::Ui, label: &str, keys: &str, state: ItemState) -> bool {
+    menu_item_hint(ui, label, keys, state, None)
+}
+
+/// [`menu_item_in`] with a line on hover saying what the item does.
+fn menu_item_hint(
+    ui: &mut egui::Ui,
+    label: &str,
+    keys: &str,
+    state: ItemState,
+    hint: Option<&str>,
+) -> bool {
     let shortcut = shortcut(keys);
     let mut button = egui::Button::new(label);
     if !shortcut.is_empty() {
@@ -2024,9 +2035,10 @@ fn menu_item_in(ui: &mut egui::Ui, label: &str, keys: &str, state: ItemState) ->
         button = button.selected(ticked);
     }
     let response = ui.add_enabled(state.off.is_none(), button);
-    match state.off {
-        Some(why) => response.on_disabled_hover_text(why).clicked(),
-        None => response.clicked(),
+    match (state.off, hint) {
+        (Some(why), _) => response.on_disabled_hover_text(why).clicked(),
+        (None, Some(hint)) => response.on_hover_text(hint).clicked(),
+        (None, None) => response.clicked(),
     }
 }
 
@@ -2043,6 +2055,11 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
     let mut guide = false;
     let mut edit: Option<crate::input::Input> = None;
     let (can_cut, can_copy, can_paste) = gui.edit_targets();
+    let undo_what = gui.session.undo_what();
+    let search_hint = match gui.mode {
+        Mode::Pager(_) => "find words in this message's text",
+        _ => "find the next message matching a pattern, such as a word or ~f jane",
+    };
     let composing = matches!(gui.mode, Mode::Compose { .. });
     let quick = gui.quick_shown();
     let view: &Gui = gui;
@@ -2131,7 +2148,28 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
         // Copy and Paste are window chrome working on the line with
         // the keyboard, so they stay on under a prompt.
         ui.menu_button("Edit", |ui| {
-            item(&mut fire, ui, "Undo", Act::run(F::Undo));
+            // Undo names what it takes back (R148): mutt's undo is
+            // of the marks on messages, not of typing.
+            let undo_keys = view.act_keys(Act::run(F::Undo)).unwrap_or_default();
+            let (undo_label, undo_state) = match &undo_what {
+                Some(what) => (format!("Undo {what}"), ItemState::ON),
+                None => (
+                    "Undo".to_string(),
+                    ItemState::unless(
+                        true,
+                        "nothing to undo: undo takes back a delete, flag, tag, read mark or save",
+                    ),
+                ),
+            };
+            if menu_item_hint(
+                ui,
+                &undo_label,
+                &undo_keys,
+                under_prompt(undo_state),
+                Some("take back the last change to the messages"),
+            ) {
+                fire = Some(Act::run(F::Undo));
+            }
             ui.separator();
             let no_line = "nothing to edit: open a prompt or the quick filter first";
             for (label, keys, on, input) in [
@@ -2149,7 +2187,16 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
                 }
             }
             ui.separator();
-            item(&mut fire, ui, "Find…", Act::run(F::Search));
+            let search_keys = view.act_keys(Act::run(F::Search)).unwrap_or_default();
+            if menu_item_hint(
+                ui,
+                "Search…",
+                &search_keys,
+                under_prompt(ItemState::ON),
+                Some(search_hint),
+            ) {
+                fire = Some(Act::run(F::Search));
+            }
         });
         ui.menu_button("Message", |ui| {
             item(&mut fire, ui, "Open", Act::run(F::View));

@@ -4815,6 +4815,19 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R148: the Edit menu says what Undo and Find do (done, unreleased; asked for 2026-12-08)
+
+- [x] Edit's Undo and Find… were on, with nothing saying what they
+      do
+      Done: Undo names the change it would take back (Undo delete,
+      Undo flag, Undo send while a send is held: `undo_what`), since
+      mutt's undo is of the marks on messages and not of typing, and
+      is greyed out with nothing to undo, saying what it can undo;
+      Find… is Search…, saying on hover what it searches (a pattern
+      in the index, the text in the pager). A window test fails on
+      the old code; the Edit menu test now expects Undo off with
+      nothing done.
+
 ## R147: a selection in the lines you type (done, 2.47.0; asked for 2026-12-08)
 
 Goal: in the window a drag over the To line showed nothing, and

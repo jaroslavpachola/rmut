@@ -3474,7 +3474,7 @@ fn the_row_menu_is_off_under_a_prompt() {
 }
 
 /// R144: the Edit menu. Cut, Copy and Paste work on the line with
-/// the keyboard and are off without one; Undo and Find… are the
+/// the keyboard and are off without one; Undo and Search… are the
 /// keys' functions, off under a prompt as every such item is.
 #[test]
 fn the_edit_menu_works_on_the_line_with_the_keyboard() {
@@ -3500,8 +3500,8 @@ fn the_edit_menu_works_on_the_line_with_the_keyboard() {
     harness.run();
     assert!(disabled(&harness, "Cut"), "no line to cut from");
     assert!(disabled(&harness, "Paste"));
-    assert!(!disabled(&harness, "Undo"));
-    assert!(!disabled(&harness, "Find…"));
+    assert!(disabled(&harness, "Undo"), "nothing to undo yet");
+    assert!(!disabled(&harness, "Search…"));
     // A prompt open, in a window of its own.
     let (_dir2, mut gui) = fixture(&["one", "two"]);
     press(&mut gui, "m");
@@ -3514,7 +3514,7 @@ fn the_edit_menu_works_on_the_line_with_the_keyboard() {
     harness.run();
     assert!(!disabled(&harness, "Paste"), "the prompt takes a paste");
     assert!(
-        disabled(&harness, "Find…"),
+        disabled(&harness, "Search…"),
         "a key item, off under a prompt"
     );
     harness
@@ -3683,6 +3683,46 @@ fn a_line_has_a_selection_by_keys_and_by_mouse() {
     shift(&mut gui, KeyCode::Left);
     key(&mut gui, KeyCode::Backspace);
     assert_eq!(gui.palette.as_ref().unwrap().query.buf, "pref");
+}
+
+/// Asked 2026-12-08: Edit's Undo and Find… said nothing of what they
+/// do. Undo names the change it takes back (and is off with nothing
+/// to undo), and Find is Search…, saying on hover what it searches.
+#[test]
+fn the_edit_menu_says_what_undo_and_search_do() {
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    let (_dir, gui) = fixture(&["one", "two"]);
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 500.0));
+    harness.run();
+    let item = |harness: &egui_kittest::Harness<'_, Gui>, label: &str| {
+        harness
+            .query_all_by_label_contains(label)
+            .find(|n| {
+                n.accesskit_node()
+                    .label()
+                    .is_some_and(|l| l == label || l.starts_with(&format!("{label} ")))
+            })
+            .map(|n| n.accesskit_node().is_disabled())
+    };
+    harness.get_by_label("Edit").click();
+    harness.run();
+    assert_eq!(item(&harness, "Undo"), Some(true), "nothing to undo yet");
+    assert_eq!(item(&harness, "Search…"), Some(false));
+    // A delete, in a window of its own (the open menu would take the
+    // click that opens it again).
+    let (_dir2, mut gui) = fixture(&["one", "two"]);
+    press(&mut gui, "d");
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 500.0));
+    harness.run();
+    harness.get_by_label("Edit").click();
+    harness.run();
+    assert_eq!(
+        item(&harness, "Undo delete"),
+        Some(false),
+        "names the change"
+    );
 }
 
 /// The index's right-click menu offers Copy body: the message under
