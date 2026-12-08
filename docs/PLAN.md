@@ -4813,7 +4813,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R142: stepping through the suggested addresses (done, unreleased; from daily use, 2026-12-08)
+## R142: stepping through the suggested addresses (done, 2.45.0; from daily use, 2026-12-08)
 
 Goal: the matches at an address prompt could only be cycled forward,
 with Tab; the window lists its suggestions like a dropdown, and the
@@ -5864,6 +5864,17 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.45.0 (released 2026-12-08)
+
+- The matches at an address prompt go both ways now (R142): Shift+Tab
+  takes the previous one, and while Tab's matches are up, Down and Up
+  step through them too. In the window, where the command bar suggests
+  as you type, Down takes the first suggestion and Up the last; with no
+  list up the arrows still recall what you typed before. The same works
+  for mailbox names at the save and open prompts.
+- Shift+Tab no longer does what Tab does in the window's index (mutt
+  keeps the two apart).
 
 ## 2.44.1 (released 2026-12-07)
 
