@@ -4815,7 +4815,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R145: what the desktop check of 2.46.0 found (done, unreleased; found 2026-12-08)
+## R145: what the desktop check of 2.46.0 found (done, 2.46.1; found 2026-12-08)
 
 Goal: the bugs and paper cuts from trying 2.46.0 on the desktop.
 
@@ -5983,6 +5983,15 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.46.1 (released 2026-12-08)
+
+- The window's quick filter on an IMAP mailbox: turning on In body
+  with words typed no longer empties the bar and leaves the list
+  limited with no way to clear it (R145). The words stay while the
+  server searches, the clear button shows everything again, and a
+  filter changed before the server answers is no longer overridden
+  by that answer.
 
 ## 2.46.0 (released 2026-12-08)
 

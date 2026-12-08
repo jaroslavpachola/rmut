@@ -44,7 +44,8 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   R142 (the arrows over suggested addresses, 2.45.0) from daily use;
   R143 (what the plan held open) done (2.45.1); R144 (the quick
   fixes, ~X and the filter's Attachments and In body, an Edit menu)
-  done (2.46.0). No round is queued:
+  done (2.46.0); R145 (the quick filter's In body over IMAP) done
+  (2.46.1). No round is queued:
   bugs and paper cuts from daily use come first, then whatever the
   plan's "Still open" list holds.
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or
