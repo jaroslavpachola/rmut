@@ -2,11 +2,12 @@
 
 Writing a message in rmut has three steps, as in mutt: answer a few
 questions (who to, the subject), write the text in an editor, then
-check the draft on the compose menu and send it.
+check the draft on the [compose menu](start-words#compose) and send
+it.
 
 ## A new message
 
-1. Press {key:compose}. If you have postponed drafts, rmut first asks
+1. Press {key:compose}. If you have [postponed drafts](start-words#draft), rmut first asks
    whether you want a new message or one of them back.
 2. Answer **To**. {kbd:Tab} completes a name or an address (see
    below); separate several with commas.

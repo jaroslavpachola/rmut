@@ -1869,7 +1869,7 @@ impl Gui {
             Pick::Window("zoom-reset") => self.zoom_step = Some(ZoomStep::Reset),
             Pick::Window("choose-files") => self.choose_files(),
             Pick::Window("about") => self.about = true,
-            Pick::Window("guide") => self.open_guide("about-help"),
+            Pick::Window("guide") => self.open_guide("start-welcome"),
             Pick::Help(target) => self.open_guide(&target),
             Pick::Window("quick-filter") => self.quick_focus(),
             Pick::Window(other) => self.error(format!("{other}: no such palette entry")),

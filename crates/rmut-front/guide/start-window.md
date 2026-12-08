@@ -18,11 +18,13 @@ size, the font, the look, the layout and more.
 The top line shows the main keys of the screen you are on. In the
 modern look each key is a chip, and a click on it does what the key
 does. {key:help} shows the full list, and {key:window/guide} opens this
-help on the page for what is on screen.
+help: over the list at its welcome, elsewhere on the page for what is
+on screen.
 
 ## The index: your messages
 
-The index is the list of messages in the open mailbox, one row each.
+The [index](start-words#index) is the list of messages in the open
+[mailbox](start-words#mailbox), one row each.
 Click a row to select it, double click to open it, or move with
 {key:down} and {key:up} and open with {key:view}.
 
@@ -46,7 +48,8 @@ on); {key:help} explains them above the keys.
 
 ## The message
 
-{key:view} opens the selected message in the pager. Where it goes
+{key:view} opens the selected message in the
+[pager](start-words#pager). Where it goes
 depends on {set:layout}:
 
 - **split** (the default): the message shows beside the index, which
@@ -78,7 +81,8 @@ the classic look it is mutt's status line ({set:status_format}).
 ## Prompts, notes and questions
 
 When rmut asks for something (a mailbox, a pattern, an address) you
-answer on a line you can edit; see [prompts](keys-line). In the
+answer on a line you can edit, a [prompt](start-words#prompt); see
+[prompts](keys-line). In the
 modern look that line floats as a command bar, with {kbd:Tab}'s
 choices listed over it; in the classic look it is the bottom line.
 

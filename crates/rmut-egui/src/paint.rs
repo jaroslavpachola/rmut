@@ -2328,7 +2328,7 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
         gui.edit_item(input);
     }
     if guide {
-        gui.open_guide("about-help");
+        gui.open_guide("start-welcome");
     }
     if about {
         gui.about = true;

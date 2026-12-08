@@ -168,6 +168,11 @@ const WRITTEN: &[(&str, Section, &str)] = &[
         include_str!("../guide/start-finding.md"),
     ),
     (
+        "start-words",
+        Section::Start,
+        include_str!("../guide/start-words.md"),
+    ),
+    (
         "howto-tags",
         Section::HowTo,
         include_str!("../guide/howto-tags.md"),

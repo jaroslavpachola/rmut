@@ -1,80 +1,84 @@
 # Welcome to rmut
 
-rmut is a mail program that works the way mutt does: a list of
-messages (the index), a message open for reading (the pager), and a
-key for everything. It comes as two programs over one library:
-`rmut`, which runs in a terminal, and `rmut-egui`, this window. Both
-read the same configuration file, open the same mailboxes and take
-the same keys, so you can move between them as you like.
+rmut is a mail program. This window shows the mail in one mailbox as a
+list, one message to a row, and the message you pick beside it. From
+here you read, answer, write, file and find your mail.
 
-## What it can do
-
-- Read mail from local maildirs and mbox files, and from IMAP servers
-  over TLS with a local cache. A large folder is usable while the rest
-  of its headers arrive in the background.
-- Send through `sendmail` or an SMTP server, with drafts you can
-  postpone and pick up later, and an optional delay that lets you take
-  a sent message back ({set:undo_send}).
-- Group a conversation into threads, fold them and act on a whole
-  thread at once.
-- Find mail with mutt's patterns: by sender, subject, date, size,
-  body, flags and more, to search, to narrow the list, or to tag.
-- Sign, encrypt, decrypt and check PGP mail through gpg.
-- Search a notmuch database and open the hits as a mailbox.
-- Hand the messages on screen to a command of your choice for a
-  digest and proposed marks (triage), which you review before
-  anything changes.
-- Remember the people you write to, so {kbd:Tab} at the To prompt
-  finds them, next to your aliases and an address book.
-- Undo: most changes to marks, flags, tags and saves are one
-  {key:undo} away.
-
-## Two looks
-
-The window has two looks, chosen with {set:look} or in Preferences.
-
-- **Modern**, the default: its own fonts and icons, key hints as
-  chips, a footer of counts, prompts in a floating command bar, and
-  one-key questions as small dialogs. It also has the quick filter
-  over the list.
-- **Classic**: the terminal drawn in a window, with mutt's help line,
-  status line and message line as text.
-
-Everything in this help works in both, except where a page says a
-thing is in one look only.
+If you are new to it, this page is the place to start. It takes five
+minutes.
 
 ## Three ways to do anything
 
-1. **Keys.** Every action has a name, and most have a key, mutt's by
-   default. The help bar along the top shows the main keys of the
-   screen you are on, and {key:help} lists them all.
-2. **Menus and the mouse.** The menu bar offers the common actions by
-   name, a right click on a message offers what applies to it, and a
-   double click opens a message. See
-   [the window's keys and mouse](keys-window).
-3. **The command palette.** {key:window/palette} lists every action by
-   name with what it does and its keys. Type a few letters and press
-   {kbd:Enter}. It is the quickest way to find something whose key you
-   do not know.
+Everything rmut does can be done in any of three ways. Use whichever
+suits you; they all do the same thing.
 
-{try:window/palette}
+1. **The menus and the mouse.** The menu bar along the top offers the
+   common actions by name. A right click on a message offers what you
+   can do with it, and a double click opens it.
+2. **The command palette.** {key:window/palette} opens a box where you
+   type a few letters of what you want ("reply", "delete", "sort") and
+   press {kbd:Enter}. It lists every action rmut has, so it is the way
+   to find one whose place you do not know. {try:window/palette}
+3. **Keys.** Every action has a key, shown beside it in the menus and
+   the palette. You do not need to learn them first: you will pick up
+   the ones you use most as you go.
 
-> If you have used mutt, you already know the keys. If you have not,
-> start with the menus and the palette: they show each action's key
-> beside it, and you will pick the keys up as you go.
+## Your first five minutes
+
+- **Read.** Click a message to pick it, double click (or
+  {key:view}) to open it. {key:down} and {key:up} go to the next and
+  the previous one.
+- **Answer.** {key:reply} replies to the sender, {key:group-reply} to
+  everyone on the message.
+- **Write.** {key:compose} starts a new message. rmut asks who it goes
+  to and what it is about, then opens the text for you to write.
+- **Find.** Type in the filter box over the list to keep only the
+  messages with those words; {key:search} searches.
+- **Tidy up.** {key:delete} marks a message for deletion, and
+  {key:save} moves it to another mailbox. Changed your mind?
+  {key:undo} takes it back.
+- **Leave.** {key:quit} quits, and asks first.
+
+Some words here have a meaning of their own, such as *tag*, *limit* or
+*thread*. [Words rmut uses](start-words) explains them.
 
 ## Where to go next
 
 - [The parts of the window](start-window): what you see on screen.
-- [Setting up your mail](start-account): the configuration file, a
-  local maildir, an IMAP and SMTP account.
-- [Reading mail](start-reading): moving around, opening and reading.
-- [Writing mail](start-writing): new messages, replies, forwards.
-- [Finding mail](start-finding): search, limit, patterns and sorting.
+- [Setting up your mail](start-account): connect rmut to your mail
+  account.
+- [Reading mail](start-reading), [writing mail](start-writing) and
+  [finding mail](start-finding): the everyday work, step by step.
+- [Words rmut uses](start-words): what the words in this help mean.
 
-The How to pages each take one task, such as
-[tagging](howto-tags), [threads](howto-threads),
-[filing mail](howto-filing) or [your own keys](howto-keys). The keys
-pages list the keys of every screen as they are bound now, and the
-reference pages are the two manuals, [rmut](ref-description) and
-[rmut-egui](ref-window-description).
+The **How to** pages each take one task, such as
+[filing mail](howto-filing), [threads](howto-threads) or
+[undoing a change](howto-undo). The **Keys and mouse** pages list the
+keys of every screen, and the **Reference** pages are the full manuals.
+{key:window/guide} opens this help at any time, and {kbd:/} here searches it;
+[About this help](about-help) says more.
+
+## What rmut can do
+
+- Read mail from a mail server (IMAP) or from mail kept on this
+  computer, and send it through your provider's server.
+- Put a conversation together as one thread, and act on the whole of
+  it at once.
+- Keep drafts to finish later, and, if you turn it on
+  ({set:undo_send}), hold a sent message for a few seconds so you can
+  take it back.
+- Find mail by sender, subject, date, size, words in it and more.
+- Remember the people you write to, so a few letters at the To line
+  find them.
+- Sign and encrypt mail with PGP, and check mail signed with it.
+
+## If you know mutt
+
+rmut works as mutt does: the index, the pager, mutt's keys, patterns
+and much of the muttrc. It comes as two programs over one library,
+`rmut` in a terminal and `rmut-egui`, this window; both read the same
+configuration and take the same keys. The window has two looks, chosen
+in Preferences or with {set:look}: **modern**, the default, with its
+own fonts, icons and floating prompts, and **classic**, the terminal
+drawn in a window. [Coming from mutt](start-account#coming-from-mutt)
+translates your muttrc.

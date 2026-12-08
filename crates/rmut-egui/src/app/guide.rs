@@ -83,7 +83,11 @@ impl Gui {
             return rmut_front::guide::prompt_page(prompt).to_string();
         }
         match &self.mode {
-            Mode::Index | Mode::Help { .. } => "keys-index",
+            // The list, where everyone starts: the welcome, not a
+            // table of keys (R149). `?`'s list is of keys, so its
+            // page is.
+            Mode::Index => "start-welcome",
+            Mode::Help { .. } => "keys-index",
             Mode::Pager(_) => "keys-pager",
             Mode::Folders(_) => "keys-folders",
             Mode::Attach { .. } | Mode::Image { .. } => "keys-attach",
@@ -108,7 +112,7 @@ impl Gui {
             .guide
             .pages
             .target(0, target)
-            .unwrap_or((self.guide.pages.find("about-help").unwrap_or(0), None));
+            .unwrap_or((self.guide.pages.find("start-welcome").unwrap_or(0), None));
         if let Mode::Guide { view, .. } = &mut self.mode {
             view.open(page, anchor);
             return;
@@ -149,7 +153,7 @@ impl Gui {
                     self.palette = Some(PaletteState::default());
                     self.build_guide();
                 }
-                "guide" => self.open_guide("about-help"),
+                "guide" => self.open_guide("start-welcome"),
                 _ => match WINDOW_ENTRIES.iter().find(|e| e.name == entry) {
                     Some(e) => self.run_pick(rmut_front::palette::Pick::Window(e.name)),
                     None => self.error(format!("no window entry {entry}")),

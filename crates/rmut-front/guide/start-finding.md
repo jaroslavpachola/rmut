@@ -1,10 +1,11 @@
 # Finding mail
 
 rmut has three ways to find mail in the open mailbox: search moves the
-cursor to the next match, limit hides everything that does not match,
-and the quick filter (modern look) narrows the list as you type.
-Search and limit take patterns, mutt's small language for describing
-messages.
+cursor to the next match, a [limit](start-words#limit) hides everything
+that does not match, and the quick filter (modern look) narrows the
+list as you type. Search and limit take
+[patterns](start-words#pattern), mutt's small language for describing
+messages; a plain word is a pattern too.
 
 ## Search
 

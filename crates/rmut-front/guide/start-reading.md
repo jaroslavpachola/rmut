@@ -102,4 +102,5 @@ to the mailbox, and {key:quit} writes them as it leaves rmut;
 {key:abort} leaves without writing them.
 
 See also: [the index's keys](keys-index), [the pager's keys](keys-pager),
-[the folder browser's keys](keys-folders), [threads](howto-threads).
+[the folder browser's keys](keys-folders), [threads](howto-threads),
+[words rmut uses](start-words).

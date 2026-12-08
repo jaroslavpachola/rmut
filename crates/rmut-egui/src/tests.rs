@@ -4640,8 +4640,10 @@ fn the_help_opens_on_f1_and_gives_the_screen_back() {
     let Mode::Guide { view, .. } = &gui.mode else {
         panic!("the help");
     };
-    // R138: on the index, the index's page.
-    assert_eq!(gui.guide.pages.pages[view.page].id, "keys-index");
+    // R149: on the index, where everyone starts, the welcome page
+    // (R138 opened the index's key table, a wall of keys for a first
+    // look).
+    assert_eq!(gui.guide.pages.pages[view.page].id, "start-welcome");
     assert_eq!(gui.guide.pages.problems(), Vec::<String>::new());
     assert!(gui.guide.pages.find("keys-compose").is_some());
     key(&mut gui, KeyCode::Esc);
@@ -4668,10 +4670,14 @@ fn the_help_opens_on_f1_and_gives_the_screen_back() {
     harness.get_by_label_contains("Rmut Help").click();
     harness.run();
     assert!(matches!(harness.state().mode, Mode::Guide { .. }));
-    // The page's title, and its place in the tree.
-    assert_eq!(harness.query_all_by_label("About this help").count(), 2);
+    // The menu opens the welcome too: its title, and its place in the
+    // tree.
+    assert_eq!(harness.query_all_by_label("Welcome to rmut").count(), 2);
     // The tree follows the open page (About, at its end): the page
     // above it is in view.
+    harness.state_mut().open_guide("about-help");
+    harness.run();
+    assert_eq!(harness.query_all_by_label("About this help").count(), 2);
     harness.get_by_label("The window's files").click();
     harness.run();
     let page_id = |h: &egui_kittest::Harness<'_, Gui>| match &h.state().mode {

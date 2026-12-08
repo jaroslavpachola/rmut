@@ -4815,6 +4815,39 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R149: the help for a newcomer (done, unreleased; asked for 2026-12-08)
+
+Goal: the help was right and well ordered, and written for someone
+who knows mutt; its first page, from the list where everyone starts,
+was a table of some 80 keys.
+
+- [x] The first page
+      Done: F1 over the message list, Help > Rmut Help and "guide" in
+      the palette open the welcome (they opened the index's key table
+      and About this help); F1 elsewhere keeps the page about that
+      screen, and `?`'s list keeps the index's keys. The F1 window
+      test fails on the old code.
+- [x] The welcome, for a newcomer
+      Done: what rmut is in plain words, the three ways to do
+      anything (menus and mouse, the palette, keys), the first five
+      minutes (read, answer, write, find, tidy up, leave), where to go
+      next, what it can do in plain words, and the mutt talk (index,
+      pager, the two programs, the two looks) moved to "If you know
+      mutt" at the end. The first-start card no longer opens on mutt.
+- [x] Words rmut uses
+      Done: a Getting started page explaining mailbox, account, IMAP
+      and SMTP, maildir and mbox, index, pager, sidebar, prompt, the
+      palette, new and unread, flag, tag, delete and purge, thread,
+      search, limit, pattern, compose, draft, alias, identity,
+      setting, the configuration file and key bindings; the beginner
+      pages link a word's first use to it.
+- [x] Setting up your mail, account first
+      Done: it says up front that setup is a text file (no wizard
+      yet, T7), then who you are, the mail account (IMAP and SMTP,
+      with where the server names come from), passwords (with app
+      passwords and OAuth2 for providers such as Gmail), and only
+      then mail kept on this computer.
+
 ## R148: the Edit menu says what Undo and Find do (done, 2.47.1; asked for 2026-12-08)
 
 - [x] Edit's Undo and Find… were on, with nothing saying what they
