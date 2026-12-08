@@ -3918,6 +3918,40 @@ fn an_address_prompt_suggests_as_you_type() {
     );
 }
 
+/// R142: with suggestions on the bar, Down takes the first and the
+/// arrows then step them both ways, Shift+Tab backwards; with none up
+/// the arrows are the history's.
+#[test]
+fn the_arrows_step_the_suggestions() {
+    let (_dir, mut gui) = fixture(&["one"]);
+    let now = rmut_core::addresses::now();
+    let mut history = rmut_core::addresses::History::default();
+    history.record("Sam Doe", "sam@example.com", now);
+    history.record("Sam Roe", "samr@example.com", now);
+    history
+        .save(&gui.session.config.address_history_path().unwrap(), now)
+        .unwrap();
+    press(&mut gui, "m");
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 500.0));
+    harness.run();
+    let key = |harness: &mut egui_kittest::Harness<Gui>, code, mods| {
+        harness
+            .state_mut()
+            .handle_keys(vec![KeyEvent::new(code, mods)]);
+        harness.run();
+        prompt_text(harness.state())
+    };
+    key(&mut harness, KeyCode::Char('s'), KeyModifiers::NONE);
+    key(&mut harness, KeyCode::Char('a'), KeyModifiers::NONE);
+    let first = key(&mut harness, KeyCode::Down, KeyModifiers::NONE);
+    assert!(first.starts_with("Sam "), "Down took a suggestion: {first}");
+    let second = key(&mut harness, KeyCode::Down, KeyModifiers::NONE);
+    assert!(second.starts_with("Sam ") && second != first, "{second}");
+    assert_eq!(key(&mut harness, KeyCode::Up, KeyModifiers::NONE), first);
+    assert_eq!(key(&mut harness, KeyCode::Tab, KeyModifiers::SHIFT), second);
+}
+
 /// R131: Alt+a at To makes an alias of the suggestion the bar shows
 /// for a half-typed word, and gives the To line back as it was.
 #[test]

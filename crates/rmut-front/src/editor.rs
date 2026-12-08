@@ -141,6 +141,8 @@ pub enum Edit {
     Submit,
     /// Tab: complete, if the prompt knows how.
     Complete,
+    /// Shift+Tab: the previous candidate (R142).
+    CompleteBack,
     /// Up / Down: step the history (`true` is older).
     History(bool),
     /// Alt+a (Esc a, unbound in mutt's editor): make an alias of the
@@ -207,6 +209,9 @@ impl LineEdit {
                 buf.replace_range(from..to, "");
             }
             KeyCode::Enter => return Edit::Submit,
+            KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                return Edit::CompleteBack;
+            }
             KeyCode::Tab => return Edit::Complete,
             KeyCode::Up => return Edit::History(true),
             KeyCode::Down => return Edit::History(false),
@@ -412,10 +417,20 @@ impl Complete {
     /// and the cursor), and the "match n/m" note. None when the line
     /// was edited since, or there is only one candidate.
     pub fn cycle(&mut self, buf: &str) -> Option<((String, usize), String)> {
+        self.step(buf, false)
+    }
+
+    /// [`Complete::cycle`] either way: `back` takes the previous
+    /// candidate (Shift+Tab, Up), wrapping to the last (R142).
+    pub fn step(&mut self, buf: &str, back: bool) -> Option<((String, usize), String)> {
         if self.expect != buf || self.candidates.len() < 2 {
             return None;
         }
-        self.index = (self.index + 1) % self.candidates.len();
+        let n = self.candidates.len();
+        self.index = match back {
+            true => (self.index + n - 1) % n,
+            false => (self.index + 1) % n,
+        };
         let next = self.fill(buf);
         self.expect = next.0.clone();
         let note = format!("match {}/{}", self.index + 1, self.candidates.len());
@@ -582,6 +597,10 @@ mod tests {
         assert_eq!(press(&mut e, KeyCode::Enter), Edit::Submit);
         assert_eq!(press(&mut e, KeyCode::Esc), Edit::Cancel);
         assert_eq!(press(&mut e, KeyCode::Tab), Edit::Complete);
+        assert_eq!(
+            e.key(KeyEvent::new(KeyCode::Tab, KeyModifiers::SHIFT)),
+            Edit::CompleteBack
+        );
         assert_eq!(press(&mut e, KeyCode::Up), Edit::History(true));
         assert_eq!(press(&mut e, KeyCode::PageUp), Edit::Ignored);
     }

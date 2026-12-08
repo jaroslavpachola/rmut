@@ -4813,6 +4813,26 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R142: stepping through the suggested addresses (done, unreleased; from daily use, 2026-12-08)
+
+Goal: the matches at an address prompt could only be cycled forward,
+with Tab; the window lists its suggestions like a dropdown, and the
+arrows under it recalled the history instead.
+
+- [x] Down/Up and Shift+Tab step the candidates both ways
+      Done: `Complete::step` cycles either way, `rmut_front::prompt::step`
+      steps the candidates a Tab put up, or starts them (as Tab does,
+      Up and Shift+Tab at the last) when the window's bar is showing
+      suggestions or Shift+Tab was pressed; with neither, Up/Down are
+      the history's as before. The line editor names Shift+Tab
+      (`Edit::CompleteBack`), the terminal maps crossterm's BackTab to
+      it, and Shift+Tab no longer runs what is bound to Tab in the
+      index (mutt's <BackTab> is a key of its own; the window used to
+      treat it as Tab). A unit test, a kittest (Down took nothing
+      before) and the compose e2e scenario (Shift+Tab did nothing)
+      fail on the old code; keys-line, howto-addresses,
+      start-writing and both man pages say so
+
 ## R141: what the help's writers found (done, 2.44.1; from daily use, 2026-12-07)
 
 Goal: the two bugs R139's writers found in the window, before any

@@ -14,14 +14,16 @@ not matter: "renee" finds "Renée Martin <rm@example.com>".
 1. The aliases come first, then the history (the most used and the
    most recent first), then the answers of {set:query_command} if you
    have set one.
-2. {kbd:Tab} again goes on to the next match.
+2. {kbd:Tab} again goes on to the next match, {kbd:Shift+Tab} back to
+   the previous one; {kbd:Down} and {kbd:Up} step through them too.
 3. When nothing matches and nothing has been learned yet, rmut says
    so and names `learn-addresses` (see below).
 
 In the window's modern look the prompt suggests as you type, from the
 second letter: the aliases and the people you have written to, the one
-{kbd:Tab} would take first in the accent color. `query_command` is only
-asked when you press {kbd:Tab}.
+{kbd:Tab} would take first in the accent color. {kbd:Down} takes the
+first of them and {kbd:Up} the last, as {kbd:Tab} and {kbd:Shift+Tab}
+do. `query_command` is only asked when you press one of them.
 
 ## Aliases {#aliases}
 

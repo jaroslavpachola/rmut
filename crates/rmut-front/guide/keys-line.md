@@ -18,8 +18,9 @@ you can edit as in a shell.
 | {kbd:Ctrl+K} | Delete to the end |
 | {kbd:Ctrl+W} | Delete the word before the cursor |
 | {kbd:Alt+D} | Delete to the end of the word |
-| {kbd:Up} {kbd:Down} | What you answered before, newest first |
+| {kbd:Up} {kbd:Down} | What you answered before, newest first; over a list of matches, the previous or next one |
 | {kbd:Tab} | Complete an address, a mailbox or a file |
+| {kbd:Shift+Tab} | The previous match |
 | {kbd:Enter} | Answer |
 | {kbd:Esc} {kbd:Ctrl+G} | Cancel |
 
@@ -28,8 +29,12 @@ you can edit as in a shell.
 At a prompt for addresses (To, Cc, Bcc, bounce) {kbd:Tab} finds a
 person by the start of any word of their name or address, among your
 aliases, the people you have written to, and your `query_command`.
-{kbd:Tab} again goes to the next match. {kbd:Alt+A} there makes an
-alias of the address before the cursor.
+{kbd:Tab} again goes to the next match, {kbd:Shift+Tab} to the
+previous one, and while the matches are up {kbd:Down} and {kbd:Up} step
+through them too. In the window's modern look, where the command bar
+suggests as you type, {kbd:Down} takes the first suggestion and
+{kbd:Up} the last. {kbd:Alt+A} there makes an alias of the address
+before the cursor.
 
 At a prompt for a mailbox, {kbd:Tab} completes the folder's name, and
 on an empty line opens the folder browser. At a prompt for a file,

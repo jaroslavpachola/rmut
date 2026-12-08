@@ -40,9 +40,13 @@ impl KeyPattern {
         }
     }
 
+    /// Shift is the letter's own (a terminal reports 'F' with it), so
+    /// it is not asked for, except that Shift+Tab is mutt's `<BackTab>`,
+    /// a key of its own: it runs nothing bound to Tab (R142).
     pub fn matches(&self, key: &KeyEvent) -> bool {
         self.code == key.code
             && key.modifiers & (KeyModifiers::CONTROL | KeyModifiers::ALT) == self.mods
+            && !(key.code == KeyCode::Tab && key.modifiers.contains(KeyModifiers::SHIFT))
     }
 
     pub fn display(&self) -> String {
@@ -1084,6 +1088,26 @@ mod tests {
         ] {
             assert!(marks.contains(mark), "{mark}: {marks}");
         }
+    }
+
+    /// R142: Shift+Tab, which steps the candidates back at a prompt,
+    /// is not Tab in the index.
+    #[test]
+    fn shift_tab_is_not_tab() {
+        let (map, _) = Keymap::with_config(
+            &HashMap::new(),
+            &HashMap::new(),
+            &HashMap::new(),
+            &HashMap::new(),
+        );
+        assert!(
+            map.lookup_index(&KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE))
+                .is_some()
+        );
+        assert_eq!(
+            map.lookup_index(&KeyEvent::new(KeyCode::Tab, KeyModifiers::SHIFT)),
+            None
+        );
     }
 
     #[test]

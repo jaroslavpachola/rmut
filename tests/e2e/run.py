@@ -463,6 +463,20 @@ def scenario_compose_send_postpone(tmp):
     r.keys(b"\rcomp2\ry")
     wait_for(lambda: "Subject: comp2" in open(sent_file).read(), desc="cycled send")
     assert open(sent_file).read().count("To: Petr Novak <petr@example.com>") == 2
+    # ...Down and Up step them both ways, Shift+Tab backwards (R142)...
+    r.keys(b"m")
+    r.expect("To:")
+    r.keys(b"pe\t\x1b[B")
+    r.expect("match 2/3")
+    r.keys(b"\x1b[A")
+    r.expect("match 1/3")
+    r.keys(b"\x1b[Z")
+    r.expect("match 3/3")
+    r.keys(b"\x1b[A")
+    r.expect("match 2/3")
+    r.keys(b"\rcomp2b\ry")
+    wait_for(lambda: "Subject: comp2b" in open(sent_file).read(), desc="stepped send")
+    assert open(sent_file).read().count("To: Petr Novak <petr@example.com>") == 3
     # ...and query_command results complete too.
     r.keys(b"m")
     r.expect("To:")

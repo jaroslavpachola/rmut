@@ -350,6 +350,39 @@ pub fn tab(
     note.map_or(Tab::Nothing, Tab::Note)
 }
 
+/// R142: Up/Down (`back` is Up) or Shift+Tab at a line prompt, over
+/// the candidates a Tab put up: the previous or next one, as Tab
+/// cycles. With none up, `start` (a list of suggestions is on the
+/// screen, or Shift+Tab was pressed) starts as Tab does, Up and
+/// Shift+Tab at the last candidate. None when the key is the
+/// history's: no candidates up and nothing to start.
+pub fn step(
+    prompt: &mut Option<Prompt>,
+    complete: &mut Option<Complete>,
+    session: &mut Session,
+    back: bool,
+    start: bool,
+) -> Option<Tab> {
+    let Some(Prompt::Line { edit, .. }) = prompt.as_mut() else {
+        return None;
+    };
+    if let Some(c) = complete
+        && let Some(((text, at), note)) = c.step(&edit.buf, back)
+    {
+        edit.set(&text);
+        edit.cursor = at;
+        return Some(Tab::Note(note));
+    }
+    if !start {
+        return None;
+    }
+    let first = tab(prompt, complete, session);
+    match (back, &first) {
+        (true, Tab::Note(_)) => step(prompt, complete, session, true, false).or(Some(first)),
+        _ => Some(first),
+    }
+}
+
 /// Tab at a file prompt, mutt's way: the path before the cursor
 /// grows to what its directory's names agree on (`last` is what the
 /// previous Tab filled in, so a second one can list them). Some(dir,
@@ -797,6 +830,61 @@ mod tests {
         // Not an address prompt: nothing.
         let mut prompt = change_dir("x");
         assert!(alias_from_line(&mut prompt, None).is_err());
+    }
+
+    /// R142: the arrows and Shift+Tab move over the candidates up
+    /// both ways; with none up the arrows are the history's, unless a
+    /// list of suggestions is on the screen.
+    #[test]
+    fn the_arrows_and_shift_tab_step_the_candidates() {
+        let (_dir, mut s) = session(1);
+        let now = rmut_core::addresses::now();
+        let mut history = rmut_core::addresses::History::default();
+        history.record("Sam Doe", "sam@example.com", now);
+        history.record("Sam Roe", "samr@example.com", now);
+        history.record("Sam Moe", "samm@example.com", now);
+        history
+            .save(&s.config.address_history_path().unwrap(), now)
+            .unwrap();
+        let to = || {
+            Some(Prompt::line(
+                "To: ",
+                "sa".into(),
+                LineKind::Ask {
+                    what: LineAsk::Limit,
+                    wants: Wants::Address,
+                },
+            ))
+        };
+        let mut complete = None;
+        let mut prompt = to();
+        // Nothing up, no list on the screen: the history's key.
+        assert_eq!(step(&mut prompt, &mut complete, &mut s, false, false), None);
+        assert_eq!(line(&prompt), "sa");
+        tab(&mut prompt, &mut complete, &mut s);
+        let first = line(&prompt);
+        let mut down =
+            |prompt: &mut Option<Prompt>, back| step(prompt, &mut complete, &mut s, back, false);
+        assert_eq!(
+            down(&mut prompt, false),
+            Some(Tab::Note("match 2/3".into()))
+        );
+        let second = line(&prompt);
+        assert_ne!(second, first);
+        assert_eq!(down(&mut prompt, true), Some(Tab::Note("match 1/3".into())));
+        assert_eq!(line(&prompt), first);
+        assert_eq!(down(&mut prompt, true), Some(Tab::Note("match 3/3".into())));
+        // A list on the screen: Down takes the first, Up the last.
+        let mut complete = None;
+        let mut prompt = to();
+        step(&mut prompt, &mut complete, &mut s, false, true);
+        assert_eq!(line(&prompt), first);
+        let mut complete = None;
+        let mut prompt = to();
+        assert_eq!(
+            step(&mut prompt, &mut complete, &mut s, true, true),
+            Some(Tab::Note("match 3/3".into()))
+        );
     }
 
     /// R131: Tab on an empty "Address: " of create-alias lists the

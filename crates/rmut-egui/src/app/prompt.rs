@@ -82,12 +82,9 @@ impl Gui {
                     self.prompt = None;
                     self.session.cancel_setup();
                 }
-                Edit::History(older) => {
-                    if let Some(Prompt::Line { edit, kind, .. }) = &mut self.prompt {
-                        edit.history_step(self.history.get(kind.history_bucket()), older);
-                    }
-                }
+                Edit::History(older) => self.history_step(older),
                 Edit::Complete => self.tab_complete(),
+                Edit::CompleteBack => self.step_candidates(true, true),
                 Edit::Submit => {
                     if let Some(Prompt::Line { edit, kind, .. }) = self.prompt.take() {
                         self.history.push(kind.history_bucket(), &edit.buf);
@@ -226,8 +223,53 @@ impl Gui {
         self.suggest = Some((buf, cursor, list));
     }
 
+    /// Up/Down at a line prompt: over the candidates a Tab put up or
+    /// the suggestions on the bar, the previous or next one (R142);
+    /// else the kind's history.
+    fn history_step(&mut self, older: bool) {
+        self.refresh_suggestions();
+        let suggesting = match (&self.prompt, &self.suggest) {
+            (Some(Prompt::Line { edit, .. }), Some((buf, cursor, list))) => {
+                *buf == edit.buf && *cursor == edit.cursor && !list.is_empty()
+            }
+            _ => false,
+        };
+        if let Some(tab) = rmut_front::prompt::step(
+            &mut self.prompt,
+            &mut self.complete,
+            &mut self.session,
+            older,
+            suggesting,
+        ) {
+            self.on_tab(tab);
+            return;
+        }
+        if let Some(Prompt::Line { edit, kind, .. }) = &mut self.prompt {
+            edit.history_step(self.history.get(kind.history_bucket()), older);
+        }
+    }
+
+    /// Shift+Tab: the previous candidate, starting a Tab's list (R142).
+    fn step_candidates(&mut self, back: bool, start: bool) {
+        if let Some(tab) = rmut_front::prompt::step(
+            &mut self.prompt,
+            &mut self.complete,
+            &mut self.session,
+            back,
+            start,
+        ) {
+            self.on_tab(tab);
+        }
+    }
+
     pub(super) fn tab_complete(&mut self) {
-        match rmut_front::prompt::tab(&mut self.prompt, &mut self.complete, &mut self.session) {
+        let tab = rmut_front::prompt::tab(&mut self.prompt, &mut self.complete, &mut self.session);
+        self.on_tab(tab);
+    }
+
+    /// What a Tab came to: a note, an error, a file or folder browser.
+    fn on_tab(&mut self, tab: Tab) {
+        match tab {
             Tab::Nothing => {}
             Tab::Note(note) => self.note(note),
             Tab::Error(err) => self.error(err),

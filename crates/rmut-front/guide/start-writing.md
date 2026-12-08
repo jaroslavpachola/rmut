@@ -93,7 +93,8 @@ asks whether to answer there. The rest goes as for a new message. See
 At the To, Cc and Bcc prompts {kbd:Tab} finds a person by the start of
 any word of their name or address, among your aliases, the people you
 have written to, and your {set:query_command}. {kbd:Tab} again offers
-the next one. In the modern look the command bar suggests as you
+the next one, {kbd:Shift+Tab} the one before, and {kbd:Down} and
+{kbd:Up} step through them. In the modern look the command bar suggests as you
 type, from the second letter. {key:query} opens the address book. See
 [addresses](howto-addresses) and [completing](keys-line#completing).
 

@@ -904,6 +904,8 @@ fn front_key(key: ratatui::crossterm::event::KeyEvent) -> KeyEvent {
         C::Enter => KeyCode::Enter,
         C::Esc => KeyCode::Esc,
         C::Tab => KeyCode::Tab,
+        // Shift+Tab, which crossterm names apart (R142).
+        C::BackTab => KeyCode::Tab,
         C::Backspace => KeyCode::Backspace,
         C::Delete => KeyCode::Delete,
         C::Up => KeyCode::Up,
@@ -918,7 +920,7 @@ fn front_key(key: ratatui::crossterm::event::KeyEvent) -> KeyEvent {
         _ => KeyCode::Other,
     };
     let mut mods = KeyModifiers::NONE;
-    if key.modifiers.contains(M::SHIFT) {
+    if key.modifiers.contains(M::SHIFT) || key.code == C::BackTab {
         mods |= KeyModifiers::SHIFT;
     }
     if key.modifiers.contains(M::CONTROL) {

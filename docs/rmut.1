@@ -737,8 +737,11 @@ ctrl+u kills to the start, ctrl+k to the end, ctrl+w the word before
 the cursor; alt+b and alt+f move a word back and on, alt+d kills to
 the end of the word. Esc or ctrl+g leaves the prompt. Tab completes
 the word before the cursor at an address or mailbox prompt, leaving
-what follows it. Up/Down recall the prompt kind's history (patterns,
-addresses, mailboxes, files, commands), newest first. The history is
+what follows it; Tab again takes the next match and Shift+Tab the
+previous one, and while a Tab's matches are up Down and Up step
+through them as well. Otherwise Up/Down recall the prompt kind's
+history (patterns, addresses, mailboxes, files, commands), newest
+first. The history is
 per session unless
 .B "[ui] history_file"
 (mutt's $history_file) names a file to persist it in (replaced

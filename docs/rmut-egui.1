@@ -362,7 +362,10 @@ command bar, Tab's candidates listed over it. At an address prompt the
 bar suggests as you type, from the second letter: the aliases and the
 people you have written to (the address history, see
 .BR rmut (1)),
-the one Tab takes first in the accent; query_command waits for Tab.
+the one Tab takes first in the accent; Down takes that one and Up the
+last, then the arrows (and Tab, Shift+Tab) step through them, where
+with no list up they recall the history; query_command waits for a
+key that takes one.
 Alt+a there makes an alias of the address before the cursor, or of
 that first suggestion for a word half typed, and gives the line back.
 The other menus (attachments, postponed drafts, the address
