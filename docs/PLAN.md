@@ -4815,7 +4815,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R146: the quit question under the filter bar (done, unreleased; found 2026-12-08)
+## R146: the quit question under the filter bar (done, 2.46.2; found 2026-12-08)
 
 - [x] Closing the window with the quick filter bar (or the palette)
       holding the keyboard asked "Quit rmut?", and its Quit button
@@ -5995,6 +5995,12 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.46.2 (released 2026-12-08)
+
+- The window: closing it while typing in the quick filter or the
+  command palette asks "Quit rmut?" as before, and its Quit button
+  (or y) now quits instead of typing a y into the filter (R146).
 
 ## 2.46.1 (released 2026-12-08)
 
