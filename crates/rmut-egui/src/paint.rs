@@ -1746,9 +1746,18 @@ fn draw_index(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
         if response.clicked() || response.secondary_clicked() {
             clicked = Some((vi, response.double_clicked()));
         }
+        // Under an open prompt every item is off, saying why, as the
+        // menu bar's are (R144): the click would be refused.
+        let off = gui.prompt.as_ref().map(|_| crate::app::PROMPT_FIRST);
         let items: Vec<_> = row_items(&gui.session, vi)
             .into_iter()
-            .map(|(label, act, state)| (label, act, state, gui.act_keys(act).unwrap_or_default()))
+            .map(|(label, act, state)| {
+                let state = ItemState {
+                    off: off.or(state.off),
+                    ..state
+                };
+                (label, act, state, gui.act_keys(act).unwrap_or_default())
+            })
             .collect();
         response.context_menu(|ui| {
             for (label, act, state, keys) in &items {
@@ -1758,7 +1767,11 @@ fn draw_index(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
             }
             // copy-body has no index key to fire (y is the mailbox
             // list there), so this item runs it directly.
-            if menu_item(ui, "Copy body", "") {
+            let copy = ItemState {
+                off,
+                ..ItemState::ON
+            };
+            if menu_item_in(ui, "Copy body", "", copy) {
                 ctx_copy = Some(vi);
             }
         });

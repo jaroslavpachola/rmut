@@ -4829,6 +4829,12 @@ in R127 to R129.
       compares the values in force now. Behaviour otherwise stays:
       the tests pass unchanged
 - [x] R136's `alias::book` box, done there but left unticked
+- [x] A row's right-click menu greyed out under a prompt (R129's
+      open item)
+      Done: its items, Copy body too, are off with "answer the prompt
+      first (Esc cancels it)" on hover, as the menu bar's are; the
+      click was refused already. The pager's own menu does not open
+      under a prompt. A window test fails on the old code
 
 ## R143: what the plan still held open (done, 2.45.1; asked for 2026-12-08)
 
@@ -6835,8 +6841,6 @@ Easy to lose under a (done, x.y) heading:
   no body text in it (a server search per word on IMAP)
 - R128: an Edit menu in the window, sometime, for discoverability
   only
-- R129: a message's right-click menu is not greyed out under a prompt
-  (its items are refused with a note instead)
 - R130, R131: the window's suggestions and Alt+a not yet tried on the
   desktop, and --learn-addresses over IMAP only against the test
   server

@@ -3417,6 +3417,32 @@ fn a_drag_over_pager_text_copies_with_ctrl_c() {
     assert!(copied[0].contains("Sam,"), "{copied:?}");
 }
 
+/// R144: under an open prompt a row's right-click menu is greyed out
+/// as the menu bar is, saying why, where its items were refused with
+/// a note only once clicked.
+#[test]
+fn the_row_menu_is_off_under_a_prompt() {
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    let (_dir, mut gui) = fixture(&["one", "two"]);
+    press(&mut gui, "m");
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 500.0));
+    harness.run();
+    harness.get_by_label_contains("two").click_secondary();
+    harness.run();
+    for label in ["Reply", "Copy body"] {
+        let node = harness
+            .query_all_by_label_contains(label)
+            .find(|n| {
+                n.accesskit_node()
+                    .label()
+                    .is_some_and(|l| l == label || l.starts_with(&format!("{label} ")))
+            })
+            .expect(label);
+        assert!(node.accesskit_node().is_disabled(), "{label} off");
+    }
+}
+
 /// The index's right-click menu offers Copy body: the message under
 /// the pointer, selected and copied, without opening it.
 #[test]
