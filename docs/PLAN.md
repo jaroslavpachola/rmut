@@ -6883,9 +6883,9 @@ Easy to lose under a (done, x.y) heading:
   GNOME offering xdg-session-management and winit using it
 - R126: the window's AT-SPI tree not yet heard through Orca (the
   desktop it was built on has accessibility off)
-- R130, R131: the window's suggestions and Alt+a not yet tried on the
-  desktop, and --learn-addresses over IMAP only against the test
-  server
+- R130, R131: --learn-addresses over IMAP only against the test
+  server (the suggestions, Alt+a, the arrows and Shift+Tab were
+  checked on the desktop in both front ends, 2026-12-08)
 
 ## The GUI front end (proposed, 2026-08-27)
 
