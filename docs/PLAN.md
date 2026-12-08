@@ -4813,7 +4813,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R143: what the plan still held open (done, unreleased; asked for 2026-12-08)
+## R143: what the plan still held open (done, 2.45.1; asked for 2026-12-08)
 
 Goal: the bugs and doc slips left open inside rounds marked done
 (R136, R138, R139, R141), before any new round.
@@ -5906,6 +5906,19 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.45.1 (released 2026-12-08)
+
+- The window, started with no mailbox to open (say from the desktop
+  menu, with no mail set up yet), now opens and says why, instead of
+  exiting with nothing on screen (R143).
+- `set NAME?` answers with the value in force for a setting you never
+  set: `set wrap_search?` says `wrap_search`, as the search does. And
+  `toggle` (or `set invNAME`) on such a setting turns it off when it is
+  on by default, rather than on.
+- The man pages' synopses list `--read-only`, `-f`, `--version`,
+  `--help` and `--import-muttrc -w`, and rmut.1 no longer claims an
+  imported mutt macro that names a function works.
 
 ## 2.45.0 (released 2026-12-08)
 
