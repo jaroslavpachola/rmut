@@ -3,12 +3,13 @@
 rmut \- a mutt-like terminal mail client
 .SH SYNOPSIS
 .B rmut
-.RB [ \-R ]
+.RB [ \-R | \-\-read\-only ]
 .RB [ \-e
 .IR CMD ]...
 .RB [ \-p | \-y ]
 .RB [ \-z | \-Z ]
-.RI [ MAILDIR " | " MBOX " | " imap:ACCOUNT [/ FOLDER ] " | " mailto: URL ]
+.RB [[ \-f ]
+.IR MAILDIR " | " MBOX " | " imap:ACCOUNT [/ FOLDER ] " | " mailto: URL ]
 .br
 .B rmut \-s
 .I SUBJECT
@@ -40,12 +41,11 @@ rmut \- a mutt-like terminal mail client
 .RI [ MAILBOX ]
 .br
 .B rmut \-\-import\-muttrc
+.RB [ \-w | \-\-write ]
 .RI [ MUTTRC ]
 .br
 .B rmut
-.B \-V
-|
-.B \-h
+.BR \-V " | " \-\-version " | " \-h " | " \-\-help
 .SH DESCRIPTION
 .B rmut
 is a terminal mail client with mutt keybindings, built in Rust.
@@ -1435,9 +1435,11 @@ name a mailbox under it and
 alone is the folder itself. Expanded wherever a mailbox is named: the
 change-folder, save and copy prompts, the compose menu's Fcc, and the
 configured mailboxes, trash, sent, postponed and fcc-hook targets, as
-well as inside a macro, which is what lets an imported
-.RB \(dq "<save-message>=archive<enter>" \(dq
-land where it means to. An account spec works as the folder
+well as inside a macro, which is what lets a macro of plain keys such
+as
+.RB \(dq "s=archive<enter>" \(dq
+land where it means to (an imported mutt macro that names a function,
+like <save-message>, does not translate and is kept as a comment). An account spec works as the folder
 ("imap:work"), making
 .B =Archive
 that account's Archive. Tab completion works on real paths only.

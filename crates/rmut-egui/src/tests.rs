@@ -20,6 +20,10 @@ fn open_here(
 ) -> anyhow::Result<(Session, Vec<String>)> {
     config.cache_dir = Some(dir.join(".rmut-cache"));
     config.data_dir = Some(dir.join(".rmut-data"));
+    // Its own alias file, never the runner's (R143).
+    if config.mail.alias_file.is_none() {
+        config.mail.alias_file = Some(dir.join("aliases").display().to_string());
+    }
     Session::open(dir, config)
 }
 
@@ -48,6 +52,14 @@ fn fixture(subjects: &[&str]) -> (tempfile::TempDir, Gui) {
     let (session, warnings) = open_here(dir.path(), Config::default()).unwrap();
     assert_eq!(warnings, Vec::<String>::new(), "clean open");
     (dir, Gui::new(session, Vec::new(), false))
+}
+
+/// R143: the window's fixture reads no alias file but its own.
+#[test]
+fn the_fixture_keeps_its_aliases_to_itself() {
+    let (dir, gui) = fixture(&[]);
+    let path = rmut_core::alias::path_for(gui.session.config.mail.alias_file.as_deref());
+    assert!(path.is_some_and(|p| p.starts_with(dir.path())));
 }
 
 fn press(gui: &mut Gui, keys: &str) {
@@ -2171,6 +2183,33 @@ fn the_window_opens_before_the_session() {
         panic!("the session's arrival made the window rmut");
     };
     assert_eq!(gui.session.visible.len(), 1);
+}
+
+/// R143: with no mailbox found, the window still opens and says why
+/// (from the desktop, stderr is seen by nobody), and the exit code
+/// still says failure.
+#[test]
+fn no_mailbox_found_opens_the_window_on_the_reason() {
+    let failed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let boot = crate::Boot::start(
+        Err(anyhow::anyhow!("no mailbox found (tried ~/Maildir)")),
+        Config::default(),
+        crate::Plan::default(),
+        failed.clone(),
+        &eframe::egui::Context::default(),
+    );
+    let mut harness =
+        egui_kittest::Harness::new_ui_state(|ui, boot: &mut crate::Boot| boot.frame(ui), boot);
+    harness.run();
+    assert!(matches!(harness.state(), crate::Boot::Failed { .. }));
+    use egui_kittest::kittest::Queryable as _;
+    assert!(
+        harness
+            .query_by_label("no mailbox found (tried ~/Maildir)")
+            .is_some(),
+        "the reason is on screen"
+    );
+    assert!(failed.load(std::sync::atomic::Ordering::Relaxed));
 }
 
 /// Asked 2026-09-01: the html renderer is switchable in Preferences.

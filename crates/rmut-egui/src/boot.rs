@@ -126,6 +126,29 @@ impl Boot {
         }
     }
 
+    /// [`Boot::open`] for a mailbox that may not have been found: with
+    /// none, the window opens on the reason, as a failed open does,
+    /// rather than leave a desktop start with no window at all (R143).
+    pub fn start(
+        spec: Result<String>,
+        config: rmut_core::config::Config,
+        plan: Plan,
+        failed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        ctx: &egui::Context,
+    ) -> Boot {
+        match spec {
+            Ok(spec) => Boot::open(spec, config, plan, failed, ctx),
+            Err(err) => {
+                eprintln!("rmut-egui: {err:#}");
+                failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                Boot::Failed {
+                    error: format!("{err:#}"),
+                    gui: config.gui,
+                }
+            }
+        }
+    }
+
     /// One frame of a window of rmut's own, closed when rmut is done.
     pub fn frame(&mut self, ui: &mut egui::Ui) {
         // The title bar's close button (Alt+F4, the window manager)

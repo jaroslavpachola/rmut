@@ -20,11 +20,15 @@ pub(crate) fn session_with(n: usize, config: Config) -> (tempfile::TempDir, Sess
         );
         std::fs::write(dir.path().join("cur").join(format!("{i:04}.x:2,S")), text).unwrap();
     }
-    let config = Config {
+    let mut config = Config {
         cache_dir: Some(dir.path().join(".rmut-cache")),
         data_dir: Some(dir.path().join(".rmut-data")),
         ..config
     };
+    // Its own alias file, never the runner's (R143).
+    if config.mail.alias_file.is_none() {
+        config.mail.alias_file = Some(dir.path().join("aliases").display().to_string());
+    }
     let (session, _) = Session::open(dir.path(), config).unwrap();
     (dir, session)
 }
@@ -32,4 +36,16 @@ pub(crate) fn session_with(n: usize, config: Config) -> (tempfile::TempDir, Sess
 /// [`session_with`] the default config.
 pub(crate) fn session(n: usize) -> (tempfile::TempDir, Session) {
     session_with(n, Config::default())
+}
+
+#[cfg(test)]
+mod tests {
+    /// R143: the fixture's aliases are its own, never the alias file
+    /// of whoever runs the tests ($RMUT_ALIASES, ~/.mutt/aliases).
+    #[test]
+    fn the_fixture_keeps_its_aliases_to_itself() {
+        let (dir, s) = super::session(0);
+        let path = rmut_core::alias::path_for(s.config.mail.alias_file.as_deref());
+        assert!(path.is_some_and(|p| p.starts_with(dir.path())));
+    }
 }

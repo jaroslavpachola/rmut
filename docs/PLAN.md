@@ -4813,6 +4813,45 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R143: what the plan still held open (done, unreleased; asked for 2026-12-08)
+
+Goal: the bugs and doc slips left open inside rounds marked done
+(R136, R138, R139, R141), before any new round.
+
+- [x] Started from the desktop with no mailbox found, the window
+      opens and says why
+      Done: `Boot::start` takes the lookup's result; with none found
+      the window opens on the failed screen with the reason (stderr
+      and the exit code 1 as before). -z and -Z, which answer through
+      the exit code, still give up before any window. rmut-egui.1
+      says so. A kittest
+- [x] `set NAME?` and `toggle` start from an unset optional flag's
+      default, not from off
+      Done: `Slot::FlagOpt` carries the default its readers fall back
+      to (23 of the 34 are on: wrap_search, copy, notmuch, ...), so
+      `set wrap_search?` says `wrap_search` and `set invwrap_search`
+      turns it off; the test fails on the old code. Found: the
+      defaults now sit both in the slot table and in each reader's
+      `unwrap_or`; one place for them would be a Config method per
+      flag, see below
+- [x] The test fixtures keep their aliases to themselves
+      Done: `testing::session_with` (rmut-front) and the window's
+      `open_here` point `alias_file` into their temporary directory
+      when a test leaves it unset; a test in each fails on the old
+      code
+- [x] rmut.1's macro claim
+      Done: the importer is right (a macro naming a mutt function is
+      kept as a comment), the page and two code comments were wrong;
+      they now give a plain-key macro, `s=archive<enter>`, as the one
+      that lands under $folder
+- [x] The SYNOPSIS of both man pages
+      Done: `--read-only`, `-f`, `--version`, `--help` and
+      `--import-muttrc`'s `-w`/`--write` in rmut.1; `--read-only`,
+      `--version`, `-h` and `--help` in rmut-egui.1
+- [ ] An optional flag's default in one place: today the slot table
+      and each reader's `unwrap_or` both hold it, and nothing checks
+      that they agree
+
 ## R142: stepping through the suggested addresses (done, 2.45.0; from daily use, 2026-12-08)
 
 Goal: the matches at an address prompt could only be cycled forward,
@@ -4868,9 +4907,10 @@ menus type default keys a `bind` may have moved.
       on the old menus. rmut-egui.1 says so. Not touched: the modern
       look's hint chips and the classic help line still show and
       click the default keys (they are mutt's fixed `$help` text)
-- [ ] Started from the desktop with no mailbox found, the window
+- [x] Started from the desktop with no mailbox found, the window
       writes its error to stderr and exits: no window, nothing seen.
       It should open and say what it says in the terminal
+      Done in R143
 
 ## R140: try it, a welcome, one search, nothing left out (done, 2.44.0; asked for by name, 2026-12-07)
 
@@ -4980,12 +5020,14 @@ them to what exists.
       makes an item run something else. They should run the function
       by name, as the palette does; a kittest with a rebound key
       Done in R141
-- [ ] rmut.1 `[mail] folder` cites an imported
+- [x] rmut.1 `[mail] folder` cites an imported
       `"<save-message>=archive<enter>"` macro landing correctly, while
       the importer says macros naming mutt functions do not translate:
       check which is true and fix the other
-- [ ] rmut.1's SYNOPSIS leaves out `--read-only`, `--help`,
+      Done in R143: the importer is right, the page is fixed
+- [x] rmut.1's SYNOPSIS leaves out `--read-only`, `--help`,
       `--version` and `-w` of `--import-muttrc`, which main.rs takes
+      Done in R143
 
 ## R138: the man pages in the help, and help where you are (done, 2.42.0; asked for by name, 2026-12-07)
 
@@ -6748,22 +6790,8 @@ scenario_password_command_in_the_open.
 
 Easy to lose under a (done, x.y) heading:
 
-- R139: four found while writing the help: the window's missing
-  fallback mailboxes, menu items that queue default keys, rmut.1's
-  `<save-message>` macro claim, rmut.1's SYNOPSIS (items at the end of
-  the round)
-
-- R138: `set NAME?` (rmut_core::command::query) reads an optional flag
-  left unset as off (`FlagOpt` with `unwrap_or(false)`), so
-  `set wrap_search?` says `nowrap_search` where the search wraps by
-  default; the answer should be the value in force, the default
-  included
-
-- R136: `testing::session` (rmut-front) and the window's `fixture`
-  leave `alias_file` unset, so a test that reads aliases without
-  setting it reads `$RMUT_ALIASES` or `~/.mutt/aliases` of whoever
-  runs it; the fixtures should point it into their temporary
-  directory
+- R143: an optional flag's default sits in the slot table and in each
+  reader's `unwrap_or`, with nothing checking that they agree
 
 - R42: next/previous-marked became next-tagged / previous-tagged in
   R100 (the tagged set, which is what was asked for; a deleted-mark

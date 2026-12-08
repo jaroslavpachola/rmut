@@ -318,7 +318,10 @@ pub(crate) enum Slot<'a> {
     Text(&'a mut Option<String>),
     Quad(&'a mut Option<crate::config::Quad>),
     Flag(&'a mut bool),
-    FlagOpt(&'a mut Option<bool>),
+    /// An optional flag and its value when unset, the one its readers
+    /// fall back to (`unwrap_or`), so `set NAME?` and `toggle` start
+    /// from the value in force (R143).
+    FlagOpt(&'a mut Option<bool>, bool),
     Num16(&'a mut u16),
     NumUsize(&'a mut usize),
     NumU64(&'a mut u64),
@@ -343,22 +346,22 @@ pub(crate) fn slot<'a>(cfg: &'a mut Config, name: &str) -> Option<Slot<'a>> {
         "status_format" => Text(&mut cfg.ui.status_format),
         "status_chars" => Text(&mut cfg.ui.status_chars),
         "ts_status_format" => Text(&mut cfg.ui.title_format),
-        "ts_enabled" => FlagOpt(&mut cfg.ui.set_title),
+        "ts_enabled" => FlagOpt(&mut cfg.ui.set_title, false),
         "history_file" => Text(&mut cfg.ui.history_file),
-        "status_on_top" => FlagOpt(&mut cfg.ui.status_on_top),
-        "arrow_cursor" => FlagOpt(&mut cfg.ui.arrow_cursor),
+        "status_on_top" => FlagOpt(&mut cfg.ui.status_on_top, false),
+        "arrow_cursor" => FlagOpt(&mut cfg.ui.arrow_cursor, false),
         "theme" => Text(&mut cfg.ui.theme),
         "sendmail" => Text(&mut cfg.mail.sendmail),
         "editor" | "visual" => Text(&mut cfg.mail.editor),
         "print_command" => Text(&mut cfg.mail.print),
         "hostname" => Text(&mut cfg.mail.hostname),
-        "sig_on_top" => FlagOpt(&mut cfg.mail.sig_on_top),
-        "user_agent" => FlagOpt(&mut cfg.mail.user_agent),
+        "sig_on_top" => FlagOpt(&mut cfg.mail.sig_on_top, false),
+        "user_agent" => FlagOpt(&mut cfg.mail.user_agent, false),
         "pipe_sep" => Text(&mut cfg.mail.pipe_sep),
-        "pipe_decode" => FlagOpt(&mut cfg.mail.pipe_decode),
-        "print_decode" => FlagOpt(&mut cfg.mail.print_decode),
-        "pipe_split" => FlagOpt(&mut cfg.mail.pipe_split),
-        "print_split" => FlagOpt(&mut cfg.mail.print_split),
+        "pipe_decode" => FlagOpt(&mut cfg.mail.pipe_decode, false),
+        "print_decode" => FlagOpt(&mut cfg.mail.print_decode, true),
+        "pipe_split" => FlagOpt(&mut cfg.mail.pipe_split, false),
+        "print_split" => FlagOpt(&mut cfg.mail.print_split, false),
         "query_command" => Text(&mut cfg.mail.query_command),
         "display_filter" => Text(&mut cfg.mail.display_filter),
         "triage_command" => Text(&mut cfg.mail.triage_command),
@@ -393,28 +396,28 @@ pub(crate) fn slot<'a>(cfg: &'a mut Config, name: &str) -> Option<Slot<'a>> {
         "forward_format" => Text(&mut cfg.mail.forward_format),
         "reply_regexp" => Text(&mut cfg.mail.reply_regexp),
         "simple_search" => Text(&mut cfg.mail.simple_search),
-        "wrap_search" => FlagOpt(&mut cfg.mail.wrap_search),
+        "wrap_search" => FlagOpt(&mut cfg.mail.wrap_search, true),
         "include" => Quad(&mut cfg.mail.include),
         "forward_quote" => Flag(&mut cfg.mail.forward_quote),
         "signature" => Text(&mut cfg.mail.signature),
-        "sig_dashes" => FlagOpt(&mut cfg.mail.sig_dashes),
+        "sig_dashes" => FlagOpt(&mut cfg.mail.sig_dashes, true),
         "abort_nosubject" => Quad(&mut cfg.mail.abort_nosubject),
-        "abort_unmodified" => FlagOpt(&mut cfg.mail.abort_unmodified),
+        "abort_unmodified" => FlagOpt(&mut cfg.mail.abort_unmodified, true),
         "autoedit" => Flag(&mut cfg.mail.autoedit),
         "beep" => Flag(&mut cfg.ui.beep),
         "beep_new" => Flag(&mut cfg.ui.beep_new),
-        "wait_key" => FlagOpt(&mut cfg.ui.wait_key),
-        "mark_old" => FlagOpt(&mut cfg.mail.mark_old),
-        "delete_untag" => FlagOpt(&mut cfg.mail.delete_untag),
+        "wait_key" => FlagOpt(&mut cfg.ui.wait_key, true),
+        "mark_old" => FlagOpt(&mut cfg.mail.mark_old, true),
+        "delete_untag" => FlagOpt(&mut cfg.mail.delete_untag, true),
         "flag_safe" => Flag(&mut cfg.mail.flag_safe),
         "maildir_trash" => Flag(&mut cfg.mail.maildir_trash),
-        "mail_check_recent" => FlagOpt(&mut cfg.mail.mail_check_recent),
-        "check_new" => FlagOpt(&mut cfg.mail.check_new),
-        "uncollapse_new" => FlagOpt(&mut cfg.index.uncollapse_new),
-        "menu_scroll" => FlagOpt(&mut cfg.ui.menu_scroll),
+        "mail_check_recent" => FlagOpt(&mut cfg.mail.mail_check_recent, true),
+        "check_new" => FlagOpt(&mut cfg.mail.check_new, true),
+        "uncollapse_new" => FlagOpt(&mut cfg.index.uncollapse_new, true),
+        "menu_scroll" => FlagOpt(&mut cfg.ui.menu_scroll, true),
         "menu_context" => NumUsize(&mut cfg.ui.menu_context),
-        "menu_move_off" => FlagOpt(&mut cfg.ui.menu_move_off),
-        "help" => FlagOpt(&mut cfg.ui.help),
+        "menu_move_off" => FlagOpt(&mut cfg.ui.menu_move_off, true),
+        "help" => FlagOpt(&mut cfg.ui.help, true),
         "error_history" => NumUsize(&mut cfg.ui.error_history),
         "sort_browser" => Text(&mut cfg.ui.sort_browser),
         "sort_alias" => Text(&mut cfg.mail.sort_alias),
@@ -422,26 +425,26 @@ pub(crate) fn slot<'a>(cfg: &'a mut Config, name: &str) -> Option<Slot<'a>> {
         "ispell" => Text(&mut cfg.mail.ispell),
         "tmpdir" => Text(&mut cfg.mail.tmpdir),
         "print" => Quad(&mut cfg.mail.print_confirm),
-        "reverse_realname" => FlagOpt(&mut cfg.identity.reverse_realname),
+        "reverse_realname" => FlagOpt(&mut cfg.identity.reverse_realname, true),
         "tilde" => Flag(&mut cfg.pager.tilde),
         "pager_stop" => Flag(&mut cfg.pager.pager_stop),
-        "markers" => FlagOpt(&mut cfg.pager.markers),
-        "smart_wrap" => FlagOpt(&mut cfg.pager.smart_wrap),
-        "collapse_unread" => FlagOpt(&mut cfg.index.collapse_unread),
-        "hide_thread_subject" => FlagOpt(&mut cfg.index.hide_thread_subject),
-        "strict_threads" => FlagOpt(&mut cfg.index.strict_threads),
-        "sort_re" => FlagOpt(&mut cfg.index.sort_re),
+        "markers" => FlagOpt(&mut cfg.pager.markers, true),
+        "smart_wrap" => FlagOpt(&mut cfg.pager.smart_wrap, true),
+        "collapse_unread" => FlagOpt(&mut cfg.index.collapse_unread, true),
+        "hide_thread_subject" => FlagOpt(&mut cfg.index.hide_thread_subject, false),
+        "strict_threads" => FlagOpt(&mut cfg.index.strict_threads, false),
+        "sort_re" => FlagOpt(&mut cfg.index.sort_re, true),
         "uncollapse_jump" => Flag(&mut cfg.index.uncollapse_jump),
         "reverse_name" => Flag(&mut cfg.identity.reverse_name),
         "metoo" => Flag(&mut cfg.mail.metoo),
         "text_flowed" => Flag(&mut cfg.mail.text_flowed),
-        "reflow_text" => FlagOpt(&mut cfg.pager.reflow_text),
+        "reflow_text" => FlagOpt(&mut cfg.pager.reflow_text, true),
         "sidebar_visible" => Flag(&mut cfg.sidebar.visible),
         "crypt_autosign" | "pgp_autosign" => Flag(&mut cfg.pgp.sign_by_default),
         "crypt_autoencrypt" | "pgp_autoencrypt" => Flag(&mut cfg.pgp.encrypt_by_default),
-        "edit_headers" => FlagOpt(&mut cfg.mail.edit_headers),
-        "copy" => FlagOpt(&mut cfg.mail.copy),
-        "notmuch" => FlagOpt(&mut cfg.mail.notmuch),
+        "edit_headers" => FlagOpt(&mut cfg.mail.edit_headers, false),
+        "copy" => FlagOpt(&mut cfg.mail.copy, true),
+        "notmuch" => FlagOpt(&mut cfg.mail.notmuch, true),
         "pager_index_lines" => Num16(&mut cfg.pager.index_lines),
         "sidebar_width" => Num16(&mut cfg.sidebar.width),
         "pager_context" => NumUsize(&mut cfg.pager.context),
@@ -463,8 +466,8 @@ pub(crate) fn slot<'a>(cfg: &'a mut Config, name: &str) -> Option<Slot<'a>> {
         "fcc_attach" => Quad(&mut cfg.mail.fcc_attach),
         "fcc_clear" => Flag(&mut cfg.mail.fcc_clear),
         "forward_edit" => Quad(&mut cfg.mail.forward_edit),
-        "mime_forward_rest" => FlagOpt(&mut cfg.mail.mime_forward_rest),
-        "hyperlinks" => FlagOpt(&mut cfg.ui.hyperlinks),
+        "mime_forward_rest" => FlagOpt(&mut cfg.mail.mime_forward_rest, true),
+        "hyperlinks" => FlagOpt(&mut cfg.ui.hyperlinks, true),
         "markdown" => Flag(&mut cfg.mail.markdown),
         "url_command" => Text(&mut cfg.ui.url_command),
         _ => return None,
@@ -663,7 +666,7 @@ fn set(cfg: &mut Config, name: &str, value: &str) -> Result<(), String> {
         Slot::Text(field) => *field = Some(value.to_string()),
         Slot::Quad(field) => *field = Some(value.parse().map_err(|err| format!("{name} {err}"))?),
         Slot::Flag(field) => *field = is_yes(value),
-        Slot::FlagOpt(field) => *field = Some(is_yes(value)),
+        Slot::FlagOpt(field, _) => *field = Some(is_yes(value)),
         Slot::Num16(field) => *field = u16::try_from(num(value)?.max(0)).unwrap_or(u16::MAX),
         Slot::NumUsize(field) => *field = usize::try_from(num(value)?.max(0)).unwrap_or(0),
         Slot::NumU64(field) => *field = num(value)?.max(0) as u64,
@@ -688,7 +691,7 @@ fn unset(cfg: &mut Config, name: &str) -> Result<(), String> {
         // here as well.
         Slot::Quad(field) => *field = Some(crate::config::Quad::No),
         Slot::Flag(field) => *field = false,
-        Slot::FlagOpt(field) => *field = Some(false),
+        Slot::FlagOpt(field, _) => *field = Some(false),
         Slot::Num16(field) => *field = 0,
         Slot::NumUsize(field) => *field = 0,
         Slot::NumU64(field) => *field = 0,
@@ -725,7 +728,7 @@ fn reset(cfg: &mut Config, name: &str) -> Result<(), String> {
         Slot::Text(f) => Val::Text(f.clone()),
         Slot::Quad(f) => Val::Quad(*f),
         Slot::Flag(f) => Val::Flag(*f),
-        Slot::FlagOpt(f) => Val::FlagOpt(*f),
+        Slot::FlagOpt(f, _) => Val::FlagOpt(*f),
         Slot::Num16(f) => Val::N16(*f),
         Slot::NumUsize(f) => Val::NUsize(*f),
         Slot::NumU64(f) => Val::NU64(*f),
@@ -736,7 +739,7 @@ fn reset(cfg: &mut Config, name: &str) -> Result<(), String> {
         (Slot::Text(f), Val::Text(v)) => *f = v,
         (Slot::Quad(f), Val::Quad(v)) => *f = v,
         (Slot::Flag(f), Val::Flag(v)) => *f = v,
-        (Slot::FlagOpt(f), Val::FlagOpt(v)) => *f = v,
+        (Slot::FlagOpt(f, _), Val::FlagOpt(v)) => *f = v,
         (Slot::Num16(f), Val::N16(v)) => *f = v,
         (Slot::NumUsize(f), Val::NUsize(v)) => *f = v,
         (Slot::NumU64(f), Val::NU64(v)) => *f = v,
@@ -821,7 +824,7 @@ fn same_mailbox(a: &str, b: &str) -> bool {
 fn toggle(cfg: &mut Config, name: &str) -> Result<(), String> {
     match slot(cfg, name).ok_or_else(|| unknown(name))? {
         Slot::Flag(field) => *field = !*field,
-        Slot::FlagOpt(field) => *field = Some(!field.unwrap_or(false)),
+        Slot::FlagOpt(field, default) => *field = Some(!field.unwrap_or(default)),
         _ => return Err(format!("{name} is not a boolean")),
     }
     Ok(())
@@ -839,7 +842,7 @@ fn query(cfg: &mut Config, name: &str) -> Result<String, String> {
             field.map(|q| q.as_str()).unwrap_or_default()
         ),
         Slot::Flag(field) => flag_text(name, *field),
-        Slot::FlagOpt(field) => flag_text(name, field.unwrap_or(false)),
+        Slot::FlagOpt(field, default) => flag_text(name, field.unwrap_or(default)),
         Slot::Num16(field) => format!("{name}={field}"),
         Slot::NumUsize(field) => format!("{name}={field}"),
         Slot::NumU64(field) => format!("{name}={field}"),
@@ -885,15 +888,15 @@ pub fn set_names() -> Vec<&'static str> {
 
 /// R138: a setting's value as the configuration has it, for the
 /// help: None when it is not one `set` knows, and when the
-/// configuration leaves an optional one unset, whose value in force
-/// is a default this table does not know.
+/// configuration leaves an optional one unset (`set NAME?` answers
+/// with the default in force).
 pub fn value_set(cfg: &Config, name: &str) -> Option<String> {
     let mut cfg = cfg.clone();
     match slot(&mut cfg, name)? {
         Slot::Text(field) => field.clone().filter(|v| !v.is_empty()),
         Slot::Quad(field) => field.map(|q| q.as_str().to_string()),
         Slot::Flag(field) => Some(yes_no(*field)),
-        Slot::FlagOpt(field) => field.map(yes_no),
+        Slot::FlagOpt(field, _) => field.map(yes_no),
         Slot::Num16(field) => Some(field.to_string()),
         Slot::NumUsize(field) => Some(field.to_string()),
         Slot::NumU64(field) => Some(field.to_string()),
@@ -1302,6 +1305,22 @@ mod tests {
         apply(&mut cfg, &one("unset beep")).unwrap();
         let out = apply(&mut cfg, &one("set beep?")).unwrap();
         assert_eq!(out.as_deref(), Some("nobeep"));
+    }
+
+    /// R143: an optional flag left unset answers and toggles from
+    /// the value in force, its default, not from off: the search
+    /// wraps unless told not to.
+    #[test]
+    fn an_unset_flag_is_its_default() {
+        let mut cfg = Config::default();
+        let out = apply(&mut cfg, &one("set wrap_search?")).unwrap();
+        assert_eq!(out.as_deref(), Some("wrap_search"));
+        let out = apply(&mut cfg, &one("set edit_headers?")).unwrap();
+        assert_eq!(out.as_deref(), Some("noedit_headers"));
+        apply(&mut cfg, &one("set invwrap_search")).unwrap();
+        assert_eq!(cfg.mail.wrap_search, Some(false));
+        apply(&mut cfg, &one("toggle copy")).unwrap();
+        assert_eq!(cfg.mail.copy, Some(false));
     }
 
     #[test]

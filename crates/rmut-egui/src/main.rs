@@ -88,9 +88,11 @@ fn run() -> Result<()> {
         eprintln!("rmut-egui: SIGTERM, SIGHUP and SIGINT not caught: {err}");
     }
     let (config, config_warning) = boot::load_config();
+    // No mailbox found is said in the window, not only on a stderr
+    // nobody sees from the desktop (R143); -z and -Z still give up.
     let spec = match cli.spec.clone() {
-        Some(s) => s,
-        None => boot::default_mailbox(&config)?,
+        Some(s) => Ok(s),
+        None => boot::default_mailbox(&config),
     };
     let plan = Plan {
         read_only: cli.read_only,
@@ -105,11 +107,16 @@ fn run() -> Result<()> {
     // they keep the blocking open (progress on stderr, as a script
     // expects). Everything else opens the window first and brings
     // the session up behind it.
-    let ready: Option<app::Gui> = if cli.exit_if_empty || cli.exit_unless_new {
+    let spec = match (spec, cli.exit_if_empty || cli.exit_unless_new) {
+        (Err(err), true) => return Err(err),
+        (spec, _) => spec,
+    };
+    let ready: Option<app::Gui> = if let (Ok(name), true) =
+        (&spec, cli.exit_if_empty || cli.exit_unless_new)
+    {
         let progress: rmut_egui::rmut_core::remote::Progress =
             Box::new(|msg| eprintln!("rmut-egui: {msg}"));
-        let (session, warnings) =
-            rmut_session::Session::open_spec(&spec, config.clone(), progress)?;
+        let (session, warnings) = rmut_session::Session::open_spec(name, config.clone(), progress)?;
         if cli.exit_if_empty && session.msgs.is_empty() {
             std::process::exit(1);
         }
@@ -147,7 +154,7 @@ fn run() -> Result<()> {
             app::install_fonts(&cc.egui_ctx, &gui_config);
             let boot = match ready {
                 Some(gui) => Boot::Ready(Box::new(gui)),
-                None => Boot::open(spec, config, plan, failed, &cc.egui_ctx),
+                None => Boot::start(spec, config, plan, failed, &cc.egui_ctx),
             };
             Ok(Box::new(rmut_egui::Window::new(boot, saved)))
         }),

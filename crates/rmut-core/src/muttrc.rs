@@ -1199,7 +1199,7 @@ impl State {
                 *field = is_yes(value);
                 return;
             }
-            Slot::FlagOpt(field) => {
+            Slot::FlagOpt(field, _) => {
                 *field = Some(is_yes(value));
                 return;
             }
@@ -1566,8 +1566,9 @@ impl State {
         }
         mail.mailboxes = mailboxes;
         // $folder itself is worth carrying over: rmut expands +x / =x
-        // at runtime too, which is what makes an imported macro like
-        // "<save-message>=archive<enter>" land in the right mailbox.
+        // at runtime too, which is what makes a macro of plain keys
+        // like "s=archive<enter>" land in the right mailbox (one that
+        // names a mutt function is not imported).
         mail.folder = self.folder.clone().filter(|f| !is_imap_url(f));
         mail.sent = mail
             .sent

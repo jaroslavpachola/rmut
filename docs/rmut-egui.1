@@ -3,7 +3,7 @@
 rmut\-egui \- rmut, the mutt-like mail client, in a window
 .SH SYNOPSIS
 .B rmut\-egui
-.RB [ \-R ]
+.RB [ \-R | \-\-read\-only ]
 .RB [ \-e
 .IR CMD ]...
 .RB [ \-p | \-y ]
@@ -13,7 +13,7 @@ rmut\-egui \- rmut, the mutt-like mail client, in a window
 .RI [ mailto:URL ]
 .br
 .B rmut\-egui
-.B \-V
+.BR \-V " | " \-\-version " | " \-h " | " \-\-help
 .SH DESCRIPTION
 .B rmut\-egui
 is the window front end over the same session as
@@ -29,7 +29,9 @@ differently.
 With no mailbox named it opens the one
 .BR rmut (1)
 would. The window appears at once and the mailbox opens behind a
-progress line; keys typed meanwhile wait for it.
+progress line; keys typed meanwhile wait for it. When there is none
+to find, or it does not open, the window says why (and so does
+standard error) and closes on Esc, q or Enter.
 .SH OPTIONS
 .TP
 .BR \-R ", " \-\-read\-only
@@ -482,8 +484,8 @@ The bundled faces: Inter and JetBrains Mono under the SIL Open Font
 License 1.1, Phosphor's icons under MIT; the licences are beside
 them, and its README says where each came from.
 .SH EXIT STATUS
-0 when the window closes normally; 1 when the mailbox could not be
-opened, and for
+0 when the window closes normally; 1 when no mailbox was found or it
+could not be opened, and for
 .BR \-z " and " \-Z
 as above.
 .SH SEE ALSO

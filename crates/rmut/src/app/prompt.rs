@@ -390,8 +390,8 @@ impl App {
 
     pub(super) fn run_line_prompt(&mut self, kind: LineKind, input: &str) {
         // mutt's +x / =x: a mailbox under $folder, wherever one is
-        // typed. Macros come through here too, which is what makes an
-        // imported "<save-message>=archive<enter>" work.
+        // typed. Macros come through here too, which is what makes
+        // "s=archive<enter>" work.
         let expanded;
         let input = match kind.takes_mailbox() {
             true => {
