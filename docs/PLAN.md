@@ -6989,12 +6989,13 @@ Easy to lose under a (done, x.y) heading:
   R100 (the tagged set, which is what was asked for; a deleted-mark
   motion stays a `/~D` search)
 - R59: `move` + `mbox` dropped on purpose; stays dropped unless asked
-- R124: the window not yet checked with the desktop switching light
-  and dark while it runs, nor with a message dragged to the sidebar by
-  mouse (X11 left unchecked by choice, 2026-12-08: not a priority); and its position under Wayland waits on
+- R124: the window not checked under X11, with the desktop switching
+  light and dark while it runs, or with a message dragged to the
+  sidebar by mouse: skipped by choice, 2026-12-08, not a priority; and its position under Wayland waits on
   GNOME offering xdg-session-management and winit using it
-- R126: the window's AT-SPI tree not yet heard through Orca (the
-  desktop it was built on has accessibility off)
+- R126: the window's AT-SPI tree not heard through Orca (skipped by
+  choice, 2026-12-08). The quick filter bar stays on screen in the
+  modern look, decided the same day: no on-demand setting
 
 ## The GUI front end (proposed, 2026-08-27)
 
