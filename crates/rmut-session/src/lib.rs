@@ -40,6 +40,8 @@ mod postponed;
 mod reading;
 mod send;
 mod sync;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 #[cfg(test)]
 mod tests;
 mod triage;
@@ -677,6 +679,10 @@ pub struct Session {
     pub sort: SortKey,
     pub sort_rev: bool,
     pub limit: Option<(String, Vec<Pattern>)>,
+    /// A quick filter's limit waiting on an IMAP body search: what
+    /// the window's bar asked for and is still to come. Any other
+    /// limit set meanwhile makes it stale, and its answer is dropped.
+    pub quick_waiting: Option<String>,
     pub last_search: Option<Vec<Pattern>>,
     /// Which way the last index search went, so `n` repeats in the
     /// same direction (mutt's search / search-reverse pair).
@@ -976,6 +982,7 @@ impl Session {
             sort: SortKey::Date,
             sort_rev: false,
             limit: None,
+            quick_waiting: None,
             last_search: None,
             search_rev: false,
             thread: (0..count).map(ThreadInfo::alone).collect(),

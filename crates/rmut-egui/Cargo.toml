@@ -37,5 +37,6 @@ toml = { workspace = true }
 zbus = { workspace = true }
 
 [dev-dependencies]
+rmut-session = { workspace = true, features = ["testing"] }
 egui_kittest = { version = "0.38", features = ["eframe"] }
 tempfile = "3"

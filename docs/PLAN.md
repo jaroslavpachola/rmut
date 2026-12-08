@@ -4815,6 +4815,26 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R145: what the desktop check of 2.46.0 found (done, unreleased; found 2026-12-08)
+
+Goal: the bugs and paper cuts from trying 2.46.0 on the desktop.
+
+- [x] The quick filter's In body over IMAP emptied the bar and left
+      a limit nothing could take off
+      Done: on IMAP the body words go to the server first, and the
+      limit is set only when it answers. Meanwhile the bar saw the
+      limit unchanged, took that for `l` taking over and emptied
+      itself; the answer then set its limit anyway, and the clear
+      button, with nothing on the bar, kept it as the limit under
+      the bar. The session now keeps the quick limit it is waiting
+      for (`quick_waiting`), the bar counts that as its own, and any
+      limit set meanwhile (the bar's next, or `l`) makes the late
+      answer stale, so it is dropped. Found: the session had no way
+      for another crate's test to hold an IMAP job out; rmut-session
+      gains a `testing` feature (a server answered by hand), turned
+      on only in the window's dev-dependencies. A window test and a
+      session test fail on the old code.
+
 ## R144: the quick fixes and the window's small gaps (done, 2.46.0; asked for 2026-12-08)
 
 Goal: what R143 found, and the small gaps the window was left with

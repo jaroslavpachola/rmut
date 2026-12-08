@@ -13,6 +13,10 @@ categories = ["email"]
 [lints]
 workspace = true
 
+[features]
+# A server answered by hand, for the front ends' tests.
+testing = []
+
 [dependencies]
 anyhow = { workspace = true }
 libc = { workspace = true }

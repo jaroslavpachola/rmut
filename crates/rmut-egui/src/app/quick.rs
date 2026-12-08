@@ -159,7 +159,13 @@ impl Gui {
         }
     }
 
+    /// The limit in place, or the one the bar asked for while the
+    /// server is still searching the bodies for it: the bar's own
+    /// either way, not a takeover.
     fn current_limit(&self) -> Option<String> {
+        if let Some(waiting) = &self.session.quick_waiting {
+            return Some(waiting.clone());
+        }
         self.session.limit.as_ref().map(|(text, _)| text.clone())
     }
 }

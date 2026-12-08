@@ -1599,6 +1599,7 @@ impl Session {
     /// was. None lifts the limit.
     pub fn set_quick_limit(&mut self, input: Option<&str>) -> Result<(), String> {
         let keep = self.selected_path();
+        self.quick_waiting = None;
         match input {
             None => self.limit = None,
             Some(input) => {
@@ -1607,9 +1608,14 @@ impl Session {
                 if !self.body_terms_ready(
                     &patterns,
                     Box::new(move |session| {
-                        let _ = session.set_quick_limit(Some(&redo));
+                        // Only the limit still wanted: one asked for
+                        // since, or an `l`, has taken its place.
+                        if session.quick_waiting.as_ref() == Some(&redo) {
+                            let _ = session.set_quick_limit(Some(&redo));
+                        }
                     }),
                 ) {
+                    self.quick_waiting = Some(input.to_string());
                     return Ok(());
                 }
                 self.limit = Some((input.to_string(), patterns));
@@ -1623,6 +1629,7 @@ impl Session {
     /// mutt's "all".
     fn set_limit(&mut self, input: &str) {
         let keep = self.selected_path();
+        self.quick_waiting = None;
         if input.is_empty() || input == "all" {
             self.limit = None;
         } else {

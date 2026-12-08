@@ -3777,6 +3777,57 @@ fn the_quick_filter_finds_attachments_and_body_text() {
     assert_eq!(shown_subjects(&gui).len(), 2, "found in the bodies");
 }
 
+/// On IMAP, In body asks the server before the limit is set. The
+/// limit unchanged meanwhile was taken for `l` taking over: the bar
+/// emptied itself, the late answer then set its limit anyway, and the
+/// clear button, with nothing on the bar, could not take it off. The
+/// bar keeps its words while the server is out, an answer it no
+/// longer wants is dropped, and clearing shows everything again.
+#[test]
+fn the_quick_filter_waits_for_a_body_search() {
+    let (dir, old) = fixture(&["lunch", "budget"]);
+    let (session, _) = open_here(dir.path(), Config::default()).unwrap();
+    drop(old);
+    let mut gui = Gui::new(session, Vec::new(), false);
+    let server = rmut_session::testing::answered_by_hand(&mut gui.session);
+    gui.handle_keys(vec![ctrl_shift_k()]);
+    press(&mut gui, "of");
+    gui.quick_toggle(crate::app::Toggle::Body);
+    assert_eq!(server.body_search().as_deref(), Some("of"));
+    gui.quick_sync();
+    assert_eq!(
+        gui.quick.filter.text, "of",
+        "the words stay while the server is out"
+    );
+    assert!(gui.quick.filter.body);
+    server.fail();
+    gui.session.poll_network();
+    gui.quick_sync();
+    assert_eq!(shown_subjects(&gui).len(), 2, "found in the bodies");
+    assert_eq!(gui.quick.filter.text, "of");
+    gui.quick_clear();
+    assert_eq!(shown_subjects(&gui).len(), 2);
+    assert!(
+        gui.session.limit.is_none(),
+        "the clear button takes the limit off"
+    );
+
+    // Body off again before the answer: the answer is not wanted.
+    gui.handle_keys(vec![ctrl_shift_k()]);
+    press(&mut gui, "lunch");
+    gui.quick_toggle(crate::app::Toggle::Body);
+    assert_eq!(server.body_search().as_deref(), Some("lunch"));
+    gui.quick_sync();
+    gui.quick_toggle(crate::app::Toggle::Body);
+    assert_eq!(shown_subjects(&gui), ["lunch"]);
+    server.fail();
+    gui.session.poll_network();
+    gui.quick_sync();
+    gui.quick_clear();
+    assert!(gui.session.limit.is_none(), "the stale answer set no limit");
+    assert_eq!(shown_subjects(&gui).len(), 2);
+}
+
 /// The classic look is mutt's screen: no bar, and Ctrl+Shift+K is
 /// left to the keymap.
 #[test]

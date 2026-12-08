@@ -180,6 +180,25 @@ impl Imap {
         }
     }
 
+    /// A handle with no server behind it: its jobs go to the test
+    /// holding the receiver, and the test sends the answers, when it
+    /// likes. For tests of what the session does while a job is out.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn by_hand(facts: Facts) -> (Imap, Receiver<Job>, Sender<Result<Done>>) {
+        let (jobs, asked) = channel::<Job>();
+        let (answer, answers) = channel::<Result<Done>>();
+        let imap = Imap {
+            facts,
+            jobs,
+            answers,
+            thread: None,
+            progress: Arc::new(Mutex::new(None)),
+            busy: None,
+            cutoff: rmut_core::net::Cutoff::default(),
+        };
+        (imap, asked, answer)
+    }
+
     /// Take an open connection onto a thread of its own.
     pub fn new(remote: Remote) -> Imap {
         let facts = Facts::of(&remote);

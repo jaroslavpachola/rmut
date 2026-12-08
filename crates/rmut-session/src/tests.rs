@@ -5308,3 +5308,21 @@ fn the_address_book_forgets_and_aliases() {
         "Sam <sam@example.com>"
     );
 }
+
+/// An `l` given while the quick filter's body search is out takes
+/// over: the search's late answer does not put the bar's limit back.
+#[test]
+fn a_limit_set_meanwhile_drops_the_quick_filters_answer() {
+    let mut f = Fixture::new(&["one", "two"]);
+    let server = crate::testing::answered_by_hand(&mut f.session);
+    f.session.set_quick_limit(Some("~b body")).unwrap();
+    assert_eq!(server.body_search().as_deref(), Some("body"));
+    assert_eq!(f.session.quick_waiting.as_deref(), Some("~b body"));
+    f.session.answer(Answer::Line(LineAsk::Limit, "~s one"));
+    assert_eq!(f.session.quick_waiting, None);
+    server.fail();
+    f.session.poll_network();
+    let limit = f.session.limit.as_ref().map(|(text, _)| text.as_str());
+    assert_eq!(limit, Some("~s one"));
+    f.session.backend = crate::Backend::Maildir;
+}
