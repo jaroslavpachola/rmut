@@ -4,14 +4,16 @@
 //! a limit the user set with `l` stays under it. Nothing in here
 //! draws; the window paints the bar and feeds it keys.
 
+use crate::editor::{Edit, LineEdit};
 use crate::{KeyCode, KeyEvent, KeyModifiers};
 
 /// What is typed and toggled.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct QuickFilter {
     /// Words, each matched in the sender, the recipients or the
-    /// subject; all of them must match.
-    pub text: String,
+    /// subject; all of them must match. A line as a prompt's is, with
+    /// its cursor and selection (R147).
+    pub edit: LineEdit,
     /// Only unread mail (`~U`).
     pub unread: bool,
     /// Only flagged mail (`~F`).
@@ -43,7 +45,7 @@ pub enum QuickKey {
 impl QuickFilter {
     /// Nothing typed and nothing toggled: the bar filters nothing.
     pub fn is_empty(&self) -> bool {
-        self.text.trim().is_empty()
+        self.edit.buf.trim().is_empty()
             && !self.unread
             && !self.flagged
             && !self.to_me
@@ -55,7 +57,8 @@ impl QuickFilter {
     /// search box: `c++` is three characters.
     pub fn pattern(&self) -> Option<String> {
         let mut terms: Vec<String> = self
-            .text
+            .edit
+            .buf
             .split_whitespace()
             .map(|word| {
                 let w = literal(word);
@@ -90,42 +93,34 @@ impl QuickFilter {
         }
     }
 
-    /// A key while the bar has the keyboard: letters type, Backspace
-    /// and Ctrl+U take back, Esc empties the text (and on an empty
+    /// A key while the bar has the keyboard: the line editor's keys
+    /// type, move and select, Esc empties the text (and on an empty
     /// one leaves), Enter, Down and Tab go back to the list.
     pub fn key(&mut self, key: KeyEvent) -> QuickKey {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         // Esc, or Ctrl+G as at every rmut prompt.
         if key.code == KeyCode::Esc || (ctrl && key.code == KeyCode::Char('g')) {
-            return match self.text.is_empty() {
+            return match self.edit.buf.is_empty() {
                 true => {
                     *self = QuickFilter::default();
                     QuickKey::Clear
                 }
                 false => {
-                    self.text.clear();
+                    self.edit.set("");
                     QuickKey::Changed
                 }
             };
         }
         match key.code {
             KeyCode::Enter | KeyCode::Down | KeyCode::Tab => QuickKey::Leave,
-            KeyCode::Backspace => match self.text.pop() {
-                Some(_) => QuickKey::Changed,
-                None => QuickKey::Ignored,
-            },
-            KeyCode::Char('u') if ctrl => match self.text.is_empty() {
-                true => QuickKey::Ignored,
-                false => {
-                    self.text.clear();
-                    QuickKey::Changed
+            KeyCode::Up => QuickKey::Ignored,
+            _ => {
+                let before = self.edit.buf.clone();
+                match self.edit.key(key) {
+                    Edit::Edited if self.edit.buf != before => QuickKey::Changed,
+                    _ => QuickKey::Ignored,
                 }
-            },
-            KeyCode::Char(c) if !ctrl && !key.modifiers.contains(KeyModifiers::ALT) => {
-                self.text.push(c);
-                QuickKey::Changed
             }
-            _ => QuickKey::Ignored,
         }
     }
 
@@ -134,7 +129,7 @@ impl QuickFilter {
     /// short ([`crate::editor::PASTE_MAX`]).
     pub fn paste(&mut self, raw: &str) -> bool {
         let (line, cut_short) = crate::editor::paste_line(raw, false);
-        self.text.push_str(&line);
+        self.edit.insert_str(&line);
         cut_short
     }
 }
@@ -170,13 +165,13 @@ mod tests {
     #[test]
     fn a_paste_types_into_the_bar() {
         let mut f = QuickFilter {
-            text: "lunch ".into(),
+            edit: LineEdit::new("lunch ".into()),
             ..QuickFilter::default()
         };
         assert!(!f.paste("sam@example.com\n"));
-        assert_eq!(f.text, "lunch sam@example.com");
+        assert_eq!(f.edit.buf, "lunch sam@example.com");
         assert!(!f.paste("\n budget\nplans "));
-        assert_eq!(f.text, "lunch sam@example.combudget plans");
+        assert_eq!(f.edit.buf, "lunch sam@example.combudget plans");
     }
 
     #[test]
@@ -184,12 +179,12 @@ mod tests {
         let mut f = QuickFilter::default();
         assert_eq!(f.pattern(), None);
         assert!(f.is_empty());
-        f.text = "  lunch  sam ".into();
+        f.edit.set("  lunch  sam ");
         assert_eq!(
             f.pattern().as_deref(),
             Some("(~L \"lunch\" | ~s \"lunch\") (~L \"sam\" | ~s \"sam\")")
         );
-        f.text.clear();
+        f.edit.set("");
         f.unread = true;
         f.to_me = true;
         assert_eq!(f.pattern().as_deref(), Some("~U ~p"));
@@ -205,7 +200,7 @@ mod tests {
         f.attachments = false;
         f.body = true;
         assert!(f.is_empty(), "the body toggle alone filters nothing");
-        f.text = "lunch".into();
+        f.edit.set("lunch");
         assert_eq!(
             f.pattern().as_deref(),
             Some("(~L \"lunch\" | ~s \"lunch\" | ~b \"lunch\")")
@@ -247,7 +242,7 @@ mod tests {
             ("a~b&c#", "x a~b&c# y", "x ab&c y"),
         ] {
             let f = QuickFilter {
-                text: word.into(),
+                edit: LineEdit::new(word.into()),
                 ..Default::default()
             };
             let patterns = rmut_core::pattern::parse(&f.pattern().unwrap())
@@ -282,13 +277,13 @@ mod tests {
             assert_eq!(f.key(key(KeyCode::Char(c))), QuickKey::Changed);
         }
         assert_eq!(f.key(key(KeyCode::Backspace)), QuickKey::Changed);
-        assert_eq!(f.text, "lu");
+        assert_eq!(f.edit.buf, "lu");
         assert_eq!(f.key(key(KeyCode::Enter)), QuickKey::Leave);
-        assert_eq!(f.text, "lu", "Enter keeps the filter");
+        assert_eq!(f.edit.buf, "lu", "Enter keeps the filter");
         // Esc empties the text first, then leaves with the toggles off.
         f.unread = true;
         assert_eq!(f.key(key(KeyCode::Esc)), QuickKey::Changed);
-        assert_eq!(f.text, "");
+        assert_eq!(f.edit.buf, "");
         assert!(f.unread);
         assert_eq!(f.key(key(KeyCode::Esc)), QuickKey::Clear);
         assert!(f.is_empty());

@@ -735,7 +735,9 @@ Every line prompt is a small line editor: Left/Right, Home/End (also
 ctrl+a / ctrl+e), Backspace and Del (ctrl+d) around the cursor,
 ctrl+u kills to the start, ctrl+k to the end, ctrl+w the word before
 the cursor; alt+b and alt+f move a word back and on, alt+d kills to
-the end of the word. Esc or ctrl+g leaves the prompt. Tab completes
+the end of the word. Shift with Left, Right, Home or End selects, and
+typing, a paste, Backspace or Del replaces the selection; a move
+without Shift ends it. Esc or ctrl+g leaves the prompt. Tab completes
 the word before the cursor at an address or mailbox prompt, leaving
 what follows it; Tab again takes the next match and Shift+Tab the
 previous one, and while a Tab's matches are up Down and Up step

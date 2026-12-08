@@ -6942,7 +6942,8 @@ imap_tls = false
 
 def scenario_prompt_keys(tmp):
     """R95: Ctrl+G leaves a line prompt as Esc does, Alt+b moves back a
-    word instead of typing a b, and Delete can be bound."""
+    word instead of typing a b, and Delete can be bound. R147: Shift
+    with a move selects, and typing replaces the selection."""
     md = make_maildir(tmp, "md-prompt-keys")
     write_msgs(md, ["jane", "petr", "ci"])
     cfg = os.path.join(tmp, "prompt-keys-config.toml")
@@ -6965,6 +6966,16 @@ def scenario_prompt_keys(tmp):
     r.keys(b"\x1bb")
     r.settle()
     r.keys(b"on \r")
+    r.expect("Msgs:1", "Lunch on Friday?")
+    r.keys(b"l\x15\r")
+    r.expect("Msgs:3")
+    r.settle()
+    # R147: Shift+Left selects "zzz" and typing replaces it.
+    r.keys(b"l~s Lunch zzz")
+    r.settle()
+    r.keys(b"\x1b[1;2D\x1b[1;2D\x1b[1;2D")
+    r.settle()
+    r.keys(b"on\r")
     r.expect("Msgs:1", "Lunch on Friday?")
     r.keys(b"l\x15\r")
     r.expect("Msgs:3")

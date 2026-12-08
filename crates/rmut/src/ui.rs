@@ -744,18 +744,25 @@ fn draw_status_bar(frame: &mut Frame, area: Rect, app: &App, content_height: u16
 /// thing rmut had to say, and empty when it has nothing.
 fn draw_message_line(frame: &mut Frame, area: Rect, app: &App) {
     if let Some(prompt) = &app.prompt {
-        let mut text = match prompt {
-            // The marker sits at the cursor, which stays in view.
+        let mut spans: Vec<Span> = match prompt {
+            // The marker sits at the cursor, which stays in view; a
+            // selection is in reverse video (R147).
             Prompt::Line { label, edit, .. } => {
-                rmut_front::editor::prompt_line(label, edit, area.width as usize)
+                rmut_front::editor::prompt_line_parts(label, edit, area.width as usize)
+                    .into_iter()
+                    .map(|(text, selected)| match selected {
+                        true => Span::styled(text, Style::new().reversed()),
+                        false => Span::raw(text),
+                    })
+                    .collect()
             }
-            Prompt::Key { label, .. } => label.clone(),
+            Prompt::Key { label, .. } => vec![Span::raw(label.clone())],
         };
         // Completion hints and the like show behind the input.
         if let Some(notice) = app.notice() {
-            let _ = write!(text, "  [{}]", notice.text());
+            spans.push(Span::raw(format!("  [{}]", notice.text())));
         }
-        frame.render_widget(Line::from(text), area);
+        frame.render_widget(Line::from(spans), area);
         return;
     }
     let Some(notice) = app.notice() else {

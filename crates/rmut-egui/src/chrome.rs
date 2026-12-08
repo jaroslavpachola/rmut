@@ -315,11 +315,104 @@ pub fn busy_bar(ui: &egui::Ui, look: &Look, rect: egui::Rect) {
     ui.ctx().request_repaint_after(Duration::from_millis(30));
 }
 
+/// What the mouse did on a line being typed (R147): a press puts the
+/// cursor at a character, a drag selects from there, a double click
+/// selects the word. Indexes are chars into the line's text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineMouse {
+    Press(usize),
+    Drag(usize),
+    Word(usize),
+}
+
+/// The selection's fill: the accent laid into the field, solid, so
+/// it shows on any surface (a translucent wash was too faint to see
+/// on the dark look).
+pub fn selection_fill(look: &Look) -> Color32 {
+    look.sunken.lerp_to_gamma(look.accent, 0.5)
+}
+
+/// A line being typed, painted from `at` (its left edge, centred on
+/// `mid`): a label before it, the text with the selection filled, and
+/// the caret drawn (not typed: the text face has no glyph for one).
+/// `response`, sensing drags over the field, says what the mouse did.
+#[allow(clippy::too_many_arguments)]
+pub fn line_field(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    clip: egui::Rect,
+    at: egui::Pos2,
+    label: Option<(&str, Color32)>,
+    edit: &rmut_front::editor::LineEdit,
+    font: FontId,
+    look: &Look,
+    caret: bool,
+) -> Option<LineMouse> {
+    let mut job = egui::text::LayoutJob::default();
+    let plain = |color: Color32| egui::TextFormat {
+        font_id: font.clone(),
+        color,
+        ..Default::default()
+    };
+    let skip = match label {
+        Some((label, color)) => {
+            job.append(label, 0.0, plain(color));
+            label.chars().count()
+        }
+        None => 0,
+    };
+    let (from, to) = edit.selection().unwrap_or((edit.cursor, edit.cursor));
+    let b = |i| rmut_front::editor::byte_at(&edit.buf, i);
+    job.append(&edit.buf[..b(from)], 0.0, plain(look.text));
+    job.append(
+        &edit.buf[b(from)..b(to)],
+        0.0,
+        egui::TextFormat {
+            background: selection_fill(look),
+            ..plain(look.text)
+        },
+    );
+    job.append(&edit.buf[b(to)..], 0.0, plain(look.text));
+    let galley = ui.painter().layout_job(job);
+    // A line longer than the field scrolls left to keep the caret in
+    // view.
+    let spot = galley.pos_from_cursor(egui::text::CCursor::new(skip + edit.cursor));
+    let past = (at.x + spot.left() + 4.0 - clip.right()).max(0.0);
+    let origin = egui::pos2(at.x - past, at.y - galley.size().y / 2.0);
+    let painter = ui.painter().with_clip_rect(clip);
+    if caret {
+        let x = origin.x + spot.left() + 0.5;
+        let h = galley.size().y.max(font.size);
+        painter.line_segment(
+            [egui::pos2(x, at.y - h / 2.0), egui::pos2(x, at.y + h / 2.0)],
+            Stroke::new(1.5, look.accent),
+        );
+    }
+    let index = |pos: egui::Pos2| {
+        let c = galley.cursor_from_pos(pos - origin);
+        c.index.0.saturating_sub(skip).min(edit.buf.chars().count())
+    };
+    let pointer = response.interact_pointer_pos().or(response.hover_pos());
+    let mouse = match pointer {
+        Some(pos) if response.double_clicked() => Some(LineMouse::Word(index(pos))),
+        Some(pos) if response.drag_started() || response.clicked() => {
+            Some(LineMouse::Press(index(pos)))
+        }
+        Some(pos) if response.dragged() => Some(LineMouse::Drag(index(pos))),
+        _ => None,
+    };
+    painter.galley(origin, galley, look.text);
+    mouse
+}
+
 /// What a click on the quick filter bar asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuickClick {
     /// The text field: the bar takes the keyboard.
     Focus,
+    /// The mouse in the text field: the bar takes the keyboard, and
+    /// the cursor or the selection goes where the mouse says.
+    Mouse(LineMouse),
     Toggle(crate::app::Toggle),
     /// The clear button.
     Clear,
@@ -386,8 +479,9 @@ pub fn quick_bar(ui: &mut egui::Ui, gui: &Gui, look: &Look, size: f32) -> Option
                         }
                     }
                     let width = ui.available_width().max(size * 6.0);
-                    if quick_field(ui, bar, look, size, egui::vec2(width, height)) {
-                        clicked = Some(QuickClick::Focus);
+                    if let Some(click) = quick_field(ui, bar, look, size, egui::vec2(width, height))
+                    {
+                        clicked = Some(click);
                     }
                 },
             );
@@ -442,17 +536,18 @@ fn quick_toggle(
     response.clicked()
 }
 
-/// The bar's text: what is typed, with a caret while the bar has the
-/// keyboard, or a hint. Drawn rather than an egui text field, so the
-/// keys reach it the way they reach the palette. True when clicked.
+/// The bar's text: what is typed, with a caret and the selection
+/// while the bar has the keyboard, or a hint. Drawn rather than an
+/// egui text field, so the keys reach it the way they reach the
+/// palette. What a click or the mouse asked for.
 fn quick_field(
     ui: &mut egui::Ui,
     bar: &crate::app::QuickBar,
     look: &Look,
     size: f32,
     want: egui::Vec2,
-) -> bool {
-    let (rect, field) = ui.allocate_exact_size(want, Sense::click());
+) -> Option<QuickClick> {
+    let (rect, field) = ui.allocate_exact_size(want, Sense::click_and_drag());
     let painter = ui.painter();
     let stroke = match bar.focused {
         true => Stroke::new(1.5, look.accent),
@@ -477,37 +572,46 @@ fn quick_field(
         painter.galley(egui::pos2(x, mid - glass.size().y / 2.0), glass, look.weak);
         x += w + 6.0;
     }
-    let (text, color) = match (bar.filter.text.is_empty(), bar.focused) {
-        (true, false) => ("Filter messages  Ctrl+Shift+K".to_string(), look.weak),
-        _ => (bar.filter.text.clone(), look.text),
-    };
-    let galley = painter.layout_no_wrap(text, FontId::proportional(size), color);
-    let (text_w, text_h) = (galley.size().x, galley.size().y.max(size));
     let clip = rect.shrink2(egui::vec2(8.0, 0.0));
-    painter
-        .with_clip_rect(clip)
-        .galley(egui::pos2(x, mid - galley.size().y / 2.0), galley, color);
-    // The caret is drawn, not typed: the text face has no glyph for
-    // one.
-    if bar.focused {
-        let at = (x + text_w + 1.0).min(clip.right());
-        painter.line_segment(
-            [
-                egui::pos2(at, mid - text_h / 2.0),
-                egui::pos2(at, mid + text_h / 2.0),
-            ],
-            Stroke::new(1.5, look.accent),
-        );
-    }
+    let edit = &bar.filter.edit;
+    let mouse = match (edit.buf.is_empty(), bar.focused) {
+        (true, false) => {
+            let hint = painter.layout_no_wrap(
+                "Filter messages  Ctrl+Shift+K".to_string(),
+                FontId::proportional(size),
+                look.weak,
+            );
+            painter.with_clip_rect(clip).galley(
+                egui::pos2(x, mid - hint.size().y / 2.0),
+                hint,
+                look.weak,
+            );
+            field.clicked().then_some(LineMouse::Press(0))
+        }
+        _ => line_field(
+            ui,
+            &field,
+            clip,
+            egui::pos2(x, mid),
+            None,
+            edit,
+            FontId::proportional(size),
+            look,
+            bar.focused,
+        ),
+    };
     field.widget_info(|| {
-        let mut info = egui::WidgetInfo::text_edit(true, "", &bar.filter.text, "");
+        let mut info = egui::WidgetInfo::text_edit(true, "", &edit.buf, "");
         info.label = Some("Filter messages".into());
         info
     });
     if field.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
     }
-    field.clicked()
+    match mouse {
+        Some(mouse) => Some(QuickClick::Mouse(mouse)),
+        None => field.clicked().then_some(QuickClick::Focus),
+    }
 }
 
 /// The message line's note as a toast in the corner, fading after a
@@ -604,14 +708,19 @@ pub fn toast(
 /// The prompt as a command bar floating over the bottom of the
 /// window: the question, the line with its cursor, and Tab's
 /// candidates in a list above it.
-pub fn command_bar(ctx: &egui::Context, gui: &Gui, look: &Look, size: f32, above: f32) {
-    let Some(prompt) = &gui.prompt else {
-        return;
-    };
+pub fn command_bar(
+    ctx: &egui::Context,
+    gui: &Gui,
+    look: &Look,
+    size: f32,
+    above: f32,
+) -> Option<LineMouse> {
+    let prompt = gui.prompt.as_ref()?;
     // A one-key question is a dialog of its own (`question_dialog`).
     if matches!(prompt, Prompt::Key { .. }) {
-        return;
+        return None;
     }
+    let mut mouse = None;
     let screen = ctx.content_rect();
     let width = (screen.width() - 2.0 * look.space[3]).min(640.0);
     egui::Area::new(egui::Id::unique("rmut-command-bar"))
@@ -620,7 +729,6 @@ pub fn command_bar(ctx: &egui::Context, gui: &Gui, look: &Look, size: f32, above
             egui::vec2(0.0, -(above + look.space[2])),
         )
         .order(egui::Order::Foreground)
-        .interactable(false)
         .show(ctx, |ui| {
             ui.set_width(width);
             Frame::new()
@@ -667,26 +775,30 @@ pub fn command_bar(ctx: &egui::Context, gui: &Gui, look: &Look, size: f32, above
                     let mono = FontId::new(size, FontFamily::Monospace);
                     match prompt {
                         Prompt::Line { label, edit, .. } => {
-                            let i = rmut_front::editor::byte_at(&edit.buf, edit.cursor);
-                            let mut job = egui::text::LayoutJob::default();
-                            let plain = |color| egui::TextFormat {
-                                font_id: mono.clone(),
-                                color,
-                                ..Default::default()
-                            };
-                            job.append(label, 0.0, plain(look.weak));
-                            job.append(&edit.buf[..i], 0.0, plain(look.text));
-                            job.append(
-                                "\u{258f}",
-                                0.0,
-                                egui::TextFormat {
-                                    font_id: mono.clone(),
-                                    color: look.accent,
-                                    ..Default::default()
-                                },
+                            let height = (size * 1.4).round();
+                            let (rect, field) = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), height),
+                                Sense::click_and_drag(),
                             );
-                            job.append(&edit.buf[i..], 0.0, plain(look.text));
-                            ui.add(egui::Label::new(job).truncate());
+                            if field.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
+                            }
+                            field.widget_info(|| {
+                                let mut info = egui::WidgetInfo::text_edit(true, "", &edit.buf, "");
+                                info.label = Some(label.trim().to_string());
+                                info
+                            });
+                            mouse = line_field(
+                                ui,
+                                &field,
+                                rect,
+                                egui::pos2(rect.left(), rect.center().y),
+                                Some((label, look.weak)),
+                                edit,
+                                mono.clone(),
+                                look,
+                                true,
+                            );
                         }
                         Prompt::Key { label, .. } => {
                             ui.label(RichText::new(label).font(mono).color(look.text));
@@ -694,6 +806,7 @@ pub fn command_bar(ctx: &egui::Context, gui: &Gui, look: &Look, size: f32, above
                     }
                 });
         });
+    mouse
 }
 
 /// A one-key question as a dialog over the dimmed window: the
@@ -1050,9 +1163,12 @@ pub fn palette(
     gui: &Gui,
     look: &Look,
     size: f32,
-) -> Option<rmut_front::palette::Pick> {
-    let state = gui.palette.as_ref()?;
-    let found = gui.palette_entries(&state.query);
+) -> (Option<rmut_front::palette::Pick>, Option<LineMouse>) {
+    let Some(state) = gui.palette.as_ref() else {
+        return (None, None);
+    };
+    let found = gui.palette_entries(&state.query.buf);
+    let mut mouse = None;
     let screen = ctx.content_rect();
     let width = (screen.width() - 2.0 * look.space[3]).min(620.0);
     let mut picked = None;
@@ -1078,15 +1194,36 @@ pub fn palette(
                         if look.faces {
                             ui.label(icon_text(icon::COMMAND, size, look.accent));
                         }
-                        let shown = match state.query.is_empty() {
-                            true => RichText::new("Type to find a command…").color(look.weak),
-                            // The caret is a block element: the monospace
-                            // face has it, Inter does not.
-                            false => RichText::new(format!("{}\u{258f}", state.query))
-                                .font(FontId::monospace(size * 1.05))
-                                .color(look.text),
-                        };
-                        ui.label(shown.size(size * 1.05));
+                        match state.query.buf.is_empty() {
+                            true => {
+                                ui.label(
+                                    RichText::new("Type to find a command…")
+                                        .color(look.weak)
+                                        .size(size * 1.05),
+                                );
+                            }
+                            false => {
+                                let font = FontId::monospace(size * 1.05);
+                                let (rect, field) = ui.allocate_exact_size(
+                                    egui::vec2(ui.available_width(), (size * 1.5).round()),
+                                    Sense::click_and_drag(),
+                                );
+                                if field.hovered() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
+                                }
+                                mouse = line_field(
+                                    ui,
+                                    &field,
+                                    rect,
+                                    egui::pos2(rect.left(), rect.center().y),
+                                    None,
+                                    &state.query,
+                                    font,
+                                    look,
+                                    true,
+                                );
+                            }
+                        }
                     });
                     ui.separator();
                     // The entries around the cursor, ten at a time.
@@ -1180,7 +1317,7 @@ pub fn palette(
                     }
                 });
         });
-    picked
+    (picked, mouse)
 }
 
 #[cfg(test)]

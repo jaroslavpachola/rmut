@@ -159,7 +159,9 @@ impl Look {
         v.window_stroke = Stroke::new(1.0, self.border);
         v.window_corner_radius = CornerRadius::same((self.radius * 1.5) as u8);
         v.menu_corner_radius = r;
-        v.selection.bg_fill = self.accent.gamma_multiply(0.35);
+        // Solid, the accent laid into the sunken field: a translucent
+        // wash was too faint to see a selection by (R147).
+        v.selection.bg_fill = self.sunken.lerp_to_gamma(self.accent, 0.5);
         v.selection.stroke = Stroke::new(1.0, self.accent);
         v.hyperlink_color = self.accent;
         v.error_fg_color = self.error;

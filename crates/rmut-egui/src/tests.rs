@@ -2964,9 +2964,9 @@ fn the_quit_question_answers_over_the_filter_bar_and_the_palette() {
     assert!(!gui.close_requested(), "the close asks first");
     press(&mut gui, "n");
     assert!(gui.prompt.is_none() && !gui.quit, "n stays");
-    assert_eq!(gui.quick.filter.text, "on", "the bar keeps its words");
+    assert_eq!(gui.quick.filter.edit.buf, "on", "the bar keeps its words");
     press(&mut gui, "e");
-    assert_eq!(gui.quick.filter.text, "one", "and the keyboard after");
+    assert_eq!(gui.quick.filter.edit.buf, "one", "and the keyboard after");
     assert!(!gui.close_requested());
     press(&mut gui, "y");
     assert!(gui.quit, "y quits");
@@ -3545,6 +3545,146 @@ fn the_edit_menu_works_on_the_line_with_the_keyboard() {
     assert_eq!(prompt_text(harness.state()), "", "cut from the line");
 }
 
+/// R147: a line being typed has a selection, as any text field in a
+/// window has. Shift with a move or Ctrl+A makes it, typing replaces
+/// it, Copy and Cut take it, a drag over the command bar makes one
+/// and a double click picks a word; the filter bar and the palette
+/// are lines of the same kind.
+#[test]
+fn a_line_has_a_selection_by_keys_and_by_mouse() {
+    use eframe::egui::{Event, Modifiers, OutputCommand, PointerButton};
+    use egui_kittest::kittest::Queryable as _;
+    let shift = |gui: &mut Gui, code: KeyCode| {
+        gui.handle_keys(vec![KeyEvent::new(code, KeyModifiers::SHIFT)]);
+    };
+    let ctrl = |gui: &mut Gui, c: char| {
+        gui.handle_keys(vec![KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)]);
+    };
+    let (_dir, mut gui) = fixture(&["one", "two"]);
+    press(&mut gui, "m");
+    press(&mut gui, "jane sam");
+    for _ in 0..3 {
+        shift(&mut gui, KeyCode::Left);
+    }
+    let selected = |gui: &Gui| match &gui.prompt {
+        Some(crate::app::Prompt::Line { edit, .. }) => edit.selected_text().map(str::to_string),
+        _ => panic!("no line prompt"),
+    };
+    assert_eq!(selected(&gui).as_deref(), Some("sam"));
+    press(&mut gui, "bob");
+    assert_eq!(
+        prompt_text(&gui),
+        "jane bob",
+        "typing replaces the selection"
+    );
+    ctrl(&mut gui, 'a');
+    assert_eq!(
+        selected(&gui).as_deref(),
+        Some("jane bob"),
+        "Ctrl+A: all of it"
+    );
+    key(&mut gui, KeyCode::Right);
+    // The mouse on the command bar: a drag selects, a double click
+    // picks the word under it.
+    // Frames a sixtieth of a second apart, as a screen's are: the
+    // harness's quarter second is slower than a double click.
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(eframe::egui::Vec2::new(900.0, 500.0))
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.run();
+    let field = harness.get_by_label("To:").rect();
+    let (left, right) = (
+        eframe::egui::pos2(field.right() - 2.0, field.center().y),
+        eframe::egui::pos2(field.left() + field.width() * 0.05, field.center().y),
+    );
+    let button = |harness: &mut egui_kittest::Harness<'_, Gui>, pos, pressed| {
+        harness.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    };
+    harness.event(Event::PointerMoved(left));
+    button(&mut harness, left, true);
+    harness.run();
+    for step in 1..=4 {
+        let x = left.x + (right.x - left.x) * step as f32 / 4.0;
+        harness.event(Event::PointerMoved(eframe::egui::pos2(x, left.y)));
+        harness.run();
+    }
+    button(&mut harness, right, false);
+    harness.run();
+    let dragged = selected(harness.state());
+    assert!(
+        dragged
+            .as_deref()
+            .is_some_and(|t| t.ends_with("bob") && t.len() > 3),
+        "a drag selects: {dragged:?}"
+    );
+    // Copy takes the selection, not the line.
+    harness.event(Event::Copy);
+    let mut copied = Vec::new();
+    for _ in 0..3 {
+        harness.step();
+        copied.extend(
+            harness
+                .output()
+                .platform_output
+                .commands
+                .iter()
+                .filter_map(|c| match c {
+                    OutputCommand::CopyText(text) => Some(text.clone()),
+                    _ => None,
+                }),
+        );
+    }
+    assert_eq!(copied, [dragged.clone().unwrap()]);
+    // A double click on the last word.
+    let near_end = eframe::egui::pos2(field.left() + 150.0, field.center().y);
+    let gui = harness.state_mut();
+    let Some(crate::app::Prompt::Line { edit, .. }) = &mut gui.prompt else {
+        panic!("no line prompt");
+    };
+    edit.set("jane bob");
+    harness.event(Event::PointerMoved(near_end));
+    harness.step();
+    for _ in 0..2 {
+        button(&mut harness, near_end, true);
+        harness.step();
+        button(&mut harness, near_end, false);
+        harness.step();
+    }
+    let word = selected(harness.state());
+    assert!(
+        matches!(word.as_deref(), Some("jane") | Some("bob")),
+        "a double click picks a word: {word:?}"
+    );
+
+    // The filter bar: Ctrl+A and a key replace its words.
+    let (_dir, mut gui) = fixture(&["one", "two"]);
+    gui.handle_keys(vec![ctrl_shift_k()]);
+    press(&mut gui, "lunch");
+    ctrl(&mut gui, 'a');
+    press(&mut gui, "t");
+    assert_eq!(gui.quick.filter.edit.buf, "t");
+    shift(&mut gui, KeyCode::Home);
+    key(&mut gui, KeyCode::Backspace);
+    assert_eq!(gui.quick.filter.edit.buf, "");
+    // The palette: Shift+Left and Backspace take back the last two.
+    key(&mut gui, KeyCode::Esc);
+    gui.handle_keys(vec![KeyEvent::new(
+        KeyCode::Char('P'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    )]);
+    press(&mut gui, "prefer");
+    shift(&mut gui, KeyCode::Left);
+    shift(&mut gui, KeyCode::Left);
+    key(&mut gui, KeyCode::Backspace);
+    assert_eq!(gui.palette.as_ref().unwrap().query.buf, "pref");
+}
+
 /// The index's right-click menu offers Copy body: the message under
 /// the pointer, selected and copied, without opening it.
 #[test]
@@ -3687,7 +3827,7 @@ fn the_quick_filter_narrows_as_it_is_typed() {
     assert!(!gui.quick.focused);
     gui.handle_keys(Vec::new());
     assert_eq!(gui.session.sel, 1, "j moved the cursor");
-    assert!(gui.quick.filter.text.is_empty());
+    assert!(gui.quick.filter.edit.buf.is_empty());
     gui.handle_keys(vec![ctrl_shift_k()]);
     gui.click_row(0);
     assert!(!gui.quick.focused);
@@ -3826,7 +3966,7 @@ fn the_quick_filter_waits_for_a_body_search() {
     assert_eq!(server.body_search().as_deref(), Some("of"));
     gui.quick_sync();
     assert_eq!(
-        gui.quick.filter.text, "of",
+        gui.quick.filter.edit.buf, "of",
         "the words stay while the server is out"
     );
     assert!(gui.quick.filter.body);
@@ -3834,7 +3974,7 @@ fn the_quick_filter_waits_for_a_body_search() {
     gui.session.poll_network();
     gui.quick_sync();
     assert_eq!(shown_subjects(&gui).len(), 2, "found in the bodies");
-    assert_eq!(gui.quick.filter.text, "of");
+    assert_eq!(gui.quick.filter.edit.buf, "of");
     gui.quick_clear();
     assert_eq!(shown_subjects(&gui).len(), 2);
     assert!(
@@ -4004,10 +4144,10 @@ fn copy_and_cut_take_the_prompt_line() {
     gui.handle_keys(vec![ctrl_shift_k()]);
     assert!(gui.quick.focused);
     frame_copies(&ctx, &mut gui, vec![Event::Paste("lunch\n".into())]);
-    assert_eq!(gui.quick.filter.text, "lunch");
+    assert_eq!(gui.quick.filter.edit.buf, "lunch");
     assert_eq!(shown_subjects(&gui), ["lunch plans"]);
     assert_eq!(frame_copies(&ctx, &mut gui, vec![Event::Cut]), ["lunch"]);
-    assert_eq!(gui.quick.filter.text, "");
+    assert_eq!(gui.quick.filter.edit.buf, "");
     assert_eq!(shown_subjects(&gui).len(), 2);
     key(&mut gui, KeyCode::Enter);
     // The palette.
@@ -4016,7 +4156,7 @@ fn copy_and_cut_take_the_prompt_line() {
         KeyModifiers::CONTROL,
     )]);
     frame_copies(&ctx, &mut gui, vec![Event::Paste("prefer".into())]);
-    assert_eq!(gui.palette.as_ref().unwrap().query, "prefer");
+    assert_eq!(gui.palette.as_ref().unwrap().query.buf, "prefer");
     assert_eq!(frame_copies(&ctx, &mut gui, vec![Event::Copy]), ["prefer"]);
 }
 

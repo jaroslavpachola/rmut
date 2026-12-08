@@ -1005,7 +1005,7 @@ impl Gui {
         let (palette_keys, bar_keys) = (self.palette_has_keys(), self.bar_has_keys());
         if let Some(palette) = self.palette.as_mut().filter(|_| palette_keys) {
             let (line, cut_short) = rmut_front::editor::paste_line(raw, false);
-            palette.query.push_str(&line);
+            palette.query.insert_str(&line);
             palette.sel = 0;
             return cut_short;
         }
@@ -1020,29 +1020,57 @@ impl Gui {
         }
     }
 
-    /// The line with the keyboard, whole (there is no selection in
-    /// one), and emptied with `cut`.
+    /// What Copy takes from the line with the keyboard (its
+    /// selection, or with none the whole of it), taken out with `cut`.
     fn line_text(&mut self, cut: bool) -> String {
-        let take = |text: &mut String| match cut {
-            true => std::mem::take(text),
-            false => text.clone(),
+        let bar = self.bar_has_keys();
+        let Some(edit) = self.line_edit() else {
+            return String::new();
         };
-        let (palette_keys, bar_keys) = (self.palette_has_keys(), self.bar_has_keys());
-        if let Some(palette) = self.palette.as_mut().filter(|_| palette_keys) {
+        let text = match cut {
+            true => edit.cut_text(),
+            false => edit.copy_text().to_string(),
+        };
+        if cut {
+            self.line_edited(bar);
+        }
+        text
+    }
+
+    /// The line with the keyboard: the palette's query, the filter
+    /// bar's words, or a prompt's line (R147).
+    pub(crate) fn line_edit(&mut self) -> Option<&mut rmut_front::editor::LineEdit> {
+        if self.palette_has_keys() {
+            return self.palette.as_mut().map(|p| &mut p.query);
+        }
+        if self.bar_has_keys() {
+            return Some(&mut self.quick.filter.edit);
+        }
+        self.prompt.as_mut().and_then(Prompt::edit_mut)
+    }
+
+    /// The mouse on the line with the keyboard: the cursor placed, a
+    /// selection dragged, a word picked (R147).
+    pub(crate) fn line_mouse(&mut self, mouse: crate::chrome::LineMouse) {
+        use crate::chrome::LineMouse;
+        let Some(edit) = self.line_edit() else {
+            return;
+        };
+        match mouse {
+            LineMouse::Press(at) => edit.select(at, at),
+            LineMouse::Drag(at) => edit.drag_to(at),
+            LineMouse::Word(at) => edit.select_word(at),
+        }
+    }
+
+    /// After the line with the keyboard changed other than by a key:
+    /// the palette looks again from the top, the bar filters again.
+    pub(crate) fn line_edited(&mut self, bar: bool) {
+        if let Some(palette) = &mut self.palette {
             palette.sel = 0;
-            return take(&mut palette.query);
         }
-        if bar_keys {
-            let text = take(&mut self.quick.filter.text);
-            if cut {
-                self.quick_apply();
-            }
-            return text;
-        }
-        match (&mut self.prompt, cut) {
-            (Some(prompt), true) => prompt.take_text().unwrap_or_default(),
-            (Some(prompt), false) => prompt.text().unwrap_or_default().to_string(),
-            (None, _) => String::new(),
+        if bar {
+            self.quick_apply();
         }
     }
 
@@ -1174,6 +1202,16 @@ impl Gui {
         }
         // The command palette has the keyboard while it is open; it
         // opens on Ctrl+Shift+P, over the index or a message.
+        // Ctrl+A selects the whole line, as in any text field (R147);
+        // mutt's start of line stays Home's, and Ctrl+A's in the
+        // terminal.
+        if key.code == KeyCode::Char('a')
+            && key.modifiers == rmut_front::KeyModifiers::CONTROL
+            && let Some(edit) = self.line_edit()
+        {
+            edit.select_all();
+            return;
+        }
         // A question asked over either (the close button's "Quit
         // rmut?") has the keys until it is answered.
         if self.palette_has_keys() {
@@ -1729,7 +1767,7 @@ struct ShownNotice {
 /// cursor is on.
 #[derive(Default)]
 pub(crate) struct PaletteState {
-    pub(crate) query: String,
+    pub(crate) query: rmut_front::editor::LineEdit,
     pub(crate) sel: usize,
 }
 
@@ -1844,7 +1882,7 @@ impl Gui {
         let Some(palette) = &self.palette else {
             return;
         };
-        let found = self.palette_entries(&palette.query);
+        let found = self.palette_entries(&palette.query.buf);
         let Some(palette) = &mut self.palette else {
             return;
         };
@@ -1862,15 +1900,15 @@ impl Gui {
             }
             KeyCode::Down => palette.sel = (palette.sel + 1).min(found.len().saturating_sub(1)),
             KeyCode::Up => palette.sel = palette.sel.saturating_sub(1),
-            KeyCode::Backspace => {
-                palette.query.pop();
-                palette.sel = 0;
+            KeyCode::Tab => {}
+            // The line editor's keys type, move and select (R147).
+            _ => {
+                let before = palette.query.buf.clone();
+                palette.query.key(key);
+                if palette.query.buf != before {
+                    palette.sel = 0;
+                }
             }
-            KeyCode::Char(c) if !key.modifiers.contains(rmut_front::KeyModifiers::CONTROL) => {
-                palette.query.push(c);
-                palette.sel = 0;
-            }
-            _ => {}
         }
     }
 }

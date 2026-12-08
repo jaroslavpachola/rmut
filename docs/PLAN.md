@@ -4815,6 +4815,37 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R147: a selection in the lines you type (done, unreleased; asked for 2026-12-08)
+
+Goal: in the window a drag over the To line showed nothing, and
+Copy took the whole line: the line editor had a cursor and no
+selection, as mutt's has, and the window drew it where the mouse did
+not reach.
+
+- [x] A selection in the line editor, both front ends
+      Done: `LineEdit` keeps an anchor; Shift with Left, Right, Home,
+      End (and mutt's Ctrl+A, Ctrl+E, Alt+b, Alt+f) selects, a move
+      without Shift ends it (Left and Right at its edge), and typing,
+      a paste, Backspace, Delete or Ctrl+D replace it; the kill keys
+      end it and kill as before. Copy and Cut take the selection, or
+      with none the whole line. The terminal shows it in reverse
+      video (`prompt_line_parts`), as the classic window does; an e2e
+      step selects with Shift+Left and types over it.
+- [x] The window: the mouse and Ctrl+A, and the bar and the palette
+      Done: one painter (`chrome::line_field`) draws a line being
+      typed with its selection filled solid in the accent and the
+      caret, scrolls a long line to keep the caret in view, and says
+      what the mouse did: a press places the cursor, a drag selects,
+      a double click picks a word. The command bar is now
+      interactable for it, and Ctrl+A selects the whole line (Home
+      stays the start). The quick filter's words and the palette's
+      query were text you could only add to and take back from the
+      end; both are `LineEdit`s now, with the cursor, the selection
+      and the editor's keys. Found: egui's text selection fill was
+      the accent at a third, too faint on the dark look; it is solid
+      now, for the built-in editor too. A window test covers the
+      keys, a drag, Copy, a double click, the bar and the palette.
+
 ## R146: the quit question under the filter bar (done, 2.46.2; found 2026-12-08)
 
 - [x] Closing the window with the quick filter bar (or the palette)

@@ -22,21 +22,57 @@ pub fn byte_at(buf: &str, cursor: usize) -> usize {
 /// the line, the start is cut away behind a `<` so the cursor stays in
 /// view, with a few columns of what follows it.
 pub fn prompt_line(label: &str, edit: &LineEdit, width: usize) -> String {
-    use unicode_width::UnicodeWidthStr as _;
-    let i = byte_at(&edit.buf, edit.cursor);
-    let before = format!("{label}{}", &edit.buf[..i]);
-    let after = &edit.buf[i..];
-    let room = width.max(8).saturating_sub(1 + after.width().min(4));
-    if before.width() <= room {
-        return format!("{before}\u{2581}{after}");
+    prompt_line_parts(label, edit, width)
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect()
+}
+
+/// [`prompt_line`] in runs, each saying whether it is selected, for
+/// a front end to show the selection (R147).
+pub fn prompt_line_parts(label: &str, edit: &LineEdit, width: usize) -> Vec<(String, bool)> {
+    use unicode_width::UnicodeWidthChar as _;
+    let w = |c: &(char, bool)| c.0.width().unwrap_or(0);
+    let selected = edit.selection();
+    let text: Vec<(char, bool)> = edit
+        .buf
+        .chars()
+        .enumerate()
+        .map(|(i, c)| {
+            (
+                c,
+                selected.is_some_and(|(from, to)| (from..to).contains(&i)),
+            )
+        })
+        .collect();
+    let at = edit.cursor.min(text.len());
+    let mut before: Vec<(char, bool)> = label.chars().map(|c| (c, false)).collect();
+    before.extend_from_slice(&text[..at]);
+    let after = &text[at..];
+    let after_w: usize = after.iter().map(w).sum();
+    let room = width.max(8).saturating_sub(1 + after_w.min(4));
+    let mut before_w: usize = before.iter().map(w).sum();
+    let mut out = Vec::new();
+    if before_w > room {
+        let mut cut = 0;
+        while 1 + before_w > room && cut < before.len() {
+            before_w -= w(&before[cut]);
+            cut += 1;
+        }
+        before.drain(..cut);
+        out.push(('<', false));
     }
-    let mut cut = before.as_str();
-    while 1 + cut.width() > room {
-        let mut chars = cut.chars();
-        chars.next();
-        cut = chars.as_str();
+    out.extend(before);
+    out.push(('\u{2581}', false));
+    out.extend_from_slice(after);
+    let mut parts: Vec<(String, bool)> = Vec::new();
+    for (c, sel) in out {
+        match parts.last_mut() {
+            Some((run, on)) if *on == sel => run.push(c),
+            _ => parts.push((c.to_string(), sel)),
+        }
     }
-    format!("<{cut}\u{2581}{after}")
+    parts
 }
 
 /// Where the word before `cursor` starts (whitespace skipped first).
@@ -152,11 +188,16 @@ pub enum Edit {
     Ignored,
 }
 
-/// The text of a line prompt and the cursor in it, as a char index.
-#[derive(Clone, Debug, Default)]
+/// The text of a line prompt and the cursor in it, as a char index,
+/// with a selection from an anchor to the cursor (R147).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LineEdit {
     pub buf: String,
     pub cursor: usize,
+    /// Where a selection started (Shift with a move, a drag, select
+    /// all); it runs from here to the cursor. None, or the cursor
+    /// itself, is no selection.
+    anchor: Option<usize>,
     /// Index into the history while browsing with Up/Down.
     hist_pos: Option<usize>,
     /// The line being typed, restored when browsing steps back past
@@ -171,56 +212,194 @@ impl LineEdit {
         LineEdit {
             buf: prefill,
             cursor,
+            anchor: None,
             hist_pos: None,
             stash: String::new(),
         }
     }
 
-    /// Replace the line, cursor at the end.
+    /// Replace the line, cursor at the end, nothing selected.
     pub fn set(&mut self, text: &str) {
         self.buf = text.to_string();
         self.cursor = self.buf.chars().count();
+        self.anchor = None;
     }
 
-    /// Text put in at the cursor, as typing it would (a paste: see
-    /// [`paste_line`] for making the clipboard's text one line).
+    /// Text put in at the cursor, as typing it would, in place of the
+    /// selection (a paste: see [`paste_line`] for making the
+    /// clipboard's text one line).
     pub fn insert_str(&mut self, text: &str) {
+        self.delete_selection();
         self.buf.insert_str(byte_at(&self.buf, self.cursor), text);
         self.cursor += text.chars().count();
     }
 
-    /// The line editor, mutt/readline style.
+    /// The selection as a range of chars, start before end; None when
+    /// nothing is selected.
+    pub fn selection(&self) -> Option<(usize, usize)> {
+        let len = self.buf.chars().count();
+        let (a, c) = (self.anchor?.min(len), self.cursor.min(len));
+        (a != c).then_some((a.min(c), a.max(c)))
+    }
+
+    /// The selected text, if any.
+    pub fn selected_text(&self) -> Option<&str> {
+        let (from, to) = self.selection()?;
+        Some(&self.buf[byte_at(&self.buf, from)..byte_at(&self.buf, to)])
+    }
+
+    /// Select from `anchor` to `cursor` (char indexes, kept in the
+    /// line), as a mouse drag does.
+    pub fn select(&mut self, anchor: usize, cursor: usize) {
+        let len = self.buf.chars().count();
+        self.anchor = Some(anchor.min(len));
+        self.cursor = cursor.min(len);
+    }
+
+    /// The selection taken to `at`, from where it started or from the
+    /// cursor (a drag after a press).
+    pub fn drag_to(&mut self, at: usize) {
+        let anchor = self.anchor.unwrap_or(self.cursor);
+        self.select(anchor, at);
+    }
+
+    /// The whole line selected, the cursor at its end.
+    pub fn select_all(&mut self) {
+        self.select(0, self.buf.chars().count());
+    }
+
+    /// The word at `at` selected (a double click): the run of
+    /// non-whitespace around it.
+    pub fn select_word(&mut self, at: usize) {
+        let chars: Vec<char> = self.buf.chars().collect();
+        let at = at.min(chars.len());
+        let mut from = at;
+        while from > 0 && !chars[from - 1].is_whitespace() {
+            from -= 1;
+        }
+        let mut to = at;
+        while to < chars.len() && !chars[to].is_whitespace() {
+            to += 1;
+        }
+        self.select(from, to);
+    }
+
+    /// Take the selection out of the line; what it was.
+    pub fn cut_selection(&mut self) -> Option<String> {
+        let text = self.selected_text()?.to_string();
+        self.delete_selection();
+        Some(text)
+    }
+
+    /// What Copy takes: the selection, or with none the whole line.
+    pub fn copy_text(&self) -> &str {
+        self.selected_text().unwrap_or(&self.buf)
+    }
+
+    /// What Cut takes out: the selection, or with none the whole
+    /// line, which is empty after it.
+    pub fn cut_text(&mut self) -> String {
+        match self.cut_selection() {
+            Some(text) => text,
+            None => {
+                let text = std::mem::take(&mut self.buf);
+                self.cursor = 0;
+                text
+            }
+        }
+    }
+
+    /// Delete the selection, the cursor where it started; whether
+    /// there was one.
+    fn delete_selection(&mut self) -> bool {
+        let Some((from, to)) = self.selection() else {
+            self.anchor = None;
+            return false;
+        };
+        let range = byte_at(&self.buf, from)..byte_at(&self.buf, to);
+        self.buf.replace_range(range, "");
+        self.cursor = from;
+        self.anchor = None;
+        true
+    }
+
+    /// The line editor, mutt/readline style, with Shift and a move
+    /// selecting as in any text field.
     pub fn key(&mut self, key: KeyEvent) -> Edit {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
-        let buf = &mut self.buf;
-        let cursor = &mut self.cursor;
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let len = self.buf.chars().count();
+        // A move: with Shift it takes the selection along (starting
+        // one at the cursor), without it ends the selection, Left
+        // and Right at its own edge as text fields do.
+        let to = match key.code {
+            KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End if alt => None,
+            KeyCode::Left => Some(match (shift, self.selection()) {
+                (false, Some((from, _))) => from,
+                _ => self.cursor.saturating_sub(1),
+            }),
+            KeyCode::Right => Some(match (shift, self.selection()) {
+                (false, Some((_, to))) => to,
+                _ => (self.cursor + 1).min(len),
+            }),
+            KeyCode::Home => Some(0),
+            KeyCode::End => Some(len),
+            KeyCode::Char('a') if ctrl && !alt => Some(0),
+            KeyCode::Char('e') if ctrl && !alt => Some(len),
+            // mutt's backward-word and forward-word. Words end at
+            // whitespace, as Ctrl+W's do.
+            KeyCode::Char('b') if alt && !ctrl => Some(word_start(&self.buf, self.cursor)),
+            KeyCode::Char('f') if alt && !ctrl => Some(word_end(&self.buf, self.cursor)),
+            _ => None,
+        };
+        if let Some(to) = to {
+            match shift {
+                true => {
+                    self.anchor.get_or_insert(self.cursor);
+                }
+                false => self.anchor = None,
+            }
+            self.cursor = to;
+            return Edit::Edited;
+        }
         match key.code {
             KeyCode::Esc => return Edit::Cancel,
             KeyCode::Char('g') if ctrl => return Edit::Cancel,
-            // mutt's backward-word, forward-word and kill-eow. Words
-            // end at whitespace, as Ctrl+W's do.
+            KeyCode::Enter => return Edit::Submit,
+            KeyCode::Tab if shift => return Edit::CompleteBack,
+            KeyCode::Tab => return Edit::Complete,
+            KeyCode::Up => return Edit::History(true),
+            KeyCode::Down => return Edit::History(false),
             KeyCode::Char('a') if alt && !ctrl => return Edit::Alias,
-            KeyCode::Char('b') if alt => *cursor = word_start(buf, *cursor),
-            KeyCode::Char('f') if alt => *cursor = word_end(buf, *cursor),
+            // A selection goes first, whatever deletes.
+            KeyCode::Backspace | KeyCode::Delete if self.delete_selection() => {}
+            KeyCode::Char('d') if ctrl && self.delete_selection() => {}
+            // Typing replaces the selection.
+            KeyCode::Char(c) if !ctrl && !alt => {
+                self.delete_selection();
+                self.buf.insert(byte_at(&self.buf, self.cursor), c);
+                self.cursor += 1;
+            }
+            _ => {
+                self.anchor = None;
+                return self.kill(key.code, ctrl, alt);
+            }
+        }
+        Edit::Edited
+    }
+
+    /// The keys that delete with no selection: a character, or mutt's
+    /// kill-eow, kill-line, kill-eol and kill-word.
+    fn kill(&mut self, code: KeyCode, ctrl: bool, alt: bool) -> Edit {
+        let buf = &mut self.buf;
+        let cursor = &mut self.cursor;
+        match code {
             KeyCode::Char('d') if alt => {
                 let end = word_end(buf, *cursor);
                 let (from, to) = (byte_at(buf, *cursor), byte_at(buf, end));
                 buf.replace_range(from..to, "");
             }
-            KeyCode::Enter => return Edit::Submit,
-            KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => {
-                return Edit::CompleteBack;
-            }
-            KeyCode::Tab => return Edit::Complete,
-            KeyCode::Up => return Edit::History(true),
-            KeyCode::Down => return Edit::History(false),
-            KeyCode::Left => *cursor = cursor.saturating_sub(1),
-            KeyCode::Right => *cursor = (*cursor + 1).min(buf.chars().count()),
-            KeyCode::Home => *cursor = 0,
-            KeyCode::End => *cursor = buf.chars().count(),
-            KeyCode::Char('a') if ctrl => *cursor = 0,
-            KeyCode::Char('e') if ctrl => *cursor = buf.chars().count(),
             KeyCode::Backspace => {
                 if *cursor > 0 {
                     buf.remove(byte_at(buf, *cursor - 1));
@@ -254,11 +433,6 @@ impl LineEdit {
                 buf.replace_range(start..end, "");
                 *cursor = c;
             }
-            // Any other Alt+letter is a key, not text to type.
-            KeyCode::Char(c) if !ctrl && !alt => {
-                buf.insert(byte_at(buf, *cursor), c);
-                *cursor += 1;
-            }
             _ => return Edit::Ignored,
         }
         Edit::Edited
@@ -289,6 +463,7 @@ impl LineEdit {
         }
         self.hist_pos = next;
         self.cursor = self.buf.chars().count();
+        self.anchor = None;
     }
 }
 
@@ -683,5 +858,70 @@ mod tests {
             Complete::first(buf, 2, start, vec!["jane@example.com".into()]);
         assert_eq!(line, "jane@example.com, carol@example.com");
         assert_eq!(cursor, 16);
+    }
+
+    fn shift(edit: &mut LineEdit, code: KeyCode) -> Edit {
+        edit.key(KeyEvent::new(code, KeyModifiers::SHIFT))
+    }
+
+    /// R147: a line has a selection, as any text field does. Shift
+    /// with a move makes it, a move without Shift ends it, and typing,
+    /// a paste or a delete replaces it.
+    #[test]
+    fn shift_and_a_move_select_and_typing_replaces() {
+        let mut e = LineEdit::new("jane sam".into());
+        assert_eq!(e.selection(), None);
+        shift(&mut e, KeyCode::Left);
+        shift(&mut e, KeyCode::Left);
+        shift(&mut e, KeyCode::Left);
+        assert_eq!(e.selection(), Some((5, 8)));
+        assert_eq!(e.selected_text(), Some("sam"));
+        press(&mut e, KeyCode::Char('x'));
+        assert_eq!((e.buf.as_str(), e.cursor), ("jane x", 6));
+        assert_eq!(e.selection(), None);
+        // Shift+Home from the end, then Backspace: the whole line.
+        shift(&mut e, KeyCode::Home);
+        assert_eq!(e.selected_text(), Some("jane x"));
+        press(&mut e, KeyCode::Backspace);
+        assert_eq!(e.buf, "");
+        // Left without Shift ends a selection at its start.
+        e.set("one two");
+        shift(&mut e, KeyCode::Left);
+        shift(&mut e, KeyCode::Left);
+        press(&mut e, KeyCode::Left);
+        assert_eq!((e.selection(), e.cursor), (None, 5));
+        // A paste replaces the selection; Delete takes one too.
+        e.select(0, 3);
+        e.insert_str("\u{17e}");
+        assert_eq!(e.buf, "\u{17e} two");
+        e.select_all();
+        assert_eq!(e.selected_text(), Some("\u{17e} two"));
+        press(&mut e, KeyCode::Delete);
+        assert_eq!(e.buf, "");
+        // A double click's word, and the cut that takes it.
+        e.set("jane@example.com sam@example.com");
+        e.select_word(20);
+        assert_eq!(e.cut_selection().as_deref(), Some("sam@example.com"));
+        assert_eq!(e.buf, "jane@example.com ");
+        // A kill key ends a selection and kills as before.
+        e.set("one two");
+        shift(&mut e, KeyCode::Home);
+        ctrl(&mut e, 'k');
+        assert_eq!((e.buf.as_str(), e.selection()), ("", None));
+    }
+
+    #[test]
+    fn the_prompt_line_says_what_is_selected() {
+        let mut e = LineEdit::new("jane sam".into());
+        e.select(5, 8);
+        assert_eq!(
+            prompt_line_parts("To: ", &e, 40),
+            [
+                ("To: jane ".to_string(), false),
+                ("sam".to_string(), true),
+                ("\u{2581}".to_string(), false),
+            ]
+        );
+        assert_eq!(prompt_line("To: ", &e, 40), "To: jane sam\u{2581}");
     }
 }

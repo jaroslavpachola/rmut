@@ -214,24 +214,28 @@ impl Prompt {
         }
     }
 
-    /// The line typed so far, for Ctrl+C: there is no selection in a
-    /// prompt line, so the whole of it. None at a one-key question.
+    /// What Ctrl+C copies: the selection in the line, or the whole of
+    /// it with none. None at a one-key question.
     pub fn text(&self) -> Option<&str> {
         match self {
-            Prompt::Line { edit, .. } => Some(&edit.buf),
+            Prompt::Line { edit, .. } => Some(edit.copy_text()),
             Prompt::Key { .. } => None,
         }
     }
 
-    /// The line typed so far, taken out (Ctrl+X): the line is empty
-    /// after it. None at a one-key question.
+    /// What Ctrl+X takes out: the selection, or with none the whole
+    /// line, empty after it. None at a one-key question.
     pub fn take_text(&mut self) -> Option<String> {
         match self {
-            Prompt::Line { edit, .. } => {
-                let text = std::mem::take(&mut edit.buf);
-                edit.cursor = 0;
-                Some(text)
-            }
+            Prompt::Line { edit, .. } => Some(edit.cut_text()),
+            Prompt::Key { .. } => None,
+        }
+    }
+
+    /// The line being typed, if this is a line prompt.
+    pub fn edit_mut(&mut self) -> Option<&mut LineEdit> {
+        match self {
+            Prompt::Line { edit, .. } => Some(edit),
             Prompt::Key { .. } => None,
         }
     }

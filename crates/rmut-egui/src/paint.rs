@@ -316,9 +316,22 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
     if !look.modern {
         egui::Panel::bottom(panel_id(gui, root, "message")).show(root, |ui| {
             let text = match &gui.prompt {
-                // The marker sits at the cursor, which stays in view.
+                // The marker sits at the cursor, which stays in view;
+                // a selection is in reverse video, as on the terminal
+                // (R147).
                 Some(Prompt::Line { label, edit, .. }) => {
-                    rmut_front::editor::prompt_line(label, edit, gui.view_size.cols)
+                    let mut job = LayoutJob::default();
+                    let parts =
+                        rmut_front::editor::prompt_line_parts(label, edit, gui.view_size.cols);
+                    for (text, selected) in parts {
+                        let style = match selected {
+                            true => Style::new().reversed(),
+                            false => Style::new(),
+                        };
+                        job.append(&text, 0.0, format(style, size));
+                    }
+                    ui.add(egui::Label::new(job).truncate());
+                    return;
                 }
                 Some(Prompt::Key { label, .. }) => label.clone(),
                 None => gui
@@ -580,14 +593,20 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
     if look.modern {
         let ctx = root.ctx().clone();
         crate::chrome::toast(&ctx, gui, &look, size, footer_height, chips);
-        crate::chrome::command_bar(&ctx, gui, &look, size, footer_height);
+        if let Some(mouse) = crate::chrome::command_bar(&ctx, gui, &look, size, footer_height) {
+            gui.line_mouse(mouse);
+        }
         if let Some(keys) = crate::chrome::question_dialog(&ctx, gui, &look, size) {
             gui.answer(&keys);
         }
     }
     if gui.palette.is_some() {
         let ctx = root.ctx().clone();
-        if let Some(pick) = crate::chrome::palette(&ctx, gui, &look, size) {
+        let (pick, mouse) = crate::chrome::palette(&ctx, gui, &look, size);
+        if let Some(mouse) = mouse {
+            gui.line_mouse(mouse);
+        }
+        if let Some(pick) = pick {
             gui.palette = None;
             gui.run_pick(pick);
         }
@@ -2985,6 +3004,12 @@ fn quick_bar(gui: &mut Gui, ui: &mut egui::Ui, look: &crate::look::Look, size: f
     };
     match click {
         QuickClick::Focus => gui.quick_focus(),
+        QuickClick::Mouse(mouse) => {
+            if !gui.quick.focused {
+                gui.quick_focus();
+            }
+            gui.line_mouse(mouse);
+        }
         QuickClick::Toggle(which) => gui.quick_toggle(which),
         QuickClick::Clear => gui.quick_clear(),
     }
