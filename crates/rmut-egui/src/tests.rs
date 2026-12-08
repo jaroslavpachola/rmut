@@ -3443,6 +3443,78 @@ fn the_row_menu_is_off_under_a_prompt() {
     }
 }
 
+/// R144: the Edit menu. Cut, Copy and Paste work on the line with
+/// the keyboard and are off without one; Undo and Find… are the
+/// keys' functions, off under a prompt as every such item is.
+#[test]
+fn the_edit_menu_works_on_the_line_with_the_keyboard() {
+    use eframe::egui::OutputCommand;
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    let (_dir, gui) = fixture(&["one", "two"]);
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 500.0));
+    harness.run();
+    let disabled = |harness: &egui_kittest::Harness<'_, Gui>, label: &str| {
+        harness
+            .query_all_by_label_contains(label)
+            .find(|n| {
+                n.accesskit_node()
+                    .label()
+                    .is_some_and(|l| l == label || l.starts_with(&format!("{label} ")))
+            })
+            .expect(label)
+            .accesskit_node()
+            .is_disabled()
+    };
+    harness.get_by_label("Edit").click();
+    harness.run();
+    assert!(disabled(&harness, "Cut"), "no line to cut from");
+    assert!(disabled(&harness, "Paste"));
+    assert!(!disabled(&harness, "Undo"));
+    assert!(!disabled(&harness, "Find…"));
+    // A prompt open, in a window of its own.
+    let (_dir2, mut gui) = fixture(&["one", "two"]);
+    press(&mut gui, "m");
+    press(&mut gui, "jane");
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 500.0));
+    harness.run();
+    assert_eq!(prompt_text(harness.state()), "jane");
+    harness.get_by_label("Edit").click();
+    harness.run();
+    assert!(!disabled(&harness, "Paste"), "the prompt takes a paste");
+    assert!(
+        disabled(&harness, "Find…"),
+        "a key item, off under a prompt"
+    );
+    harness
+        .query_all_by_label_contains("Cut")
+        .find(|n| {
+            n.accesskit_node()
+                .label()
+                .is_some_and(|l| l.starts_with("Cut"))
+        })
+        .expect("Cut")
+        .click();
+    let mut copied = Vec::new();
+    for _ in 0..3 {
+        harness.step();
+        copied.extend(
+            harness
+                .output()
+                .platform_output
+                .commands
+                .iter()
+                .filter_map(|c| match c {
+                    OutputCommand::CopyText(text) => Some(text.clone()),
+                    _ => None,
+                }),
+        );
+    }
+    assert_eq!(copied, ["jane"]);
+    assert_eq!(prompt_text(harness.state()), "", "cut from the line");
+}
+
 /// The index's right-click menu offers Copy body: the message under
 /// the pointer, selected and copied, without opening it.
 #[test]

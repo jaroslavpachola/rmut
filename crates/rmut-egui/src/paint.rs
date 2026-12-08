@@ -2022,6 +2022,8 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
     let mut choose = false;
     let mut learn = false;
     let mut guide = false;
+    let mut edit: Option<crate::input::Input> = None;
+    let (can_cut, can_copy, can_paste) = gui.edit_targets();
     let composing = matches!(gui.mode, Mode::Compose { .. });
     let quick = gui.quick_shown();
     let view: &Gui = gui;
@@ -2105,6 +2107,30 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
             }
             ui.separator();
             item(&mut fire, ui, "Quit", Act::run(F::Quit));
+        });
+        // R144: for finding things only; every item has its key. Cut,
+        // Copy and Paste are window chrome working on the line with
+        // the keyboard, so they stay on under a prompt.
+        ui.menu_button("Edit", |ui| {
+            item(&mut fire, ui, "Undo", Act::run(F::Undo));
+            ui.separator();
+            let no_line = "nothing to edit: open a prompt or the quick filter first";
+            for (label, keys, on, input) in [
+                ("Cut", "<ctrl+x>", can_cut, crate::input::Input::Cut),
+                ("Copy", "<ctrl+c>", can_copy, crate::input::Input::Copy),
+                (
+                    "Paste",
+                    "<ctrl+v>",
+                    can_paste,
+                    crate::input::Input::Paste(String::new()),
+                ),
+            ] {
+                if menu_item_in(ui, label, keys, ItemState::unless(!on, no_line)) {
+                    edit = Some(input);
+                }
+            }
+            ui.separator();
+            item(&mut fire, ui, "Find…", Act::run(F::Search));
         });
         ui.menu_button("Message", |ui| {
             item(&mut fire, ui, "Open", Act::run(F::View));
@@ -2231,6 +2257,9 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
     }
     if learn {
         gui.run_index_action(rmut_session::Function::LearnAddresses, false);
+    }
+    if let Some(input) = edit {
+        gui.edit_item(input);
     }
     if guide {
         gui.open_guide("about-help");

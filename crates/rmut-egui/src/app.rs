@@ -958,6 +958,35 @@ impl Gui {
         }
     }
 
+    /// R144: what the Edit menu can do now: cut from a line with the
+    /// keyboard (or the embedded nvim), copy from one (or the pager's
+    /// page), paste into one.
+    pub(crate) fn edit_targets(&self) -> (bool, bool, bool) {
+        let nvim = matches!(
+            (&self.mode, &self.editor),
+            (Mode::NvimEdit, Some((Editor::Nvim(_), _)))
+        ) && self.prompt.is_none();
+        let line = self.palette.is_some()
+            || self.quick.focused
+            || matches!(self.prompt, Some(Prompt::Line { .. }));
+        let pager = matches!(self.mode, Mode::Pager(_));
+        (line || nvim, line || nvim || pager, line || nvim)
+    }
+
+    /// The Edit menu's Cut, Copy (as the keys' clipboard events) and
+    /// Paste (the clipboard asked for, its text then coming as
+    /// Ctrl+V's does).
+    pub(crate) fn edit_item(&mut self, item: crate::input::Input) {
+        match item {
+            crate::input::Input::Paste(_) => {
+                if let Some(ctx) = &self.ctx {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                }
+            }
+            other => self.clipboard(other),
+        }
+    }
+
     /// A paste into the line with the keyboard; whether it was cut
     /// short.
     fn paste_into_line(&mut self, raw: &str) -> bool {

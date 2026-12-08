@@ -24,8 +24,10 @@ screen have pages of their own: [the index](keys-index),
 
 ## Menus {#menus}
 
-The menu bar (Mailbox, Message, Tagged, Thread, Sort, Help) offers the
-common functions by name, each with its keys beside it. An item that
+The menu bar (Mailbox, Edit, Message, Tagged, Thread, Sort, Help)
+offers the common functions by name, each with its keys beside it.
+Edit's Cut, Copy and Paste work on the line you are typing in, as
+{kbd:Ctrl+X}, {kbd:Ctrl+C} and {kbd:Ctrl+V} do. An item that
 cannot apply now is greyed out, and hovering over it says why. While a
 question is open at the bottom, the items that would type a key are
 greyed out: answer the question first, or cancel it with {kbd:Esc}.

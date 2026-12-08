@@ -7,7 +7,7 @@ sidebar of mailboxes and, in the modern look, a quick filter.
 
 ## The menu bar
 
-Mailbox, Message, Tagged, Thread, Sort and Help offer the common
+Mailbox, Edit, Message, Tagged, Thread, Sort and Help offer the common
 actions by name, each with its keys beside it. An item that cannot
 apply now is greyed out, and hovering over it says why. While you
 compose, a Draft menu joins them. Mailbox > Preferences sets the text

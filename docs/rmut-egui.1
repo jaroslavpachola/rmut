@@ -98,9 +98,13 @@ file browser a click selects and a double click enters a directory or
 picks a file.
 .TP
 .B Menus
-A menu bar (Mailbox, Message, Tagged, Thread, Sort, Help) offers
+A menu bar (Mailbox, Edit, Message, Tagged, Thread, Sort, Help) offers
 the common functions by name, with their keys, and a right click on a
-message offers what applies to it, Copy body among it. An item shows
+message offers what applies to it, Copy body among it. Edit's Cut,
+Copy and Paste work on the line with the keyboard (a prompt, the quick
+filter, the palette, the embedded nvim), as Ctrl+X, Ctrl+C and Ctrl+V
+do, and Copy also takes the pager's selected page; they stay on while
+a prompt is open, since they work on it. An item shows
 the keys bound to its function now and runs that function: a
 .B bind
 that moves it moves the item along, and an item whose function has

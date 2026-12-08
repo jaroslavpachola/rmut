@@ -4372,7 +4372,7 @@ is Enter, which answers the prompt early and runs the rest as keys
       `bracketed_paste` pastes two lines at To and sends both
       addresses, and a pasted `q` in the index quits nothing; it
       failed on the old code with the paste never reaching the prompt
-- [ ] Sometime, for discoverability only (every item already has a
+- [x] Sometime, for discoverability only (every item already has a
       key): an Edit menu in the window. Cut, Copy and Paste, greyed out
       unless a prompt line, the quick filter or the palette has the
       keyboard (Copy also takes the pager's selected page); Paste is
@@ -4381,6 +4381,7 @@ is Enter, which answers the prompt early and runs the rest as keys
       Find… (search) and Quick filter could move in, and Preferences
       out of Mailbox. After R129, which stops the menus typing into an
       open prompt
+      Done in R144
 
 ## R129: the pointer typing into an open prompt (done, 2.37.0; found 2026-12-07)
 
@@ -4859,6 +4860,14 @@ in R127 to R129.
       characters (`a.b`) in the body on IMAP is read from the local
       copy, which holds only headers until the message is read, as
       any such `~b` term already is
+- [x] An Edit menu in the window (R128's open item)
+      Done: Edit, after Mailbox: Undo; Cut, Copy and Paste, window
+      chrome that works on the line with the keyboard (`Gui::
+      edit_targets`, `edit_item`: the keys' clipboard path, and
+      Paste asks for the clipboard as Shift+Insert does), on under a
+      prompt and off with no line to work on, Copy also taking the
+      pager's page; Find…. Preferences and Quick filter stay in
+      Mailbox, where they were. A window test fails on the old code
 
 ## R143: what the plan still held open (done, 2.45.1; asked for 2026-12-08)
 
@@ -6861,8 +6870,6 @@ Easy to lose under a (done, x.y) heading:
   GNOME offering xdg-session-management and winit using it
 - R126: the window's AT-SPI tree not yet heard through Orca (the
   desktop it was built on has accessibility off)
-- R128: an Edit menu in the window, sometime, for discoverability
-  only
 - R130, R131: the window's suggestions and Alt+a not yet tried on the
   desktop, and --learn-addresses over IMAP only against the test
   server
