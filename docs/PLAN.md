@@ -4815,7 +4815,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R148: the Edit menu says what Undo and Find do (done, unreleased; asked for 2026-12-08)
+## R148: the Edit menu says what Undo and Find do (done, 2.47.1; asked for 2026-12-08)
 
 - [x] Edit's Undo and Find… were on, with nothing saying what they
       do
@@ -6039,6 +6039,13 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.47.1 (released 2026-12-08)
+
+- The window's Edit menu says what its Undo would take back (Undo
+  delete, Undo flag, Undo send) and greys it out when there is nothing
+  to undo; Find is now Search…, and hovering says what it searches
+  (R148).
 
 ## 2.47.0 (released 2026-12-08)
 

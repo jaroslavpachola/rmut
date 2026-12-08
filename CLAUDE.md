@@ -46,7 +46,8 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   fixes, ~X and the filter's Attachments and In body, an Edit menu)
   done (2.46.0); R145 (the quick filter's In body over IMAP) done
   (2.46.1); R146 (the quit question under the filter bar) done
-  (2.46.2); R147 (a selection in the lines you type) done (2.47.0). No round is queued:
+  (2.46.2); R147 (a selection in the lines you type) done (2.47.0);
+  R148 (Edit's Undo and Search say what they do) done (2.47.1). No round is queued:
   bugs and paper cuts from daily use come first, then whatever the
   plan's "Still open" list holds.
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or
