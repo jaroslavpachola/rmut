@@ -4815,7 +4815,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R144: the quick fixes and the window's small gaps (done, unreleased; asked for 2026-12-08)
+## R144: the quick fixes and the window's small gaps (done, 2.46.0; asked for 2026-12-08)
 
 Goal: what R143 found, and the small gaps the window was left with
 in R127 to R129.
@@ -5964,6 +5964,19 @@ setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
 
+## 2.46.0 (released 2026-12-08)
+
+- Patterns take mutt's `~X`, the number of attachments: `l ~X 1-`
+  shows the mail that has any, `~X 2-` two or more (R144). Attachments
+  are counted as mutt counts them by default, so a signature or the
+  HTML copy of the text is not one.
+- The window's quick filter has two more toggles: Attachments, and In
+  body, which looks for the words you type in the message text too,
+  once you pause typing.
+- The window has an Edit menu: Undo, Cut, Copy and Paste for the line
+  you are typing in, and Find.
+- A message's right-click menu is greyed out while a prompt is open,
+  saying why, as the menu bar is.
 ## 2.45.1 (released 2026-12-08)
 
 - The window, started with no mailbox to open (say from the desktop
