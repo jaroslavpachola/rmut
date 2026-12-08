@@ -65,12 +65,11 @@ impl Session {
             // which is the only thing that threads mail sent without
             // References at all.
             let items = {
-                let fallback = (!self.config.index.strict_threads.unwrap_or(false)).then(|| {
-                    thread::SubjectFallback {
+                let fallback =
+                    (!self.config.index.strict_threads()).then(|| thread::SubjectFallback {
                         reply_re: &self.reply_re,
-                        sort_re: self.config.index.sort_re.unwrap_or(true),
-                    }
-                });
+                        sort_re: self.config.index.sort_re(),
+                    });
                 let envs: Vec<&Envelope> = self.msgs.iter().map(|m| &m.env).collect();
                 thread::thread_with(&envs, order, fallback.as_ref())
             };
@@ -206,7 +205,7 @@ impl Session {
             if self.collapsed.is_empty() {
                 // mutt's $collapse_unread: a thread holding unread
                 // mail can be left open when everything else folds.
-                let fold_unread = self.config.index.collapse_unread.unwrap_or(true);
+                let fold_unread = self.config.index.collapse_unread();
                 self.collapsed = (0..self.msgs.len())
                     .filter(|&i| self.thread.get(i).is_some_and(|t| t.depth == 0))
                     .filter(|&i| fold_unread || !self.thread_has_unread(i))
@@ -708,7 +707,7 @@ impl Session {
     /// it. Off by default, where mutt has it on, so rmut keeps its
     /// look until asked.
     pub fn subject_hidden(&self, mi: usize) -> bool {
-        if !self.config.index.hide_thread_subject.unwrap_or(false) {
+        if !self.config.index.hide_thread_subject() {
             return false;
         }
         let Some(parent) = self.parent_of(mi) else {
@@ -885,7 +884,7 @@ impl Session {
         }
         // mutt's $wrap_search: without it, `n` stops at the last (or
         // first) match rather than looping to the other end.
-        let wrap = self.config.mail.wrap_search.unwrap_or(true);
+        let wrap = self.config.mail.wrap_search();
         let positions = self.positions();
         for (vi, wrapped) in wrap_order(self.visible.len(), self.sel, !self.search_rev) {
             if wrapped && !wrap {

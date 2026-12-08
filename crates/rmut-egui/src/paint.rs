@@ -280,7 +280,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
     });
 
     // The help bar (mutt's $help) across the top.
-    if gui.session.config.ui.help.unwrap_or(true) {
+    if gui.session.config.ui.help() {
         egui::Panel::top(panel_id(gui, root, "help")).show(root, |ui| {
             let help = match gui.mode {
                 Mode::Index => crate::paint::INDEX_HELP,
@@ -1657,9 +1657,9 @@ fn draw_index(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
             rows,
             gui.session.visible.len(),
             Menu {
-                scroll: cfg.menu_scroll.unwrap_or(true),
+                scroll: cfg.menu_scroll(),
                 context: cfg.menu_context,
-                move_off: cfg.menu_move_off.unwrap_or(true),
+                move_off: cfg.menu_move_off(),
             },
         );
     }

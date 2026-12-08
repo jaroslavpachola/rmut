@@ -2319,3 +2319,71 @@ mod tests {
         assert_eq!(cfg.account("x").unwrap().password().unwrap(), "pw");
     }
 }
+
+/// The optional flags' defaults, once (R144): for each, a const with
+/// its value when unset, which `set NAME?` and `toggle` start from,
+/// and a method of the field's name giving the value in force, which
+/// every reader calls.
+macro_rules! flag_defaults {
+    ($ty:ty { $($field:ident: $konst:ident = $default:expr),* $(,)? }) => {
+        impl $ty {
+            $(
+                #[doc = concat!("`", stringify!($field), "` when unset.")]
+                pub const $konst: bool = $default;
+                #[doc = concat!("`", stringify!($field), "` in force: as set, else its default.")]
+                pub fn $field(&self) -> bool {
+                    self.$field.unwrap_or(Self::$konst)
+                }
+            )*
+        }
+    };
+}
+
+flag_defaults!(Mail {
+    sig_on_top: SIG_ON_TOP = false,
+    user_agent: USER_AGENT = false,
+    pipe_decode: PIPE_DECODE = false,
+    print_decode: PRINT_DECODE = true,
+    pipe_split: PIPE_SPLIT = false,
+    print_split: PRINT_SPLIT = false,
+    wrap_search: WRAP_SEARCH = true,
+    sig_dashes: SIG_DASHES = true,
+    abort_unmodified: ABORT_UNMODIFIED = true,
+    mark_old: MARK_OLD = true,
+    delete_untag: DELETE_UNTAG = true,
+    mail_check_recent: MAIL_CHECK_RECENT = true,
+    check_new: CHECK_NEW = true,
+    edit_headers: EDIT_HEADERS = false,
+    copy: COPY = true,
+    notmuch: NOTMUCH = true,
+    mime_forward_rest: MIME_FORWARD_REST = true,
+});
+
+flag_defaults!(Ui {
+    set_title: SET_TITLE = false,
+    status_on_top: STATUS_ON_TOP = false,
+    arrow_cursor: ARROW_CURSOR = false,
+    wait_key: WAIT_KEY = true,
+    menu_scroll: MENU_SCROLL = true,
+    menu_move_off: MENU_MOVE_OFF = true,
+    help: HELP = true,
+    hyperlinks: HYPERLINKS = true,
+});
+
+flag_defaults!(Index {
+    uncollapse_new: UNCOLLAPSE_NEW = true,
+    collapse_unread: COLLAPSE_UNREAD = true,
+    hide_thread_subject: HIDE_THREAD_SUBJECT = false,
+    strict_threads: STRICT_THREADS = false,
+    sort_re: SORT_RE = true,
+});
+
+flag_defaults!(Pager {
+    markers: MARKERS = true,
+    smart_wrap: SMART_WRAP = true,
+    reflow_text: REFLOW_TEXT = true,
+});
+
+flag_defaults!(Identity {
+    reverse_realname: REVERSE_REALNAME = true,
+});

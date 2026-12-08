@@ -27,7 +27,7 @@ pub fn header_lines(session: &Session) -> Vec<(&'static str, String)> {
     let fcc = match session.draft().and_then(|c| c.fcc.clone()) {
         Some(fcc) if fcc.is_empty() => "(no copy)".into(),
         Some(fcc) => fcc,
-        None if session.config.mail.copy == Some(false) => "(no copy)".into(),
+        None if !session.config.mail.copy() => "(no copy)".into(),
         None => {
             let default = session.default_fcc(session.draft());
             if default.is_empty() {

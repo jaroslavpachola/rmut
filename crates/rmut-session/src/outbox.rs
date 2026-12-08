@@ -337,8 +337,8 @@ impl Session {
                     seen: true,
                     ..Default::default()
                 };
-                let skip_copy = chosen.as_deref() == Some("")
-                    || (chosen.is_none() && self.config.mail.copy == Some(false));
+                let skip_copy =
+                    chosen.as_deref() == Some("") || (chosen.is_none() && !self.config.mail.copy());
                 if skip_copy {
                     // Nothing kept, on request.
                 } else if let Some(fcc) = chosen

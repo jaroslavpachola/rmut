@@ -514,7 +514,7 @@ impl Session {
             }
             Query => return Outcome::Front(FrontOp::Query),
             Notmuch => {
-                if self.config.mail.notmuch == Some(false) {
+                if !self.config.mail.notmuch() {
                     self.error("notmuch is disabled in the config");
                     return Outcome::Done;
                 }

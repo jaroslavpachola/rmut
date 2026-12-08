@@ -4813,6 +4813,23 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R144: the quick fixes and the window's small gaps (done, unreleased; asked for 2026-12-08)
+
+Goal: what R143 found, and the small gaps the window was left with
+in R127 to R129.
+
+- [x] An optional flag's default in one place
+      Done: `config::flag_defaults!` gives each of the 34 optional
+      flags a const (its value unset, which `set NAME?` and `toggle`
+      start from) and a method of the field's name (the value in
+      force), and all 43 readers call the method; `copy` and
+      `notmuch`, read as `== Some(false)`, too. Found: the $sort
+      check after `:set` compared strict_threads and sort_re as
+      written, so setting either to its default re-sorted; it
+      compares the values in force now. Behaviour otherwise stays:
+      the tests pass unchanged
+- [x] R136's `alias::book` box, done there but left unticked
+
 ## R143: what the plan still held open (done, 2.45.1; asked for 2026-12-08)
 
 Goal: the bugs and doc slips left open inside rounds marked done
@@ -4848,9 +4865,10 @@ Goal: the bugs and doc slips left open inside rounds marked done
       Done: `--read-only`, `-f`, `--version`, `--help` and
       `--import-muttrc`'s `-w`/`--write` in rmut.1; `--read-only`,
       `--version`, `-h` and `--help` in rmut-egui.1
-- [ ] An optional flag's default in one place: today the slot table
+- [x] An optional flag's default in one place: today the slot table
       and each reader's `unwrap_or` both hold it, and nothing checks
       that they agree
+      Done in R144
 
 ## R142: stepping through the suggested addresses (done, 2.45.0; from daily use, 2026-12-08)
 
@@ -5142,7 +5160,7 @@ QueryDefaultBindings binds `a` create-alias, `m` mail, `Q` query and
 `A` query-append. mutt has no key that deletes an entry: forgetting
 is rmut's, as the history is.
 
-- [ ] `rmut_core::alias::book`: what rmut knows that a word matches,
+- [x] `rmut_core::alias::book`: what rmut knows that a word matches,
       as Tab matches it (any word of a nick, a name or an address,
       case and accents aside): the aliases, then the history most used
       first, then `query_command`'s answers, an address once; each
@@ -6802,9 +6820,6 @@ scenario_password_command_in_the_open.
 ## Still open inside rounds marked done
 
 Easy to lose under a (done, x.y) heading:
-
-- R143: an optional flag's default sits in the slot table and in each
-  reader's `unwrap_or`, with nothing checking that they agree
 
 - R42: next/previous-marked became next-tagged / previous-tagged in
   R100 (the tagged set, which is what was asked for; a deleted-mark

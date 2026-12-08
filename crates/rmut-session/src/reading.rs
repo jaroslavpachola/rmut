@@ -317,8 +317,8 @@ impl Session {
             .print
             .clone()
             .unwrap_or_else(|| "lpr".into());
-        let decode = self.config.mail.print_decode.unwrap_or(true);
-        let split = self.config.mail.print_split.unwrap_or(false);
+        let decode = self.config.mail.print_decode();
+        let split = self.config.mail.print_split();
         let n = targets.len();
         match self.run_over(&targets, &command, decode, split, "\n") {
             Ok(()) => self.note(match n {

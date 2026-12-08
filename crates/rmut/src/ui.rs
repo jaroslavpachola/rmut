@@ -27,7 +27,7 @@ const FILES_HELP: &str = "q:Back j/k:Move Enter:Select t:Tag c:Chdir";
 /// The help bar's height: mutt's $help, without which the top line
 /// goes to the content.
 pub fn help_rows(config: &rmut_core::config::Config) -> u16 {
-    match config.ui.help.unwrap_or(true) {
+    match config.ui.help() {
         true => 1,
         false => 0,
     }
@@ -58,7 +58,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     // never crowds the status bar out and the content never jumps.
     // mutt's $status_on_top: the status and message rows go just under
     // the help bar rather than at the bottom.
-    let on_top = app.session.config.ui.status_on_top.unwrap_or(false);
+    let on_top = app.session.config.ui.status_on_top();
     let help_rows = help_rows(&app.session.config);
     let areas: [Rect; 4] = if on_top {
         Layout::vertical([
@@ -322,7 +322,7 @@ fn draw_index(frame: &mut Frame, area: Rect, app: &mut App) {
     }
     let rows = area.height as usize;
     let ui = &app.session.config.ui;
-    let arrow = ui.arrow_cursor.unwrap_or(false);
+    let arrow = ui.arrow_cursor();
     // Keep the selection visible, the way mutt's menu does.
     app.index_offset = recenter(
         app.index_offset,
@@ -330,9 +330,9 @@ fn draw_index(frame: &mut Frame, area: Rect, app: &mut App) {
         rows,
         app.session.visible.len(),
         Menu {
-            scroll: ui.menu_scroll.unwrap_or(true),
+            scroll: ui.menu_scroll(),
             context: ui.menu_context,
-            move_off: ui.menu_move_off.unwrap_or(true),
+            move_off: ui.menu_move_off(),
         },
     );
     let width = area.width as usize;

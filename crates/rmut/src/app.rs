@@ -430,7 +430,7 @@ impl App {
     /// mutt's $ts_enabled: set the terminal title from
     /// $ts_status_format when it changes.
     fn update_title(&mut self, rows: usize) {
-        if !self.session.config.ui.set_title.unwrap_or(false) {
+        if !self.session.config.ui.set_title() {
             return;
         }
         // Controls out: the title goes to the terminal inside an escape
@@ -530,7 +530,7 @@ impl App {
             self.show_triage_when_free();
             let done = terminal.draw(|frame| crate::ui::draw(frame, self))?;
             // [ui] hyperlinks: the URLs on screen, clickable.
-            if self.session.config.ui.hyperlinks.unwrap_or(true) && !self.screen_links.is_empty() {
+            if self.session.config.ui.hyperlinks() && !self.screen_links.is_empty() {
                 let linked = crate::ui::link_cells(done.buffer, &self.screen_links);
                 crate::ui::write_hyperlinks(terminal.backend_mut(), &linked)?;
             }

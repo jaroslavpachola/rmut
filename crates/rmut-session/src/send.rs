@@ -124,7 +124,7 @@ impl Session {
             &from,
             &compose::make_message_id(&msg_host),
             &compose::rfc2822_now(),
-            self.config.mail.user_agent.unwrap_or(false),
+            self.config.mail.user_agent(),
         ) {
             Ok(t) => t,
             Err(err) => {
@@ -294,7 +294,7 @@ impl Session {
     /// is never dropped, so a deliberate second look costs nothing.
     pub fn set_draft(&mut self, draft: Compose) {
         if let Some((path, staged)) = self.drafting.staged.take()
-            && self.config.mail.abort_unmodified.unwrap_or(true)
+            && self.config.mail.abort_unmodified()
             && path == draft.path
             && std::fs::read_to_string(&draft.path).is_ok_and(|now| now == staged)
         {
@@ -563,7 +563,7 @@ impl Session {
             &from,
             &compose::make_message_id(&msg_host),
             &compose::rfc2822_now(),
-            self.config.mail.user_agent.unwrap_or(false),
+            self.config.mail.user_agent(),
         )?;
         let original = match &c.attach {
             Some(path) => Some(std::fs::read(path).context("reading the original")?),

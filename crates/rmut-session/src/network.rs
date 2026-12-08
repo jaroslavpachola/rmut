@@ -47,7 +47,7 @@ impl Session {
         // mutt's $uncollapse_new: a folded thread that just grew
         // unfolds, so the arrival is on screen and not a count.
         if self.sort == SortKey::Threads
-            && self.config.index.uncollapse_new.unwrap_or(true)
+            && self.config.index.uncollapse_new()
             && !self.collapsed.is_empty()
         {
             let mut unfolded = false;
@@ -134,7 +134,7 @@ impl Session {
         // mutt's $check_new: off, a local maildir is not rescanned
         // while open; what the server says still lands (IMAP is
         // unaffected, as in mutt).
-        let check_new = self.config.mail.check_new.unwrap_or(true) || self.imap().is_some();
+        let check_new = self.config.mail.check_new() || self.imap().is_some();
         if check_new && dir_mtimes(&self.dir) != self.dir_mtimes {
             self.rescan();
         }
@@ -529,7 +529,7 @@ impl Session {
             if let Some(p) = prev.filter(|&p| count > p) {
                 self.run_new_mail_command(&spec, count - p);
                 grew.push(spec);
-            } else if !self.config.mail.mail_check_recent.unwrap_or(true) {
+            } else if !self.config.mail.mail_check_recent() {
                 // mutt's $mail_check_recent unset: a mailbox holding
                 // new mail is announced whether or not it grew, once,
                 // until it has been emptied.

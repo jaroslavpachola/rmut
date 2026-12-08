@@ -10,7 +10,7 @@ impl Session {
     pub fn delete_rules(&self) -> DeleteRules {
         DeleteRules {
             flag_safe: self.config.mail.flag_safe,
-            untag: self.config.mail.delete_untag.unwrap_or(true),
+            untag: self.config.mail.delete_untag(),
         }
     }
 
@@ -277,7 +277,7 @@ impl Session {
     /// unread new mail ages to old: moved out of new/ without the
     /// seen flag, shown as O and no longer counted as new.
     pub fn mark_old_unread(&mut self) {
-        if self.read_only || !self.config.mail.mark_old.unwrap_or(true) {
+        if self.read_only || !self.config.mail.mark_old() {
             return;
         }
         for m in &mut self.msgs {

@@ -182,7 +182,7 @@ impl Session {
         };
         if !self.part_reads_as_text(&part)
             && !self.forward_attaches()
-            && !self.config.mail.mime_forward_rest.unwrap_or(true)
+            && !self.config.mail.mime_forward_rest()
         {
             self.error(format!(
                 "{} does not read as text, and $mime_forward_rest is off",
@@ -514,7 +514,7 @@ impl Session {
 
     /// mutt's $sig_dashes: on unless turned off, as in mutt.
     fn sig_dashes(&self) -> bool {
-        self.config.mail.sig_dashes.unwrap_or(true)
+        self.config.mail.sig_dashes()
     }
 
     /// After the Subject prompt: mutt's $abort_nosubject on an empty
@@ -702,7 +702,7 @@ impl Session {
         // mutt's $signature closes every draft it starts, quoted
         // original or not; $sig_on_top puts it above the quote.
         if let Some(sig) = self.signature() {
-            let on_top = self.config.mail.sig_on_top.unwrap_or(false);
+            let on_top = self.config.mail.sig_on_top();
             body = compose::with_signature_at(&body, &sig, self.sig_dashes(), on_top);
         }
         // An answered Cc ($askcc) is what the user said, over

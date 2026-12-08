@@ -87,7 +87,7 @@ impl App {
             .clone()
             .or_else(|| std::env::var("SHELL").ok())
             .unwrap_or_else(|| "sh".into());
-        let wait_key = self.session.config.ui.wait_key.unwrap_or(true);
+        let wait_key = self.session.config.ui.wait_key();
         let status = released(terminal, || {
             let status = if command.trim().is_empty() {
                 Command::new(shell).status()

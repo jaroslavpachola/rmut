@@ -2173,7 +2173,7 @@ fn display_from_config(config: &Config, mailcaps: &[PathBuf]) -> message::Displa
     message::Display {
         filters,
         rules,
-        reflow: config.pager.reflow_text.unwrap_or(true),
+        reflow: config.pager.reflow_text(),
         alternative_order: config
             .pager
             .alternative_order

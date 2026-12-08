@@ -340,8 +340,8 @@ impl<'a> PagerStyle<'a> {
     pub fn of(config: &'a rmut_core::config::Config, quote_re: &'a regex_lite::Regex) -> Self {
         PagerStyle {
             quote_re,
-            markers: config.pager.markers.unwrap_or(true),
-            smart_wrap: config.pager.smart_wrap.unwrap_or(true),
+            markers: config.pager.markers(),
+            smart_wrap: config.pager.smart_wrap(),
         }
     }
 }

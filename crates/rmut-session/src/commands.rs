@@ -49,8 +49,8 @@ impl Session {
         let sort_before = (
             self.config.index.sort.clone(),
             self.config.index.sort_aux.clone(),
-            self.config.index.strict_threads,
-            self.config.index.sort_re,
+            self.config.index.strict_threads(),
+            self.config.index.sort_re(),
             self.config.mail.reply_regexp.clone(),
         );
         for cmd in commands {
@@ -91,8 +91,8 @@ impl Session {
             != (
                 self.config.index.sort.clone(),
                 self.config.index.sort_aux.clone(),
-                self.config.index.strict_threads,
-                self.config.index.sort_re,
+                self.config.index.strict_threads(),
+                self.config.index.sort_re(),
                 self.config.mail.reply_regexp.clone(),
             )
         {

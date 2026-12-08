@@ -53,8 +53,8 @@ pub fn send(config: &Config, out: &Outgoing) -> Result<String> {
         Some(sig) => compose::with_signature_at(
             &out.body,
             &sig,
-            config.mail.sig_dashes.unwrap_or(true),
-            config.mail.sig_on_top.unwrap_or(false),
+            config.mail.sig_dashes(),
+            config.mail.sig_on_top(),
         ),
         None => out.body.clone(),
     };
@@ -103,7 +103,7 @@ pub fn send(config: &Config, out: &Outgoing) -> Result<String> {
         &compose::from_address(&text).context("cannot parse the From address")?,
         &compose::make_message_id(&msg_host),
         &compose::rfc2822_now(),
-        config.mail.user_agent.unwrap_or(false),
+        config.mail.user_agent(),
     )?;
     let markdown = config.mail.markdown;
     let final_text = compose::encode_headers(&final_text);
@@ -137,7 +137,7 @@ pub fn send(config: &Config, out: &Outgoing) -> Result<String> {
         )?,
     }
     let mut note = String::from("message sent");
-    if config.mail.copy == Some(false) {
+    if !config.mail.copy() {
         return Ok(note);
     }
     if let Some(sent) = fcc_hook_target(config, &String::from_utf8_lossy(&final_text))

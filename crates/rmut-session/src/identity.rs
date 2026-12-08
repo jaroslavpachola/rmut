@@ -228,7 +228,7 @@ impl Session {
     /// mutt's edit_headers (default false, like mutt): whether the
     /// header block is part of the editor buffer.
     pub fn edit_headers(&self) -> bool {
-        self.config.mail.edit_headers.unwrap_or(false)
+        self.config.mail.edit_headers()
     }
 
     /// Write a fresh draft file for the editor: the whole text (with
@@ -253,7 +253,7 @@ impl Session {
         // mutt's $reverse_realname: on (the default), the address
         // comes over with the name it was addressed under; off, only
         // the address moves and the configured name stays.
-        let realname = self.config.identity.reverse_realname.unwrap_or(true);
+        let realname = self.config.identity.reverse_realname();
         if self.config.identity.reverse_name
             && let Some(b) = base
             && let Some(from) = compose::reverse_from(&b.orig_to, &b.orig_cc, self.me(), realname)

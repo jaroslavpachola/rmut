@@ -343,8 +343,8 @@ impl Session {
         }
         let targets = self.op_targets(tagged);
         let n = targets.len();
-        let decode = self.config.mail.pipe_decode.unwrap_or(false);
-        let split = self.config.mail.pipe_split.unwrap_or(false);
+        let decode = self.config.mail.pipe_decode();
+        let split = self.config.mail.pipe_split();
         let sep = self
             .config
             .mail
