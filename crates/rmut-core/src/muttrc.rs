@@ -2079,7 +2079,7 @@ mod tests {
             "fcc-hook '~t @work\\.example\\.com' +work-sent\n",
             "fcc-save-hook boss@example.com +boss\n",
             "crypt-hook boss@example.com 0xDEADBEEF\n",
-            "message-hook '~X 3' 'set beep'\n", // unparseable pattern
+            "message-hook '~n 3' 'set beep'\n", // unparseable pattern
             "reply-hook '~s x' 'frobnicate'\n", // unknown command
         ));
         assert_eq!(cfg.folder_hooks.len(), 2);
@@ -2202,7 +2202,7 @@ mod tests {
             "color index yellow default \"~f boss@example.com\"\n",
             "color index brightred blue \"~d <1w ~U\"\n",
             "color index red default ~D\n",         // still a slot
-            "color index green default \"~X 3\"\n", // unparseable
+            "color index green default \"~n 3\"\n", // unparseable
             "set status_format = \"-%r- %f [%m msgs%?t?, %t tagged?]\"\n",
         ));
         assert_eq!(cfg.color_index.len(), 2);
@@ -2216,7 +2216,7 @@ mod tests {
             cfg.ui.status_format.as_deref(),
             Some("-%r- %f [%m msgs%?t?, %t tagged?]")
         );
-        assert!(toml.contains("bad pattern: ~X"), "{toml}");
+        assert!(toml.contains("bad pattern: ~n"), "{toml}");
     }
 
     #[test]

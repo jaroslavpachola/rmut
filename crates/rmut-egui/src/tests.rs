@@ -3666,6 +3666,45 @@ fn the_quick_filter_narrows_a_limit_and_gives_way_to_one() {
     assert_eq!(shown_subjects(&gui).len(), 4);
 }
 
+/// R144: the bar's Attachments toggle keeps mail with attachments
+/// only, and with In body on the words are looked for in the body
+/// too, once the typing pauses.
+#[test]
+fn the_quick_filter_finds_attachments_and_body_text() {
+    let (dir, old) = fixture(&["lunch", "budget"]);
+    fs::write(
+        dir.path().join("cur").join("0002.rmut:2,"),
+        "From: Sam <sam@example.com>\nSubject: report\n\
+         Date: Mon, 20 Mar 2024 10:00:00 +0000\nMessage-ID: <r@example.com>\n\
+         Content-Type: multipart/mixed; boundary=m\n\n\
+         --m\nContent-Type: text/plain\n\nsee attached\n\
+         --m\nContent-Type: application/pdf\nContent-Disposition: attachment\n\nPDF\n--m--\n",
+    )
+    .unwrap();
+    let (session, _) = open_here(dir.path(), Config::default()).unwrap();
+    drop(old);
+    let mut gui = Gui::new(session, Vec::new(), false);
+    gui.quick_toggle(crate::app::Toggle::Attachments);
+    assert_eq!(shown_subjects(&gui), ["report"]);
+    gui.quick_toggle(crate::app::Toggle::Attachments);
+    // "of" is in two bodies ("body of lunch") and no subject.
+    gui.handle_keys(vec![ctrl_shift_k()]);
+    press(&mut gui, "of");
+    assert_eq!(shown_subjects(&gui).len(), 0, "not in a subject");
+    key(&mut gui, KeyCode::Backspace);
+    key(&mut gui, KeyCode::Backspace);
+    gui.quick_toggle(crate::app::Toggle::Body);
+    gui.handle_keys(vec![ctrl_shift_k()]);
+    press(&mut gui, "of");
+    let now = std::time::Instant::now();
+    assert!(
+        gui.quick_tick(now).is_some(),
+        "waits for the typing to pause"
+    );
+    gui.quick_tick(now + std::time::Duration::from_secs(1));
+    assert_eq!(shown_subjects(&gui).len(), 2, "found in the bodies");
+}
+
 /// The classic look is mutt's screen: no bar, and Ctrl+Shift+K is
 /// left to the keymap.
 #[test]

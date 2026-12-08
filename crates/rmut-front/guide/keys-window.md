@@ -58,7 +58,9 @@ key you do not know.
 
 In the modern look a bar over the index narrows the list as you type:
 every word must match the sender, a recipient or the subject. Its
-toggles keep only unread mail, flagged mail, or mail to you.
+toggles keep only unread mail, flagged mail, mail to you, or mail with
+attachments; **In body** looks for the words in the message text too,
+once you pause typing.
 {key:window/quick-filter} or a click gives it the keyboard; {kbd:Enter},
 {kbd:Down} or {kbd:Tab} hand the keys back to the list with the filter
 kept; {kbd:Esc} empties the text, and a second {kbd:Esc} the toggles.

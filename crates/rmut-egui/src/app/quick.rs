@@ -24,7 +24,14 @@ pub(crate) struct QuickBar {
     dir: std::path::PathBuf,
     /// Why the last filter could not be set.
     pub(crate) error: Option<String>,
+    /// With the body searched, when the words typed are applied: a
+    /// pause in the typing, so IMAP is not asked for every letter
+    /// (R144).
+    due: Option<std::time::Instant>,
 }
+
+/// How long typing must pause before the body is searched.
+const BODY_PAUSE: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// A toggle on the bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +39,8 @@ pub(crate) enum Toggle {
     Unread,
     Flagged,
     ToMe,
+    Attachments,
+    Body,
 }
 
 impl Gui {
@@ -60,6 +69,9 @@ impl Gui {
     /// A key while the bar has the keyboard.
     pub(crate) fn quick_key(&mut self, key: KeyEvent) {
         match self.quick.filter.key(key) {
+            QuickKey::Changed if self.quick.filter.body => {
+                self.quick.due = Some(std::time::Instant::now() + BODY_PAUSE);
+            }
             QuickKey::Changed => self.quick_apply(),
             QuickKey::Leave => self.quick.focused = false,
             QuickKey::Clear => {
@@ -78,6 +90,8 @@ impl Gui {
             Toggle::Unread => &mut f.unread,
             Toggle::Flagged => &mut f.flagged,
             Toggle::ToMe => &mut f.to_me,
+            Toggle::Attachments => &mut f.attachments,
+            Toggle::Body => &mut f.body,
         };
         *on = !*on;
         self.quick_apply();
@@ -90,8 +104,20 @@ impl Gui {
         self.quick_apply();
     }
 
+    /// Each frame: words typed with the body searched are applied
+    /// once the typing has paused. How long until then, for a repaint.
+    pub(crate) fn quick_tick(&mut self, now: std::time::Instant) -> Option<std::time::Duration> {
+        let due = self.quick.due?;
+        if now < due {
+            return Some(due - now);
+        }
+        self.quick_apply();
+        None
+    }
+
     /// Set the limit the bar asks for, over the one it found.
     pub(super) fn quick_apply(&mut self) {
+        self.quick.due = None;
         let current = self.current_limit();
         if self.quick.applied.is_none() || current != self.quick.applied {
             // Starting out (or after a takeover): what is in place now

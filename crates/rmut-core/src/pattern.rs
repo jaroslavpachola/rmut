@@ -138,6 +138,12 @@ pub enum Pattern {
         min: Option<u64>,
         max: Option<u64>,
     },
+    /// `~X`: how many attachments, as mutt counts them, min and max
+    /// inclusive (R144).
+    Attachments {
+        min: usize,
+        max: Option<usize>,
+    },
     /// `~=`: the Message-ID occurs more than once in the mailbox.
     Duplicate,
     New,
@@ -474,6 +480,7 @@ fn parse_unary(toks: &mut Toks, now: i64) -> Result<Pattern, String> {
                 },
                 'm' => number_term(&arg()?)?,
                 'z' => size_term(&arg()?)?,
+                'X' => attach_term(&arg()?)?,
                 '=' => Pattern::Duplicate,
                 'N' => Pattern::New,
                 'F' => Pattern::Flagged,
@@ -492,10 +499,10 @@ fn parse_unary(toks: &mut Toks, now: i64) -> Result<Pattern, String> {
                 '$' => Pattern::Unreferenced,
                 // Recognised but not supported, named so the message
                 // says what it is rather than "unknown". ~S/~E have
-                // no in-memory state in rmut; the crypto and
-                // attachment-count terms wait for their own round;
-                // ~n/~H are mutt's scoring, a non-goal.
-                'S' | 'E' | 'g' | 'G' | 'V' | 'k' | 'X' | 'n' | 'H' => {
+                // no in-memory state in rmut; the crypto terms wait
+                // for their own round; ~n/~H are mutt's scoring, a
+                // non-goal.
+                'S' | 'E' | 'g' | 'G' | 'V' | 'k' | 'n' | 'H' => {
                     return Err(format!("~{op} is not supported"));
                 }
                 other => return Err(format!("unknown pattern ~{other}")),
@@ -653,6 +660,41 @@ fn number_term(spec: &str) -> Result<Pattern, String> {
             })
         }
     }
+}
+
+/// `~X 1-`, `~X 2`, `~X -3`, `~X >1`, `~X <3`: mutt's eat_range
+/// for a count, where `>` and `<` leave the number out (R144).
+fn attach_term(spec: &str) -> Result<Pattern, String> {
+    let spec = spec.trim();
+    let num = |n: &str| {
+        n.trim()
+            .parse::<usize>()
+            .map_err(|_| format!("~X wants a count like 1- or 2-5, got {spec:?}"))
+    };
+    let (min, max) = if let Some(rest) = spec.strip_prefix('>') {
+        (num(rest)?.saturating_add(1), None)
+    } else if let Some(rest) = spec.strip_prefix('<') {
+        match num(rest)?.checked_sub(1) {
+            Some(max) => (0, Some(max)),
+            // Fewer than none: nothing matches.
+            None => (1, Some(0)),
+        }
+    } else {
+        match spec.split_once('-') {
+            Some((min, max)) => (
+                match min.is_empty() {
+                    true => 0,
+                    false => num(min)?,
+                },
+                (!max.is_empty()).then(|| num(max)).transpose()?,
+            ),
+            None => {
+                let n = num(spec)?;
+                (n, Some(n))
+            }
+        }
+    };
+    Ok(Pattern::Attachments { min, max })
 }
 
 /// `~z >100K`, `~z <2M`, `~z 10K-1M`, `~z 500`. K/M/G suffixes are
@@ -928,6 +970,17 @@ fn eval(p: &Pattern, ctx: &mut Ctx) -> bool {
             let size = env.file.size;
             min.is_none_or(|min| size >= min) && max.is_none_or(|max| size <= max)
         }
+        Pattern::Attachments { min, max } => {
+            // A message whose body is not here yet (IMAP fetches it
+            // on reading) is counted from its header: one or none.
+            let path = &env.file.path;
+            let n = match crate::remote::is_partial(path) {
+                true => None,
+                false => message::attachment_count(path).ok(),
+            }
+            .unwrap_or(usize::from(env.attachments));
+            n >= *min && max.is_none_or(|max| n <= max)
+        }
         Pattern::Duplicate => ctx.scope.position.duplicate,
         Pattern::Thread(inner) => match ctx.scope.thread {
             Some(t) => t.members.iter().any(|&i| eval_peer(inner, t, i, ctx)),
@@ -1074,6 +1127,18 @@ mod tests {
                 max: Some(2 * 1024 * 1024),
             }]
         );
+        // ~X, mutt's eat_range for a count (R144).
+        let x = |spec: &str| match ok(spec).as_slice() {
+            [Pattern::Attachments { min, max }] => (*min, *max),
+            other => panic!("{spec}: {other:?}"),
+        };
+        assert_eq!(x("~X 1-"), (1, None));
+        assert_eq!(x("~X 2"), (2, Some(2)));
+        assert_eq!(x("~X -3"), (0, Some(3)));
+        assert_eq!(x("~X 2-5"), (2, Some(5)));
+        assert_eq!(x("~X >1"), (2, None));
+        assert_eq!(x("~X <3"), (0, Some(2)));
+        assert!(parse("~X many").is_err());
         // ~r shares the ~d spec vocabulary but keeps its own variant.
         assert!(matches!(
             ok("~r <1w").as_slice(),
@@ -1348,6 +1413,33 @@ mod tests {
             &env("j", "s", false, Flags::default()),
             &[]
         ));
+    }
+
+    /// R144: ~X counts a message's attachments from its file; one
+    /// whose body is not fetched yet goes by its header.
+    #[test]
+    fn attachments_are_counted_from_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("msg");
+        std::fs::write(
+            &path,
+            "From: jane@example.com\nSubject: s\n\
+             Content-Type: multipart/mixed; boundary=m\n\n\
+             --m\nContent-Type: text/plain\n\nsee attached\n\
+             --m\nContent-Type: application/pdf\nContent-Disposition: attachment\n\nPDF\n--m--\n",
+        )
+        .unwrap();
+        let mut e = env("jane", "s", false, Flags::default());
+        e.file.path = path;
+        assert!(matches(&ok("~X 1"), &e, &[]));
+        assert!(matches(&ok("~X 1-"), &e, &[]));
+        assert!(!matches(&ok("~X 2-"), &e, &[]));
+        assert!(!matches(&ok("~X 0"), &e, &[]));
+        // No file here: the header says whether there are any.
+        let mut e = env("jane", "s", false, Flags::default());
+        assert!(matches(&ok("~X 0"), &e, &[]));
+        e.attachments = true;
+        assert!(matches(&ok("~X 1-"), &e, &[]));
     }
 
     #[test]

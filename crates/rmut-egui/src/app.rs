@@ -1629,6 +1629,9 @@ impl Gui {
             });
         }
         self.quick_sync();
+        if let Some(wait) = self.quick_tick(std::time::Instant::now()) {
+            ctx.request_repaint_after(wait);
+        }
         if !inputs.is_empty() {
             if let Some((Editor::Terminal(_), what)) = &self.editor {
                 self.note(match what {

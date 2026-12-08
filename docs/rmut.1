@@ -1054,6 +1054,7 @@ when it was opened this session, as ciphertext otherwise. The specifiers:
   ~e x  sender     ~h x  any header  ~i x  Message-ID
   ~x x  References ~d spec  date     ~r spec  received date
   ~m spec  index range        ~z spec  size range
+  ~X spec  attachment count
   ~=  duplicate Message-ID    ~l  to a known mailing list
   ~u  to a subscribed list    ~y x  X-Label
   ~L x  from, to or cc        ~B x  headers and body
@@ -1092,6 +1093,14 @@ for the last
 takes
 .BR >100K ", " <2M ", " 1K\-2M ,
 or a plain byte count; K, M and G are powers of 1024.
+.B ~X
+counts attachments as mutt does with the attachments rules of its
+system Muttrc: a part sent as an attachment (but a vCard, a PGP or
+S/MIME piece), and an inline text/plain part past the first; the
+message text itself and an HTML twin do not count
+.RB ( "~X 1\-" " has any, " "~X 2" ", " "~X >1" ", " "~X <3" ).
+An IMAP message whose body is not fetched yet counts as one or none,
+from its header.
 The thread terms want thread sort; outside it ~(P) reads as P and
 the other four are false.
 Terms AND;
@@ -1119,7 +1128,7 @@ prints the rmut version and
 .B Alt+l
 the active limit pattern.
 The pattern terms mutt lists but rmut does not carry (the crypto
-~g ~G ~V ~k, the attachment count ~X, ~S/~E, and mutt's scoring
+~g ~G ~V ~k, ~S/~E, and mutt's scoring
 ~n ~H) say so by name rather than reading as unknown.
 .SH CONFIGURATION
 TOML, read from

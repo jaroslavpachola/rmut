@@ -4300,10 +4300,11 @@ toggles: how most Thunderbird users search.
       `l` taking over, the menu and palette, and the classic look
       without it. Found on the way: the text face has no caret glyph
       (the palette uses the monospace one), so the caret is drawn
-- [ ] Left for later: an attachments toggle, which needs mutt's `~X`
+- [x] Left for later: an attachments toggle, which needs mutt's `~X`
       (rmut keeps only whether a message has attachments, not how
       many); body text in the bar, which on IMAP is a server search
       per word and wants a debounce
+      Done in R144
 
 ## R128: paste and copy at the prompts (done, 2.37.0; from daily use, 2026-12-07)
 
@@ -4835,6 +4836,29 @@ in R127 to R129.
       first (Esc cancels it)" on hover, as the menu bar's are; the
       click was refused already. The pager's own menu does not open
       under a prompt. A window test fails on the old code
+- [x] mutt's `~X`, and Attachments and In body on the quick filter
+      (R127's open item)
+      Done: `message::attachment_count` is mutt's count_body_parts
+      (parse.c) under the `attachments` rules of mutt's system
+      Muttrc, taken as fixed since rmut has no `attachments` command:
+      an attached part but a vCard, PGP or S/MIME piece or a deleted
+      stub, an inline text/plain past the first part, no containers
+      at the top, no root part, nothing inside a multipart/alternative
+      ($count_alternatives unset). `~X` takes eat_range's forms (`1-`,
+      `2`, `-3`, `2-5`, `>1`, `<3`); an IMAP message whose body is not
+      fetched yet counts one or none from its Content-Type. The bar
+      gains Attachments (`~X 1-`) and In body, which adds `~b` to each
+      word and applies the words 400 ms after the typing pauses
+      (`QuickBar::due`, `Gui::quick_tick`), the server search per word
+      going through `set_quick_limit`'s existing wait. Tests: the
+      count on five shapes, the ranges, a message file and the header
+      fallback, the bar's pattern, and a window test for both toggles
+      and the pause. Two muttrc import tests used `~X 3` as the
+      unparseable pattern; they use `~n 3` now. rmut.1, rmut-egui.1
+      and three help pages say so. Found: a word with regex
+      characters (`a.b`) in the body on IMAP is read from the local
+      copy, which holds only headers until the message is read, as
+      any such `~b` term already is
 
 ## R143: what the plan still held open (done, 2.45.1; asked for 2026-12-08)
 
@@ -6837,8 +6861,6 @@ Easy to lose under a (done, x.y) heading:
   GNOME offering xdg-session-management and winit using it
 - R126: the window's AT-SPI tree not yet heard through Orca (the
   desktop it was built on has accessibility off)
-- R127: no attachments toggle on the filter bar (it needs `~X`), and
-  no body text in it (a server search per word on IMAP)
 - R128: an Edit menu in the window, sometime, for discoverability
   only
 - R130, R131: the window's suggestions and Alt+a not yet tried on the

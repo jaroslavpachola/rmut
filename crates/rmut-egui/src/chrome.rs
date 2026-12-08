@@ -369,6 +369,13 @@ pub fn quick_bar(ui: &mut egui::Ui, gui: &Gui, look: &Look, size: f32) -> Option
                         ui.label(RichText::new(said).size(size * 0.85).color(look.weak));
                     }
                     let toggles = [
+                        (Toggle::Body, icon::FILE, "In body", bar.filter.body),
+                        (
+                            Toggle::Attachments,
+                            icon::PAPERCLIP,
+                            "Attachments",
+                            bar.filter.attachments,
+                        ),
                         (Toggle::ToMe, icon::AT, "To me", bar.filter.to_me),
                         (Toggle::Flagged, icon::FLAG, "Flagged", bar.filter.flagged),
                         (Toggle::Unread, icon::DOT, "Unread", bar.filter.unread),

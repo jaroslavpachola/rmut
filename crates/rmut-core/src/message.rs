@@ -1073,6 +1073,106 @@ pub fn parts_in(raw: &[u8]) -> Result<Vec<Part>> {
         .collect())
 }
 
+/// mutt's `~X` count (parse.c, count_body_parts), under the
+/// `attachments` rules of mutt's system Muttrc, which rmut takes as
+/// fixed: a part sent as an attachment counts unless it is a vCard,
+/// a PGP or S/MIME piece or a deleted attachment's stub; an inline
+/// part past the first counts when it is text/plain; the containers
+/// at the top, the first part and a multipart/alternative's insides
+/// (mutt's $count_alternatives, unset) do not (R144).
+pub fn attachment_count_in(raw: &[u8]) -> Result<usize> {
+    let mail = parse(raw).context("parsing the message")?;
+    Ok(count_parts(&[&mail], Count::TOP))
+}
+
+/// [`attachment_count_in`] for the message in a file.
+pub fn attachment_count(path: &Path) -> Result<usize> {
+    let raw = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    attachment_count_in(&raw)
+}
+
+/// count_body_parts' flags: the parts at the top, and a
+/// multipart/alternative met at the root or below it.
+#[derive(Clone, Copy, Default)]
+struct Count {
+    top: bool,
+    root_alt: bool,
+    nonroot_alt: bool,
+}
+
+impl Count {
+    const TOP: Count = Count {
+        top: true,
+        root_alt: false,
+        nonroot_alt: false,
+    };
+}
+
+fn count_parts(parts: &[&ParsedMail], flags: Count) -> usize {
+    let mut count = 0;
+    // As mutt's recurse_flags: once set by a part, kept for the
+    // parts after it at this level.
+    let mut inner = Count::default();
+    for (i, bp) in parts.iter().enumerate() {
+        let mime = bp.ctype.mimetype.to_ascii_lowercase();
+        let (major, minor) = mime.split_once('/').unwrap_or((mime.as_str(), ""));
+        let mut counts = true;
+        let mut recurse = false;
+        match major {
+            "message" => {
+                recurse = minor != "external-body";
+                counts = !flags.top;
+            }
+            "multipart" => {
+                recurse = true;
+                if minor == "alternative" {
+                    recurse = false;
+                    match i == 0 {
+                        true => inner.root_alt = true,
+                        false => inner.nonroot_alt = true,
+                    }
+                }
+                counts = !flags.top;
+            }
+            _ => {}
+        }
+        if counts {
+            let attached =
+                bp.get_content_disposition().disposition == mailparse::DispositionType::Attachment;
+            counts = match attached {
+                // attachments +A */.*, -A text/x-vcard application/pgp.*
+                // application/pkcs7-.* message/external-body
+                true => {
+                    !(mime == "text/x-vcard"
+                        || mime.starts_with("application/pgp")
+                        || mime.starts_with("application/pkcs7-")
+                        || mime == "message/external-body")
+                }
+                // No root rules: a root part never counts.
+                false if (i == 0 && !flags.nonroot_alt) || flags.root_alt => false,
+                // attachments +I text/plain, -I message/external-body
+                false => mime == "text/plain",
+            };
+        }
+        count += usize::from(counts);
+        if recurse {
+            count += match major {
+                // The message inside, as mutt's bp->parts holds it.
+                "message" => bp
+                    .get_body_raw()
+                    .ok()
+                    .and_then(|body| parse(&body).ok().map(|m| count_parts(&[&m], inner)))
+                    .unwrap_or(0),
+                _ => {
+                    let subs: Vec<&ParsedMail> = bp.subparts.iter().collect();
+                    count_parts(&subs, inner)
+                }
+            };
+        }
+    }
+    count
+}
+
 /// The part's file name: Content-Disposition filename, or the
 /// Content-Type name parameter.
 fn part_filename(p: &ParsedMail) -> Option<String> {
@@ -1472,6 +1572,37 @@ mod tests {
     /// body (text and its inline pictures) is no attachment. A header
     /// is all an IMAP envelope has, so this works before the body is
     /// fetched.
+    /// R144: `~X`'s count, as mutt's count_body_parts makes it under
+    /// its system Muttrc's `attachments` rules.
+    #[test]
+    fn attachments_count_as_mutt_counts_them() {
+        let n = |raw: &str| attachment_count_in(raw.replace('\n', "\r\n").as_bytes()).unwrap();
+        // A plain message, and text with an HTML twin: none.
+        assert_eq!(n("Subject: x\n\nhello\n"), 0);
+        let alt = "Content-Type: multipart/alternative; boundary=a\n\n\
+            --a\nContent-Type: text/plain\n\nhi\n\
+            --a\nContent-Type: text/html\n\n<p>hi</p>\n--a--\n";
+        assert_eq!(n(alt), 0);
+        // Text and two attached files, one of them a vCard: one.
+        let mixed = "Content-Type: multipart/mixed; boundary=m\n\n\
+            --m\nContent-Type: text/plain\n\nsee attached\n\
+            --m\nContent-Type: application/pdf\nContent-Disposition: attachment; filename=a.pdf\n\nPDF\n\
+            --m\nContent-Type: text/x-vcard\nContent-Disposition: attachment\n\nVCARD\n\
+            --m\nContent-Type: image/png\nContent-Disposition: attachment\n\nPNG\n--m--\n";
+        assert_eq!(n(mixed), 2);
+        // An inline text/plain past the first part counts, an inline
+        // image does not; a signature is never one.
+        let inline = "Content-Type: multipart/mixed; boundary=m\n\n\
+            --m\nContent-Type: text/plain\n\nbody\n\
+            --m\nContent-Type: text/plain\n\nnotes\n\
+            --m\nContent-Type: image/png\n\nPNG\n--m--\n";
+        assert_eq!(n(inline), 1);
+        let signed = "Content-Type: multipart/signed; boundary=s\n\n\
+            --s\nContent-Type: text/plain\n\nsigned\n\
+            --s\nContent-Type: application/pgp-signature\n\nSIG\n--s--\n";
+        assert_eq!(n(signed), 0);
+    }
+
     #[test]
     fn envelope_reads_attachments_from_the_content_type() {
         let tmp = tempfile::tempdir().unwrap();

@@ -36,7 +36,8 @@ or file what is there, then limit to `all`.
 In the modern look a bar over the list narrows it as you type: every
 word must match the sender, a recipient or the subject, taken as plain
 text, not as a pattern. Its toggles keep only unread mail, flagged
-mail, or mail to you. {key:window/quick-filter} puts the cursor in it,
+mail, mail to you, or mail with attachments, and **In body** searches
+the message text as well. {key:window/quick-filter} puts the cursor in it,
 {kbd:Esc} empties it. See [the quick filter](keys-window#quick-filter).
 
 {try:window/quick-filter}
@@ -56,6 +57,7 @@ a pattern is made of terms that start with `~`:
 | `~d <1w` | Sent in the last week |
 | `~d 1/6/2026-30/6/2026` | Sent in June 2026 |
 | `~z >1M` | Larger than a megabyte |
+| `~X 1-` | Has attachments |
 | `~N` | New |
 | `~U` | Unread |
 | `~F` | Flagged |

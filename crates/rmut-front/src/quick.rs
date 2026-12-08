@@ -18,6 +18,12 @@ pub struct QuickFilter {
     pub flagged: bool,
     /// Only mail addressed to me (`~p`).
     pub to_me: bool,
+    /// Only mail with attachments (`~X 1-`, R144).
+    pub attachments: bool,
+    /// The words are looked for in the body too (`~b`, R144); on
+    /// IMAP that is a server search per word, so the window waits
+    /// for typing to pause before it asks.
+    pub body: bool,
 }
 
 /// What a key did to the bar while it had the keyboard.
@@ -37,7 +43,11 @@ pub enum QuickKey {
 impl QuickFilter {
     /// Nothing typed and nothing toggled: the bar filters nothing.
     pub fn is_empty(&self) -> bool {
-        self.text.trim().is_empty() && !self.unread && !self.flagged && !self.to_me
+        self.text.trim().is_empty()
+            && !self.unread
+            && !self.flagged
+            && !self.to_me
+            && !self.attachments
     }
 
     /// The bar as a limit pattern, or None when it filters nothing.
@@ -49,13 +59,17 @@ impl QuickFilter {
             .split_whitespace()
             .map(|word| {
                 let w = literal(word);
-                format!("(~L {w} | ~s {w})")
+                match self.body {
+                    true => format!("(~L {w} | ~s {w} | ~b {w})"),
+                    false => format!("(~L {w} | ~s {w})"),
+                }
             })
             .collect();
         for (on, term) in [
             (self.unread, "~U"),
             (self.flagged, "~F"),
             (self.to_me, "~p"),
+            (self.attachments, "~X 1-"),
         ] {
             if on {
                 terms.push(term.to_string());
@@ -181,6 +195,22 @@ mod tests {
         assert_eq!(f.pattern().as_deref(), Some("~U ~p"));
         f.flagged = true;
         assert_eq!(f.pattern().as_deref(), Some("~U ~F ~p"));
+        // R144: attachments, and the words in the body too.
+        let mut f = QuickFilter {
+            attachments: true,
+            ..Default::default()
+        };
+        assert!(!f.is_empty());
+        assert_eq!(f.pattern().as_deref(), Some("~X 1-"));
+        f.attachments = false;
+        f.body = true;
+        assert!(f.is_empty(), "the body toggle alone filters nothing");
+        f.text = "lunch".into();
+        assert_eq!(
+            f.pattern().as_deref(),
+            Some("(~L \"lunch\" | ~s \"lunch\" | ~b \"lunch\")")
+        );
+        assert!(rmut_core::pattern::parse(&f.pattern().unwrap()).is_ok());
     }
 
     #[test]
