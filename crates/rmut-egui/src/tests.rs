@@ -2952,6 +2952,36 @@ fn q_and_the_close_button_ask_before_quitting() {
     assert!(gui.close_requested(), "and the close goes ahead");
 }
 
+/// The window closed while the filter bar or the palette had the
+/// keyboard: the quit question's y (its Quit button sends the key)
+/// was typed into the bar or the palette's query instead of answering.
+/// A question asked over them takes the keys until it is answered.
+#[test]
+fn the_quit_question_answers_over_the_filter_bar_and_the_palette() {
+    let (_dir, mut gui) = fixture(&["one"]);
+    gui.handle_keys(vec![ctrl_shift_k()]);
+    press(&mut gui, "on");
+    assert!(!gui.close_requested(), "the close asks first");
+    press(&mut gui, "n");
+    assert!(gui.prompt.is_none() && !gui.quit, "n stays");
+    assert_eq!(gui.quick.filter.text, "on", "the bar keeps its words");
+    press(&mut gui, "e");
+    assert_eq!(gui.quick.filter.text, "one", "and the keyboard after");
+    assert!(!gui.close_requested());
+    press(&mut gui, "y");
+    assert!(gui.quit, "y quits");
+
+    let (_dir, mut gui) = fixture(&["one"]);
+    gui.handle_keys(vec![KeyEvent::new(
+        KeyCode::Char('P'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    )]);
+    assert!(gui.palette.is_some());
+    assert!(!gui.close_requested());
+    press(&mut gui, "y");
+    assert!(gui.quit, "y quits over the palette");
+}
+
 /// A one-key question is a dialog in the modern look, its answers
 /// buttons: the close button's "Quit rmut?" is answered by a click on
 /// Quit, and Stay keeps the window. Each button says its key.

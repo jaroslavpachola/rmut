@@ -4815,6 +4815,18 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R146: the quit question under the filter bar (done, unreleased; found 2026-12-08)
+
+- [x] Closing the window with the quick filter bar (or the palette)
+      holding the keyboard asked "Quit rmut?", and its Quit button
+      typed a y into the bar
+      Done: the dialog's buttons answer by sending their key, and the
+      bar and the palette took every key while they had the keyboard,
+      ahead of the prompt. A question asked over them now takes the
+      keys (and the clipboard) until it is answered, and the bar or
+      the palette has them back after; a window test fails on the old
+      code.
+
 ## R145: what the desktop check of 2.46.0 found (done, 2.46.1; found 2026-12-08)
 
 Goal: the bugs and paper cuts from trying 2.46.0 on the desktop.

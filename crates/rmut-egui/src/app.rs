@@ -914,13 +914,13 @@ impl Gui {
     /// With none of them, a paste is dropped (pasted text never runs
     /// as keys) and a copy is the pager's selected page.
     fn clipboard(&mut self, input: Input) {
+        let line_open = self.palette_has_keys()
+            || self.bar_has_keys()
+            || matches!(self.prompt, Some(Prompt::Line { .. }));
         let nvim = match (&self.mode, &mut self.editor) {
             (Mode::NvimEdit, Some((Editor::Nvim(nvim), _))) if self.prompt.is_none() => Some(nvim),
             _ => None,
         };
-        let line_open = self.palette.is_some()
-            || self.quick.focused
-            || matches!(self.prompt, Some(Prompt::Line { .. }));
         match input {
             Input::Key(key) => self.handle_keys(vec![key]),
             Input::PasteKey(key) => match line_open || nvim.is_some() {
@@ -958,6 +958,18 @@ impl Gui {
         }
     }
 
+    /// Whether the command palette has the keyboard: open, and no
+    /// question asked over it.
+    pub(crate) fn palette_has_keys(&self) -> bool {
+        self.palette.is_some() && self.prompt.is_none()
+    }
+
+    /// Whether the quick filter bar has the keyboard: focused, and no
+    /// question asked over it.
+    pub(crate) fn bar_has_keys(&self) -> bool {
+        self.quick.focused && self.prompt.is_none()
+    }
+
     /// R144: what the Edit menu can do now: cut from a line with the
     /// keyboard (or the embedded nvim), copy from one (or the pager's
     /// page), paste into one.
@@ -966,8 +978,8 @@ impl Gui {
             (&self.mode, &self.editor),
             (Mode::NvimEdit, Some((Editor::Nvim(_), _)))
         ) && self.prompt.is_none();
-        let line = self.palette.is_some()
-            || self.quick.focused
+        let line = self.palette_has_keys()
+            || self.bar_has_keys()
             || matches!(self.prompt, Some(Prompt::Line { .. }));
         let pager = matches!(self.mode, Mode::Pager(_));
         (line || nvim, line || nvim || pager, line || nvim)
@@ -990,13 +1002,14 @@ impl Gui {
     /// A paste into the line with the keyboard; whether it was cut
     /// short.
     fn paste_into_line(&mut self, raw: &str) -> bool {
-        if let Some(palette) = &mut self.palette {
+        let (palette_keys, bar_keys) = (self.palette_has_keys(), self.bar_has_keys());
+        if let Some(palette) = self.palette.as_mut().filter(|_| palette_keys) {
             let (line, cut_short) = rmut_front::editor::paste_line(raw, false);
             palette.query.push_str(&line);
             palette.sel = 0;
             return cut_short;
         }
-        if self.quick.focused {
+        if bar_keys {
             let cut_short = self.quick.filter.paste(raw);
             self.quick_apply();
             return cut_short;
@@ -1014,11 +1027,12 @@ impl Gui {
             true => std::mem::take(text),
             false => text.clone(),
         };
-        if let Some(palette) = &mut self.palette {
+        let (palette_keys, bar_keys) = (self.palette_has_keys(), self.bar_has_keys());
+        if let Some(palette) = self.palette.as_mut().filter(|_| palette_keys) {
             palette.sel = 0;
             return take(&mut palette.query);
         }
-        if self.quick.focused {
+        if bar_keys {
             let text = take(&mut self.quick.filter.text);
             if cut {
                 self.quick_apply();
@@ -1160,14 +1174,16 @@ impl Gui {
         }
         // The command palette has the keyboard while it is open; it
         // opens on Ctrl+Shift+P, over the index or a message.
-        if self.palette.is_some() {
+        // A question asked over either (the close button's "Quit
+        // rmut?") has the keys until it is answered.
+        if self.palette_has_keys() {
             self.palette_key(key);
             return;
         }
         // The quick filter bar has the keyboard while it is focused;
         // Ctrl+Shift+K (Thunderbird's key for it) gives it the
         // keyboard, over the index or beside an open message.
-        if self.quick.focused {
+        if self.bar_has_keys() {
             self.quick_key(key);
             return;
         }
