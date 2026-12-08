@@ -4815,7 +4815,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R147: a selection in the lines you type (done, unreleased; asked for 2026-12-08)
+## R147: a selection in the lines you type (done, 2.47.0; asked for 2026-12-08)
 
 Goal: in the window a drag over the To line showed nothing, and
 Copy took the whole line: the line editor had a cursor and no
@@ -6026,6 +6026,20 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.47.0 (released 2026-12-08)
+
+- The lines you type in have a selection (R147). Shift with the arrow
+  keys, Home or End selects, and typing, a paste or Backspace replaces
+  what is selected; in the terminal it shows in reverse video.
+- In the window, a drag with the mouse over a prompt, the quick filter
+  or the command palette selects, a double click selects a word, and
+  Ctrl+A selects the whole line. Ctrl+C and Ctrl+X (and the Edit menu)
+  copy and cut the selection, or the whole line with nothing selected.
+- The quick filter and the command palette are full lines now: the
+  cursor moves, and the line editor's keys work in them.
+- The window's selections are easier to see: a solid fill in the
+  accent rather than a faint wash.
 
 ## 2.46.2 (released 2026-12-08)
 
