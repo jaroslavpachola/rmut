@@ -4815,7 +4815,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R149: the help for a newcomer (done, unreleased; asked for 2026-12-08)
+## R149: the help for a newcomer (done, 2.48.0; asked for 2026-12-08)
 
 Goal: the help was right and well ordered, and written for someone
 who knows mutt; its first page, from the list where everyone starts,
@@ -6072,6 +6072,19 @@ too (`rmut-egui`, its desktop entry and a man page of its own), and
 setting, which nothing did before. For work on rmut itself, the e2e
 runner takes scenario names, and a failed scenario no longer leaves
 its rmut running.
+
+## 2.48.0 (released 2026-12-08)
+
+- The window's help starts a newcomer off (R149). F1 over the message
+  list, and Help > Rmut Help, open the welcome page, which now says in
+  plain words what rmut does, the three ways to do anything (the
+  menus, the command palette, keys) and what to try in your first five
+  minutes. F1 on other screens still opens the page about that screen.
+- A new help page, Words rmut uses, explains mailbox, index, pager,
+  tag, limit, pattern, thread and the rest, and the getting-started
+  pages link to it.
+- Setting up your mail starts with your mail account, and says how
+  providers such as Gmail want an app password.
 
 ## 2.47.1 (released 2026-12-08)
 
