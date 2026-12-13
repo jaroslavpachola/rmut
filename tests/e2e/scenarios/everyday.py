@@ -150,7 +150,10 @@ def scenario_mutt_flow(tmp):
     r.keys(b"n")
     r.expect("y:Send")  # the compose menu
     r.keys(b"y")
-    wait_for(lambda: os.path.exists(sent_file), desc="reply sent")
+    # Not just there, written: the file comes before sendmail's cat
+    # has put the message in it.
+    wait_for(lambda: os.path.exists(sent_file)
+             and "To: Jane Doe <jane@example.com>" in open(sent_file).read(), desc="reply sent")
     sent = open(sent_file).read()
     assert "To: Jane Doe <jane@example.com>" in sent, sent
     assert "list@example.com" not in sent.split("\n\n")[0], sent

@@ -304,7 +304,9 @@ def scenario_edit_headers(tmp):
     r.expect("attach me")
     r.keys(b"q")
     r.keys(b"y")
-    wait_for(lambda: os.path.exists(sent_file), desc="sendmail ran")
+    # Not just there, written: the attachment's part comes last.
+    wait_for(lambda: os.path.exists(sent_file)
+             and 'filename="note.txt"' in open(sent_file).read(), desc="sendmail ran")
     sent = open(sent_file).read()
     assert "To: petr@example.com" in sent, sent
     assert "Subject: headless subject" in sent, sent
@@ -1124,7 +1126,10 @@ def scenario_reply_text(tmp):
     r.keys(b"\r")
     r.expect("y:Send", "Cc: cc@example.com")
     r.keys(b"y")
-    wait_for(lambda: os.path.exists(sent_file), desc="the reply sent")
+    # The file is there before sendmail's cat has written to it: wait
+    # for the editor's line, the reply's last.
+    wait_for(lambda: os.path.exists(sent_file) and "my answer" in open(sent_file).read(),
+             desc="the reply sent")
     text = open(sent_file).read()
     assert "Jane Doe wrote (20" in text, text
     assert "| Hi Alex," in text, text
