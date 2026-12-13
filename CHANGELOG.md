@@ -5,6 +5,20 @@ use rmut. The window's help shows the latest of these as its "What's
 new" page. The roadmap, the rounds and their checklists live in
 `docs/PLAN.md`; releases before 2.1.0 are told there, round by round.
 
+## 2.49.1 (released 2026-12-13)
+
+- Switching to a big IMAP folder no longer freezes the window: the
+  folder is opened on the connection's own thread, so the window keeps
+  drawing and Ctrl+G keeps working while it loads.
+- Big folders open about twice as fast: the header cache is now a
+  compact file of rmut's own instead of TOML (on a folder of 82,000
+  messages, 0.6 s instead of 1.3 s). The first open of each folder
+  after the update rebuilds its cache once, and the old cache files
+  are removed.
+- Running from a checkout (`just run`, `just gui`), the dependencies
+  are built optimized, so big folders are no longer several times
+  slower there than in a release build.
+
 ## 2.49.0 (released 2026-12-13)
 
 - A purge on an IMAP mailbox removes only the messages you deleted,

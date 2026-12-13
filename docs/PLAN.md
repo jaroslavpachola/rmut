@@ -4820,7 +4820,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R153: a big folder does not stop the window (done, unreleased; found 2026-12-13)
+## R153: a big folder does not stop the window (done, 2.49.1; found 2026-12-13)
 
 Goal: switching to an IMAP folder of some 82,000 messages in the
 window froze it, Ctrl+G did not get through, and the process went
