@@ -4815,7 +4815,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R151: the end-to-end suite in modules (done, unreleased; asked for 2026-12-13)
+## R151: the end-to-end suite in modules (done, 2.48.2; asked for 2026-12-13)
 
 Goal: `tests/e2e/run.py` was one file of 7,395 lines (the pty driver,
 both fake servers, the fixtures, the runner and 122 scenarios in no

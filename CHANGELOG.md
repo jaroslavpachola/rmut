@@ -5,6 +5,13 @@ use rmut. The window's help shows the latest of these as its "What's
 new" page. The roadmap, the rounds and their checklists live in
 `docs/PLAN.md`; releases before 2.1.0 are told there, round by round.
 
+## 2.48.2 (released 2026-12-13)
+
+- The dependencies are brought up to date, among them a `serde` that
+  had been withdrawn from crates.io, so `cargo install --locked`
+  builds from releases that are still published. TLS behaves as
+  before.
+
 ## 2.48.1 (released 2026-12-13)
 
 - An account's password written in the configuration file no longer

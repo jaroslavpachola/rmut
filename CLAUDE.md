@@ -51,7 +51,8 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   R148 (Edit's Undo and Search say what they do) done (2.47.1);
   R149 (the help for a newcomer) done (2.48.0); R150 (hygiene from
   a review: no password in debug output, the release notes moved
-  to CHANGELOG.md) done (2.48.1). No round is queued:
+  to CHANGELOG.md) done (2.48.1); R151 (the end-to-end suite in
+  modules) done (2.48.2). No round is queued:
   bugs and paper cuts from daily use come first, then whatever the
   plan's "Still open" list holds.
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or
