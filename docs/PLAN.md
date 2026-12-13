@@ -4815,7 +4815,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R150: hygiene from the 2.48.0 review (done, unreleased; asked for 2026-12-13)
+## R150: hygiene from the 2.48.0 review (done, 2.48.1; asked for 2026-12-13)
 
 Goal: what a review of the whole code after 2.48.0 found that costs
 little to fix and changes nothing a user does.

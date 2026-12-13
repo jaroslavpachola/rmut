@@ -5,6 +5,15 @@ use rmut. The window's help shows the latest of these as its "What's
 new" page. The roadmap, the rounds and their checklists live in
 `docs/PLAN.md`; releases before 2.1.0 are told there, round by round.
 
+## 2.48.1 (released 2026-12-13)
+
+- An account's password written in the configuration file no longer
+  shows in rmut's debug output (a crash report, a log line): it
+  reads `<redacted>` there.
+- The release notes have a file of their own, `CHANGELOG.md`, in the
+  repository and the release tarball. The window's "What's new" reads
+  it, and the window's binary no longer carries the whole roadmap.
+
 ## 2.48.0 (released 2026-12-08)
 
 - The window's help starts a newcomer off (R149). F1 over the message
