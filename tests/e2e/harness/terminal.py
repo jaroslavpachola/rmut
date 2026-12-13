@@ -60,7 +60,11 @@ class Rmut:
             text = squash(self.buf)
             if all(squash(n) in text for n in needles):
                 for a in absent:
-                    assert squash(a) not in text, f"unexpected {a!r} on screen"
+                    at = text.find(squash(a))
+                    assert at < 0, (
+                        f"unexpected {a!r} on screen, in "
+                        f"{text[max(0, at - 200):at + 200]!r}"
+                    )
                 return
             if time.time() >= next_redraw:
                 self._force_redraw()

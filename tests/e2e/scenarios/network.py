@@ -107,8 +107,12 @@ smtp_tls = false
     )
     # Folder browser lists the account's folders, named as mutt names
     # them under $folder: with one account, no imap:test/ in front.
-    r.buf = ""
+    # The browser first, and only then a clean screen to look at: a
+    # repaint that overtakes the listing draws the index, whose title
+    # is imap:test/INBOX.
     r.keys(b"y")
+    r.expect("mailboxes [Found:")
+    r.buf = ""
     r.repaint()
     r.expect("INBOX", "Sent", absent=("imap:test/",))
 
