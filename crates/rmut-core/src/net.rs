@@ -277,8 +277,17 @@ fn tls_config() -> Result<Arc<rustls::ClientConfig>> {
         return Ok(Arc::clone(config));
     }
     let roots = root_store(&trust)?;
+    // ring, named rather than taken from the process default: the one
+    // provider this build enables, so the versions are its safe ones.
+    // rustls 0.23.48 deprecates it (no post-quantum key exchange) in
+    // favour of aws-lc-rs, a C build; staying on ring is a choice the
+    // plan holds open, so the warning is allowed here and only here.
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = Arc::new(
-        rustls::ClientConfig::builder()
+        rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .context("tls protocol versions")?
             .with_root_certificates(roots)
             .with_no_client_auth(),
     );

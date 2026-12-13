@@ -5819,6 +5819,13 @@ Easy to lose under a (done, x.y) heading:
 - R126: the window's AT-SPI tree not heard through Orca (skipped by
   choice, 2026-12-08). The quick filter bar stays on screen in the
   modern look, decided the same day: no on-demand setting
+- R150 (found updating dependencies, 2026-12-13): rustls 0.23.48
+  deprecates its ring provider (no post-quantum key exchange) and
+  0.23.49 `ClientConfig::builder()`. The TLS config now names ring
+  through `builder_with_provider` with one `#[allow(deprecated)]` in
+  `net.rs`, behaving as before. Moving to aws-lc-rs (a C build, a
+  heavier dependency) or waiting for a ring provider that rustls
+  keeps is the user's call
 
 ## The GUI front end (proposed, 2026-08-27)
 
