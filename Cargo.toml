@@ -58,3 +58,12 @@ serde = { version = "1", features = ["derive"] }
 toml = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging", "tls12"] }
 webpki-roots = "1"
+
+# `just run` and `just gui` build the debug profile from the checkout,
+# and a debug egui, toml or mailparse runs several times slower than a
+# release one: an 82,000-message folder's header cache read in 6 s
+# instead of 1.4. The dependencies are built optimized, once, while
+# rmut's own crates stay quick to rebuild and to step through. Only a
+# build from this checkout reads this; crates.io users get their own.
+[profile.dev.package."*"]
+opt-level = 2

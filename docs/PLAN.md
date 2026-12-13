@@ -4820,6 +4820,28 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R153: a big folder does not stop the window (in progress; found 2026-12-13)
+
+Goal: switching to an IMAP folder of some 82,000 messages in the
+window froze it, Ctrl+G did not get through, and the process went
+(exit 137, nothing in the kernel log). Measured on a copy of that
+folder's mirror: the open of its cache took 1.3 s in release and
+5.8 s in the debug build `just gui` runs, nearly all of it reading
+the 32 MB TOML header cache (the TOML parse alone 0.72 s), and ran on
+the UI thread when the switch landed; each rescan as files arrive
+costs another 0.36 s (1.0 s in debug). Ctrl+G during a slow switch
+was checked in the terminal against a slow fake server and works.
+
+- [x] The checkout's debug build runs its dependencies optimized
+      Done: `[profile.dev.package."*"] opt-level = 2`, so `just run`
+      and `just gui` read a big header cache at near release speed
+      while rmut's own crates rebuild as quickly as before; the
+      debug TOML parse of that cache went from about 5 s to 1.4 s
+      (serde's derived code is compiled in rmut-core, unoptimized).
+      Only a build from the checkout reads the profile.
+- [ ] The header cache in a format of rmut's own
+- [ ] A switch opens the new folder off the UI thread
+
 ## R152: the IMAP extensions a purge needs (done, 2.49.0; asked for 2026-12-13)
 
 Goal: rmut spoke RFC 3501 alone and asked CAPABILITY only for IDLE,
