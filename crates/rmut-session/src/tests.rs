@@ -5333,6 +5333,84 @@ fn a_limit_set_meanwhile_drops_the_quick_filters_answer() {
 /// seconds, on the thread that draws the window. Here the cache is
 /// gone by the time the session reads the answer, so taking over must
 /// not read the disk at all.
+/// Ctrl+G while the connection's thread reads the new folder's
+/// headers: the thread gives up, undoes the switch and answers with
+/// the stop, which is the abort the user asked for. The folder on
+/// screen stays, with the abort's note and nothing else: no error,
+/// no switch back, no open on a connection of its own.
+#[test]
+fn a_switch_given_up_on_while_it_reads_leaves_the_folder_be() {
+    let mut f = Fixture::new(&["here"]);
+    let account = rmut_core::config::Account::new("test", "jane");
+    let facts = crate::Facts {
+        spec: "imap:test/INBOX".into(),
+        account,
+        mailbox: "INBOX".into(),
+        cache: f.session.dir.clone(),
+        pending_backfill: Vec::new(),
+    };
+    let (imap, asked, answer) = crate::Imap::by_hand(facts);
+    f.session.backend = crate::Backend::Imap {
+        imap: Box::new(imap),
+        idle: None,
+        backfill: None,
+    };
+    f.session.title = "imap:test/INBOX".into();
+    f.session.switch_to("imap:test/Other", false);
+    assert!(matches!(asked.try_recv(), Ok(crate::Job::Switch { .. })));
+    assert!(f.session.holding());
+    f.session.abort();
+    answer
+        .send(Err(rmut_core::hdrcache::Stopped.into()))
+        .unwrap();
+    f.session.poll_network();
+    assert_eq!(f.session.title, "imap:test/INBOX");
+    assert!(!f.session.holding());
+    assert!(f.session.busy().is_none());
+    assert!(
+        asked.try_recv().is_err(),
+        "nothing more asked of the connection"
+    );
+    assert!(f.session.net.opening.is_none(), "no open of its own");
+    assert_eq!(f.log.last_text(), "aborted: opening the folder");
+    f.session.backend = crate::Backend::Maildir;
+}
+
+/// Quitting while a switch reads a big folder's headers: the way out
+/// cuts it rather than waiting out the read, and the stop it answers
+/// with is that cut, not a failure to recover from with an open of
+/// its own.
+#[test]
+fn quitting_cuts_a_switch_still_reading_its_headers() {
+    let mut f = Fixture::new(&["here"]);
+    let account = rmut_core::config::Account::new("test", "jane");
+    let facts = crate::Facts {
+        spec: "imap:test/INBOX".into(),
+        account,
+        mailbox: "INBOX".into(),
+        cache: f.session.dir.clone(),
+        pending_backfill: Vec::new(),
+    };
+    let (imap, asked, answer) = crate::Imap::by_hand(facts);
+    f.session.backend = crate::Backend::Imap {
+        imap: Box::new(imap),
+        idle: None,
+        backfill: None,
+    };
+    f.session.title = "imap:test/INBOX".into();
+    f.session.switch_to("imap:test/Other", false);
+    assert!(matches!(asked.try_recv(), Ok(crate::Job::Switch { .. })));
+    // What the cut thread answers with; sent ahead, since the test
+    // has no thread to answer while the way out waits.
+    answer
+        .send(Err(rmut_core::hdrcache::Stopped.into()))
+        .unwrap();
+    let trouble = f.session.flush_on_exit();
+    assert!(trouble.is_empty(), "{trouble:?}");
+    assert!(f.session.net.opening.is_none(), "no open of its own");
+    f.session.backend = crate::Backend::Maildir;
+}
+
 #[test]
 fn a_switch_brings_its_folder_back_opened() {
     let mut f = Fixture::new(&["here"]);

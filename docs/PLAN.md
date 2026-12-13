@@ -4820,6 +4820,66 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R154: a big folder's first open on a spinning disk (done, unreleased; found 2026-12-13)
+
+Goal: after 2.49.1 the window, switching to an 82,000-message IMAP
+folder, ran its busy bar for many minutes; Ctrl+G said "aborted" and
+the bar ran on, and quitting did nothing. Seen in the running process
+through /proc: the connection's thread in uninterruptible disk wait,
+reading the folder's message files one by one in the directory's hash
+order off a rotational disk at some 300 KB/s, building the new header
+cache (which 2.49.1 changed, so every folder builds it once), and
+saving it only at the very end; the old TOML cache of that folder was
+195 KB, so earlier runs never finished it either, and the exit 137 of
+R153 fits a window killed while frozen on the same read. Ctrl+G cuts
+the socket, which a disk read never notices, and both the window's
+close and the terminal's quit wait for the connection's thread. The
+1.2 s of R153 was measured with the files in the page cache.
+
+- [x] Read the messages in inode order
+      Done: `maildir::scan_sized` lists each of `cur/` and `new/`,
+      sorts by inode number, and only then stats each file, with its
+      length on disk returned beside it; `scan` is that without the
+      lengths. mutt does the same before reading a maildir's headers
+      (mh.c, maildir_delayed_parsing: `maildir_sort (p, (size_t) -1,
+      md_cmp_inode)`). The header cache keys on the length the scan
+      read, so the second stat per file that R153 left in `key_of`
+      is gone too. Test: a scan comes in inode order (fails on the
+      old code, on ext4 and on tmpfs).
+- [x] A long rebuild writes down what it has read as it goes
+      Done: `load_envelopes_with` takes the hits first and parses the
+      misses after, saving the cache every 15 s while it parses and
+      when it is stopped, so a rebuild killed or given up on carries
+      on from there. Tests: a stopped rebuild keeps what it read and
+      the next parses only the rest; with no interval each file is on
+      disk before the next is read.
+- [x] Ctrl+G and quitting get through a folder's open
+      Done: the open asks a stop between files, true once the
+      connection is cut (`Cutoff::is_cut`); a stop fails with
+      `hdrcache::Stopped`. `Remote::switch_then` runs the open after
+      the switch on the connection's thread and, stopped, points the
+      remote back at the folder it came from with no word to the
+      server, to be SELECTed on a fresh connection before the next
+      job; the session takes the stop as the abort it asked for and
+      stays where it was. The way out (`wind_down`, which both front
+      ends' quit runs) cuts a switch still opening its folder rather
+      than waiting for it; a save or a sync in flight is still waited
+      for. A first open on a thread of its own (another account, the
+      boot screen) stops the same way. Tests: a stopped switch goes
+      back and the next operation reconnects to the old folder, not
+      read as aborted (scripted server); the session keeps its folder
+      with the abort's note and asks nothing more; quitting cuts the
+      opening switch (fails on the old code: it opened the folder
+      anew). Checked in the terminal against a fake server with two
+      copies of an 82,000-message mirror: Ctrl+G answered in 0.01 s
+      and the second try carried on from 5.5 MB already saved;
+      hanging up during the read exited in 0.4 s against 3.7 s.
+- [x] The open says how far it has got
+      Done: "reading message headers... n/total" every 250 messages
+      parsed, through the connection's progress line, so the window's
+      footer counts instead of a bar running with no end; a warm open
+      says nothing. Named in the help (howto-imap) and rmut(1).
+
 ## R153: a big folder does not stop the window (done, 2.49.1; found 2026-12-13)
 
 Goal: switching to an IMAP folder of some 82,000 messages in the
@@ -5986,6 +6046,13 @@ Easy to lose under a (done, x.y) heading:
   first open from the boot screen or of another account runs on a
   thread already; the same rescan off the screen's thread, or one
   that lists only `new/` and what changed, is a round of its own
+- R154: the window that froze had written 1.7 GB (2.2 GB at the
+  block layer, 650 MB of it cancelled before it reached the disk)
+  while reading 105 MB, and nothing found explains it: the session
+  writes some 21 MB per header cache built and nothing while idle
+  (measured in the terminal on the 82,000-message copy), only 21
+  mirrored messages were written that day, and the shader cache is
+  5 MB. Watch /proc/<pid>/io of a long-running window
 - R151: the end-to-end suite's Python is not checked by `just lint`:
   a syntax error in a scenario module fails the e2e run, but nothing
   catches a name typo in a branch no scenario takes. `python3 -m

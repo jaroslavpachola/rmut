@@ -28,6 +28,16 @@ const PARTIAL_MARKER: &[u8] = b"X-Rmut-Partial: 1\r\n";
 /// show them.
 pub type Progress = Box<dyn FnMut(&str) + Send>;
 
+/// Where a [`Remote`] points, for [`Remote::switch`] to undo.
+struct Pointed {
+    spec: String,
+    mailbox: String,
+    cache: PathBuf,
+    uidvalidity: u32,
+    last_uid: u32,
+    pending_backfill: Vec<u32>,
+}
+
 pub struct Remote {
     /// `imap:account/mailbox`, for the status line and folder browser.
     pub spec: String,
@@ -311,27 +321,81 @@ impl Remote {
     /// folder's facts come back, and the next operation selects it
     /// again before it runs, so nothing lands in the wrong folder.
     pub fn switch(&mut self, mailbox: &str) -> Result<()> {
-        let before = (
-            self.spec.clone(),
-            self.mailbox.clone(),
-            self.cache.clone(),
-            self.uidvalidity,
-            self.last_uid,
-            self.pending_backfill.clone(),
-        );
+        let before = self.pointed();
         let switched = self.point_at(mailbox);
         if switched.is_err() {
-            (
-                self.spec,
-                self.mailbox,
-                self.cache,
-                self.uidvalidity,
-                self.last_uid,
-                self.pending_backfill,
-            ) = before;
-            self.reselect = true;
+            self.point_back(before);
         }
         switched
+    }
+
+    /// [`switch`](Self::switch), then `work` on the new folder over
+    /// [`locally`](Self::locally): the session opened over its cache,
+    /// on this thread. Work that gives up through its stop, failing
+    /// with [`hdrcache::Stopped`](crate::hdrcache::Stopped), undoes
+    /// the switch with no word to the server, whose socket the cut has
+    /// closed: the remote points back at the folder it came from, to
+    /// be SELECTed again on a fresh connection before the next
+    /// operation. The outer error is the switch's or the stop; the
+    /// inner one the work's own, after a switch that stands.
+    pub fn switch_then<T>(
+        &mut self,
+        mailbox: &str,
+        work: impl FnOnce(&Path, &mut dyn FnMut(&str), &dyn Fn() -> bool) -> Result<T>,
+    ) -> Result<Result<T>> {
+        let before = self.pointed();
+        self.switch(mailbox)?;
+        match self.locally(work) {
+            Err(err) if err.is::<crate::hdrcache::Stopped>() => {
+                // The cut was this stop's: the next job reconnects
+                // rather than reading as aborted.
+                let _ = self.cutoff.was_cut();
+                self.point_back(before);
+                Err(err)
+            }
+            other => Ok(other),
+        }
+    }
+
+    /// Long work on this connection's thread that touches no socket,
+    /// such as reading a big folder's headers off the disk: `work`
+    /// hears the folder's cache, the progress line to report on, and
+    /// a stop that turns true once the connection is cut (Ctrl+G, or
+    /// the connection's owner going away), which a socket alone would
+    /// never tell it.
+    pub fn locally<T>(
+        &mut self,
+        work: impl FnOnce(&Path, &mut dyn FnMut(&str), &dyn Fn() -> bool) -> T,
+    ) -> T {
+        let cutoff = &self.cutoff;
+        work(&self.cache, &mut *self.progress, &|| cutoff.is_cut())
+    }
+
+    /// Where the remote points, kept so a switch can be undone.
+    fn pointed(&self) -> Pointed {
+        Pointed {
+            spec: self.spec.clone(),
+            mailbox: self.mailbox.clone(),
+            cache: self.cache.clone(),
+            uidvalidity: self.uidvalidity,
+            last_uid: self.last_uid,
+            pending_backfill: self.pending_backfill.clone(),
+        }
+    }
+
+    /// Back to where [`pointed`](Self::pointed) found the remote. The
+    /// server may have the other folder selected, so the next
+    /// operation SELECTs this one first.
+    fn point_back(&mut self, before: Pointed) {
+        Pointed {
+            spec: self.spec,
+            mailbox: self.mailbox,
+            cache: self.cache,
+            uidvalidity: self.uidvalidity,
+            last_uid: self.last_uid,
+            pending_backfill: self.pending_backfill,
+        } = before;
+        self.reselect = true;
     }
 
     /// Point the session at `mailbox`: SELECT, cache setup with the
@@ -1123,6 +1187,58 @@ mod tests {
             let files = maildir::scan(&remote.cache).unwrap();
             assert_eq!(files.len(), 1);
             assert_eq!(uid_of(&files[0].path), Some(3));
+        });
+        handle.join().unwrap();
+    }
+
+    /// Ctrl+G while the session opens over the new folder's cache: no
+    /// socket is being read, so the work hears it through its stop,
+    /// and the switch is undone with no word to the server. The next
+    /// operation is the old folder's, on a fresh connection, and not
+    /// mistaken for the abort.
+    #[test]
+    fn a_switch_whose_open_is_given_up_on_goes_back() {
+        let mut script = open_script();
+        script.push(Expect::new(
+            "SELECT \"Archive\"",
+            "* 1 EXISTS\r\n* OK [UIDVALIDITY 7] ok\r\n".into(),
+        ));
+        script.push(Expect::new(
+            "UID FETCH 1:* (UID FLAGS)",
+            "* 1 FETCH (UID 3 FLAGS (\\Seen))\r\n".into(),
+        ));
+        script.push(Expect::new(
+            "UID FETCH 3 (UID FLAGS RFC822.SIZE BODY.PEEK[HEADER])",
+            fetch_reply(3, "\\Seen", "Subject: archived\r\n\r\n"),
+        ));
+        // The cut closed the socket: a fresh connection, back on INBOX.
+        script.push(Expect::new("LOGIN", String::new()));
+        script.push(Expect::new(
+            "SELECT \"INBOX\"",
+            "* 2 EXISTS\r\n* OK [UIDVALIDITY 42] ok\r\n".into(),
+        ));
+        script.push(Expect::new(
+            "UID SEARCH BODY \"invoice\"",
+            "* SEARCH 10\r\n".into(),
+        ));
+        let (port, handle) = testserver::imap(script);
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+            let inbox = remote.cache.clone();
+            let cutoff = remote.cutoff.clone();
+            let stopped = remote.switch_then("Archive", |cache, _, stop| {
+                assert_ne!(cache, inbox, "the work reads the new folder");
+                assert!(!stop());
+                cutoff.cut();
+                assert!(stop(), "the stop hears the cut");
+                Err::<(), _>(crate::hdrcache::Stopped.into())
+            });
+            let err = stopped.expect_err("the stop is the switch's error");
+            assert!(err.is::<crate::hdrcache::Stopped>(), "{err:#}");
+            assert_eq!(remote.spec, "imap:test/INBOX");
+            assert_eq!(remote.cache, inbox);
+            assert_eq!(remote.uidvalidity, 42);
+            assert_eq!(remote.search_body("invoice").unwrap(), vec![10]);
         });
         handle.join().unwrap();
     }

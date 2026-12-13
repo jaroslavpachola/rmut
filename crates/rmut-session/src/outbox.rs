@@ -146,6 +146,15 @@ impl Session {
     /// session is leaving anyway, and each wait has the network
     /// timeout.
     pub fn wind_down(&mut self) {
+        // A switch opening a folder owes the server nothing, and its
+        // read of a big folder's headers would keep the way out
+        // waiting for minutes: cut, as Ctrl+G would, and quietly.
+        if let Backend::Imap { imap, .. } = &self.backend
+            && imap.opening()
+        {
+            imap.abort();
+            self.net.aborted = true;
+        }
         loop {
             self.settle();
             let Some(next) = self.net.deferred.pop_front() else {

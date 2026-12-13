@@ -327,9 +327,13 @@ fn write_cache(path: &Path, cache: &CacheFile) {
 /// in place (a label, the threading headers) keeps its name and the
 /// size in it, and must still read as changed.
 fn key_of(file: &MailFile) -> Option<String> {
+    key_from(file, std::fs::metadata(&file.path).ok()?.len())
+}
+
+/// [`key_of`] with the length already read (the scan has it).
+fn key_from(file: &MailFile, len: u64) -> Option<String> {
     let name = file.path.file_name()?.to_str()?;
     let base = crate::maildir::base_name(name);
-    let len = std::fs::metadata(&file.path).ok()?.len();
     Some(format!("{base}\u{1}{len}"))
 }
 
@@ -349,13 +353,47 @@ fn cache_path(dir: &Path, base: &Path) -> PathBuf {
         .join(format!("{}.hdr", cache_stem(dir)))
 }
 
+/// The error of a load given up on through its `stop`: what it had
+/// read is in the cache, for the next load to start from. Told apart
+/// by type, so the abort is not reported as a failure to open.
+#[derive(Debug)]
+pub struct Stopped;
+
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("aborted")
+    }
+}
+
+impl std::error::Error for Stopped {}
+
+/// How often a long rebuild writes down what it has read so far, so
+/// that one killed or given up on resumes rather than starts over.
+const SAVE_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// How many parsed messages apart a rebuild reports its progress.
+const REPORT_EVERY: usize = 250;
+
 /// Envelopes for every message in the maildir, parsing only the files
 /// the cache does not know; the refreshed cache is written back when
 /// anything changed. Returns (envelopes, unreadable count).
 /// The cache lives under `base` (`Config::cache_base`).
 pub fn load_envelopes(dir: &Path, base: &Path) -> Result<(Vec<Envelope>, usize)> {
+    load_envelopes_with(dir, base, &mut |_, _| {}, &|| false)
+}
+
+/// [`load_envelopes`] for a caller that shows a long rebuild and can
+/// give up on it: `progress` hears (parsed, to parse) now and then
+/// while files are parsed, and `stop` is asked between files. A stop
+/// writes what was read to the cache and fails with [`Stopped`].
+pub fn load_envelopes_with(
+    dir: &Path,
+    base: &Path,
+    progress: &mut dyn FnMut(usize, usize),
+    stop: &dyn Fn() -> bool,
+) -> Result<(Vec<Envelope>, usize)> {
     let path = cache_path(dir, base);
-    let loaded = load_envelopes_at(dir, &path)?;
+    let loaded = load_envelopes_at(dir, &path, progress, stop, SAVE_EVERY)?;
     // The TOML an older rmut kept under the same name only sits there
     // once this one is written.
     if path.exists() {
@@ -364,7 +402,13 @@ pub fn load_envelopes(dir: &Path, base: &Path) -> Result<(Vec<Envelope>, usize)>
     Ok(loaded)
 }
 
-fn load_envelopes_at(dir: &Path, cache_file: &Path) -> Result<(Vec<Envelope>, usize)> {
+fn load_envelopes_at(
+    dir: &Path,
+    cache_file: &Path,
+    progress: &mut dyn FnMut(usize, usize),
+    stop: &dyn Fn() -> bool,
+    save_every: std::time::Duration,
+) -> Result<(Vec<Envelope>, usize)> {
     let mut cached: HashMap<String, Entry> = read_cache(cache_file)
         .filter(|c| c.decoder == DECODER)
         .map(|c| c.entries.into_iter().map(|e| (e.key.clone(), e)).collect())
@@ -374,33 +418,25 @@ fn load_envelopes_at(dir: &Path, cache_file: &Path) -> Result<(Vec<Envelope>, us
     // Each envelope's key, kept beside it, so a rewrite can build the
     // entries back from the envelopes the hits were moved into.
     let mut keys: Vec<Option<String>> = Vec::new();
-    let mut skipped = 0usize;
-    let mut misses = 0usize;
-    let mut hits = 0usize;
-    for file in maildir::scan(dir)? {
-        let key = key_of(&file);
+    // The hits first, which read no file; the rest are parsed after,
+    // still in the scan's inode order.
+    let mut misses: Vec<(MailFile, Option<String>)> = Vec::new();
+    for scanned in maildir::scan_sized(dir)? {
+        let key = key_from(&scanned.file, scanned.len);
         match key.as_ref().and_then(|k| cached.remove(k)) {
             Some(entry) => {
-                hits += 1;
-                envelopes.push(entry.into_envelope(file));
+                envelopes.push(entry.into_envelope(scanned.file));
                 keys.push(key);
             }
-            None => match message::envelope(file) {
-                Ok(env) => {
-                    misses += 1;
-                    envelopes.push(env);
-                    keys.push(key);
-                }
-                Err(_) => skipped += 1,
-            },
+            None => misses.push((scanned.file, key)),
         }
     }
-    // Rewrite when something was parsed anew or entries went stale;
-    // an unchanged mailbox costs no write.
-    if misses > 0 || hits != stale_at_start {
+    let hits = envelopes.len();
+    let total = misses.len();
+    let save = |envelopes: &[Envelope], keys: &[Option<String>]| {
         let entries = envelopes
             .iter()
-            .zip(&keys)
+            .zip(keys)
             .filter_map(|(env, key)| Some(Entry::from_envelope(env, key.clone()?)))
             .collect();
         write_cache(
@@ -411,6 +447,38 @@ fn load_envelopes_at(dir: &Path, cache_file: &Path) -> Result<(Vec<Envelope>, us
                 entries,
             },
         );
+    };
+    let mut skipped = 0usize;
+    let mut saved = std::time::Instant::now();
+    let mut unsaved = false;
+    for (n, (file, key)) in misses.into_iter().enumerate() {
+        if stop() {
+            if unsaved {
+                save(&envelopes, &keys);
+            }
+            return Err(Stopped.into());
+        }
+        if n % REPORT_EVERY == 0 {
+            progress(n, total);
+        }
+        match message::envelope(file) {
+            Ok(env) => {
+                envelopes.push(env);
+                keys.push(key);
+                unsaved = true;
+            }
+            Err(_) => skipped += 1,
+        }
+        if unsaved && saved.elapsed() >= save_every {
+            save(&envelopes, &keys);
+            saved = std::time::Instant::now();
+            unsaved = false;
+        }
+    }
+    // Rewrite when something was parsed anew since the last write, or
+    // entries went stale; an unchanged mailbox costs no write.
+    if unsaved || hits != stale_at_start {
+        save(&envelopes, &keys);
     }
     Ok((envelopes, skipped))
 }
@@ -484,6 +552,108 @@ fn sweep_at(headers: &Path) {
 mod tests {
     use super::*;
 
+    fn load_at(dir: &Path, cache: &Path) -> Result<(Vec<Envelope>, usize)> {
+        load_envelopes_at(dir, cache, &mut |_, _| {}, &|| false, SAVE_EVERY)
+    }
+
+    /// A maildir of `n` messages under `tmp`, and where its cache goes.
+    fn maildir_of(tmp: &Path, n: usize) -> (PathBuf, PathBuf) {
+        let md = tmp.join("md");
+        for sub in ["cur", "new", "tmp"] {
+            std::fs::create_dir_all(md.join(sub)).unwrap();
+        }
+        for i in 0..n {
+            write_msg(
+                &md.join("cur"),
+                &format!("{i}.host:2,S"),
+                &format!("number {i}"),
+            );
+        }
+        (md, tmp.join("c.hdr"))
+    }
+
+    #[test]
+    fn a_rebuild_given_up_on_keeps_what_it_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (md, cache) = maildir_of(tmp.path(), 5);
+        let parsed = std::cell::Cell::new(0usize);
+        let stopped = load_envelopes_at(
+            &md,
+            &cache,
+            &mut |_, _| {},
+            &|| {
+                parsed.set(parsed.get() + 1);
+                parsed.get() > 2
+            },
+            SAVE_EVERY,
+        );
+        let err = stopped.expect_err("a stop gives up");
+        assert!(err.downcast_ref::<Stopped>().is_some(), "{err:#}");
+        // The next load parses only what the stopped one never got to.
+        let mut to_parse = Vec::new();
+        let (envs, _) = load_envelopes_at(
+            &md,
+            &cache,
+            &mut |n, total| to_parse.push((n, total)),
+            &|| false,
+            SAVE_EVERY,
+        )
+        .unwrap();
+        assert_eq!(envs.len(), 5);
+        assert_eq!(to_parse, [(0, 3)]);
+    }
+
+    #[test]
+    fn a_long_rebuild_writes_down_what_it_has_read_as_it_goes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (md, cache) = maildir_of(tmp.path(), 3);
+        // Killed after the first file: what a SIGKILL leaves.
+        let on_disk = std::cell::RefCell::new(Vec::new());
+        let _ = load_envelopes_at(
+            &md,
+            &cache,
+            &mut |_, _| {},
+            &|| {
+                on_disk
+                    .borrow_mut()
+                    .push(read_cache(&cache).map_or(0, |c| c.entries.len()));
+                false
+            },
+            std::time::Duration::ZERO,
+        );
+        assert_eq!(*on_disk.borrow(), [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_rebuild_says_how_far_it_has_got() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (md, cache) = maildir_of(tmp.path(), REPORT_EVERY + 1);
+        let mut heard = Vec::new();
+        load_envelopes_at(
+            &md,
+            &cache,
+            &mut |n, total| heard.push((n, total)),
+            &|| false,
+            SAVE_EVERY,
+        )
+        .unwrap();
+        assert_eq!(
+            heard,
+            [(0, REPORT_EVERY + 1), (REPORT_EVERY, REPORT_EVERY + 1)]
+        );
+        // A warm open has nothing to say.
+        heard.clear();
+        load_envelopes_at(
+            &md,
+            &cache,
+            &mut |n, total| heard.push((n, total)),
+            &|| false,
+            SAVE_EVERY,
+        )
+        .unwrap();
+        assert!(heard.is_empty(), "{heard:?}");
+    }
+
     #[test]
     fn sweep_drops_caches_of_vanished_maildirs() {
         let tmp = tempfile::tempdir().unwrap();
@@ -494,7 +664,7 @@ mod tests {
             std::fs::create_dir_all(md.join(sub)).unwrap();
         }
         write_msg(&md.join("cur"), "1.host:2,S", "live");
-        load_envelopes_at(&md, &headers.join("live.hdr")).unwrap();
+        load_at(&md, &headers.join("live.hdr")).unwrap();
         let gone = encode(&CacheFile {
             decoder: DECODER,
             dir: tmp.path().join("gone").display().to_string(),
@@ -522,10 +692,10 @@ mod tests {
         }
         let cache = tmp.path().join("c.toml");
         write_msg(&md.join("cur"), "1.host,S=90:2,S", "before");
-        let (first, _) = load_envelopes_at(&md, &cache).unwrap();
+        let (first, _) = load_at(&md, &cache).unwrap();
         assert_eq!(first[0].subject, "before");
         write_msg(&md.join("cur"), "1.host,S=90:2,S", "after, and longer");
-        let (second, _) = load_envelopes_at(&md, &cache).unwrap();
+        let (second, _) = load_at(&md, &cache).unwrap();
         assert_eq!(second[0].subject, "after, and longer");
     }
 
@@ -538,9 +708,9 @@ mod tests {
         }
         let cache = tmp.path().join("c.toml");
         write_msg(&md.join("cur"), "1.host:2,S", "...");
-        let (envs, _) = load_envelopes_at(&md, &cache).unwrap();
+        let (envs, _) = load_at(&md, &cache).unwrap();
         remember_subject_at(&cache, &envs[0].file, "the real plan");
-        let (envs, _) = load_envelopes_at(&md, &cache).unwrap();
+        let (envs, _) = load_at(&md, &cache).unwrap();
         assert_eq!(envs[0].subject, "the real plan");
     }
 
@@ -560,22 +730,22 @@ mod tests {
         }
         write_msg(&md.join("cur"), "1.host:2,S", "original");
         let cache = tmp.path().join("headers.toml");
-        let (envs, _) = load_envelopes_at(&md, &cache).unwrap();
+        let (envs, _) = load_at(&md, &cache).unwrap();
         assert_eq!(envs[0].subject, "original");
         assert!(cache.exists());
         // Same length, different content: the cache answers, proving
         // the file was not re-parsed.
         write_msg(&md.join("cur"), "1.host:2,S", "gerbiled"); // same len
-        let (envs, _) = load_envelopes_at(&md, &cache).unwrap();
+        let (envs, _) = load_at(&md, &cache).unwrap();
         assert_eq!(envs[0].subject, "original");
         // A flag rename keeps the key.
         std::fs::rename(md.join("cur/1.host:2,S"), md.join("cur/1.host:2,FS")).unwrap();
-        let (envs, _) = load_envelopes_at(&md, &cache).unwrap();
+        let (envs, _) = load_at(&md, &cache).unwrap();
         assert_eq!(envs[0].subject, "original");
         assert!(envs[0].file.flags.flagged);
         // A length change re-parses.
         write_msg(&md.join("cur"), "1.host:2,FS", "changed for real");
-        let (envs, _) = load_envelopes_at(&md, &cache).unwrap();
+        let (envs, _) = load_at(&md, &cache).unwrap();
         assert_eq!(envs[0].subject, "changed for real");
     }
 
@@ -588,13 +758,13 @@ mod tests {
         }
         write_msg(&md.join("cur"), "1.host:2,S", "=?utf-8?Q?Nov=C3=BD_?=text");
         let cache = tmp.path().join("headers.hdr");
-        load_envelopes_at(&md, &cache).unwrap();
+        load_at(&md, &cache).unwrap();
         // What an older decoder left: the same key, the word undecoded.
         let mut old = read_cache(&cache).unwrap();
         old.decoder = DECODER - 1;
         old.entries[0].subject = "=?utf-8?Q?Nov=C3=BD_?=text".into();
         std::fs::write(&cache, encode(&old)).unwrap();
-        let (envs, _) = load_envelopes_at(&md, &cache).unwrap();
+        let (envs, _) = load_at(&md, &cache).unwrap();
         assert_eq!(envs[0].subject, "Nový text");
         assert_eq!(read_cache(&cache).unwrap().decoder, DECODER);
     }
@@ -609,10 +779,10 @@ mod tests {
         write_msg(&md.join("cur"), "1.host:2,S", "one");
         write_msg(&md.join("cur"), "2.host:2,S", "two");
         let cache = tmp.path().join("headers.hdr");
-        load_envelopes_at(&md, &cache).unwrap();
+        load_at(&md, &cache).unwrap();
         std::fs::remove_file(md.join("cur/2.host:2,S")).unwrap();
         write_msg(&md.join("new"), "3.host", "three");
-        let (envs, _) = load_envelopes_at(&md, &cache).unwrap();
+        let (envs, _) = load_at(&md, &cache).unwrap();
         let subjects: Vec<_> = envs.iter().map(|e| e.subject.as_str()).collect();
         assert_eq!(envs.len(), 2);
         assert!(subjects.contains(&"one") && subjects.contains(&"three"));
@@ -643,7 +813,7 @@ mod tests {
         let md = maildir_in(tmp.path());
         write_msg(&md.join("cur"), "1.host:2,S", "one");
         let cache = tmp.path().join("c.hdr");
-        load_envelopes_at(&md, &cache).unwrap();
+        load_at(&md, &cache).unwrap();
         let bytes = std::fs::read(&cache).unwrap();
         assert!(
             bytes.starts_with(MAGIC),
@@ -706,7 +876,7 @@ mod tests {
         let md = maildir_in(tmp.path());
         write_msg(&md.join("cur"), "1.host:2,S", "the right one");
         let cache = tmp.path().join("c.hdr");
-        load_envelopes_at(&md, &cache).unwrap();
+        load_at(&md, &cache).unwrap();
         let good = std::fs::read(&cache).unwrap();
         let mut huge = good[..MAGIC.len() + 4].to_vec();
         huge.extend_from_slice(&u32::MAX.to_le_bytes());
@@ -726,7 +896,7 @@ mod tests {
         for bytes in damaged {
             assert_eq!(decode(&bytes), None, "{bytes:?}");
             std::fs::write(&cache, &bytes).unwrap();
-            let (envs, skipped) = load_envelopes_at(&md, &cache).unwrap();
+            let (envs, skipped) = load_at(&md, &cache).unwrap();
             assert_eq!((envs.len(), skipped), (1, 0));
             assert_eq!(envs[0].subject, "the right one");
             assert_eq!(std::fs::read(&cache).unwrap(), good, "rewritten whole");

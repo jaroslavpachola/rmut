@@ -175,6 +175,10 @@ pub struct Imap {
     /// The job in flight, if any: what it is, for anyone drawing a
     /// status line.
     busy: Option<&'static str>,
+    /// Whether the job in flight is a switch that opens the folder
+    /// over its cache: nothing the server has to hear, so a session
+    /// leaving cuts it rather than waits out its read of the headers.
+    opening: bool,
     /// A way to cut the socket short, for mutt's Ctrl+G.
     cutoff: rmut_core::net::Cutoff,
 }
@@ -194,6 +198,7 @@ impl Imap {
             thread: None,
             progress: Arc::new(Mutex::new(None)),
             busy: None,
+            opening: false,
             cutoff: rmut_core::net::Cutoff::default(),
         }
     }
@@ -212,6 +217,7 @@ impl Imap {
             thread: None,
             progress: Arc::new(Mutex::new(None)),
             busy: None,
+            opening: false,
             cutoff: rmut_core::net::Cutoff::default(),
         };
         (imap, asked, answer)
@@ -235,6 +241,7 @@ impl Imap {
             thread: Some(thread),
             progress,
             busy: None,
+            opening: false,
             cutoff,
         }
     }
@@ -272,9 +279,17 @@ impl Imap {
     /// Send a job off, to be collected later.
     pub fn start(&mut self, job: Job) -> Result<()> {
         let what = job.what();
+        let job_opens = matches!(
+            job,
+            Job::Switch {
+                config: Some(_),
+                ..
+            }
+        );
         self.jobs
             .send(job)
             .map_err(|_| anyhow!("the connection is gone"))?;
+        self.opening = job_opens;
         self.busy = Some(what);
         Ok(())
     }
@@ -284,11 +299,13 @@ impl Imap {
         match self.answers.try_recv() {
             Ok(done) => {
                 self.busy = None;
+                self.opening = false;
                 Some(self.remember(done))
             }
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => {
                 self.busy = None;
+                self.opening = false;
                 Some(Err(anyhow!("the connection is gone")))
             }
         }
@@ -314,7 +331,14 @@ impl Imap {
             Err(RecvError) => Err(anyhow!("the connection is gone")),
         };
         self.busy = None;
+        self.opening = false;
         self.remember(done)
+    }
+
+    /// Whether the job in flight is a switch opening the folder (see
+    /// `opening`).
+    pub fn opening(&self) -> bool {
+        self.opening
     }
 
     /// A switch changes the facts; keep them in step.
@@ -426,12 +450,29 @@ fn do_job(remote: &mut Remote, job: Job) -> Result<Done> {
             folders.iter().map(|f| remote.unseen(f)).collect(),
         )),
         Job::SearchBody(term) => Ok(Done::Uids(remote.search_body(&term)?)),
-        Job::Switch { mailbox, config } => {
+        Job::Switch {
+            mailbox,
+            config: None,
+        } => {
             remote.switch(&mailbox)?;
-            let opened = config.map(|config| Box::new(Session::open(&remote.cache, *config)));
             Ok(Done::Switched {
                 facts: Box::new(Facts::of(remote)),
-                opened,
+                opened: None,
+            })
+        }
+        // The open reads the folder's headers here, minutes off a
+        // spinning disk with no cache yet; Ctrl+G, or the session
+        // going, stops it and undoes the switch.
+        Job::Switch {
+            mailbox,
+            config: Some(config),
+        } => {
+            let opened = remote.switch_then(&mailbox, |cache, progress, stop| {
+                Session::open_with(cache, *config, progress, stop)
+            })?;
+            Ok(Done::Switched {
+                facts: Box::new(Facts::of(remote)),
+                opened: Some(Box::new(opened)),
             })
         }
         Job::Manage(action) => {

@@ -918,8 +918,28 @@ impl Session {
     /// point no front end has installed a sink, and they are its to
     /// show together with whatever its own setup had to say.
     pub fn open(dir: &Path, config: Config) -> Result<(Session, Vec<String>)> {
+        Session::open_with(dir, config, &mut |_| {}, &|| false)
+    }
+
+    /// [`Session::open`] on the connection's thread, where a folder
+    /// whose header cache is missing (a first open, a new rmut) takes
+    /// minutes to read off a spinning disk: `progress` hears how far
+    /// it has got, and `stop` gives up on it, keeping what was read
+    /// for the next open (the error is then
+    /// [`hdrcache::Stopped`]).
+    pub fn open_with(
+        dir: &Path,
+        config: Config,
+        progress: &mut dyn FnMut(&str),
+        stop: &dyn Fn() -> bool,
+    ) -> Result<(Session, Vec<String>)> {
         // The header cache spares re-parsing every message on open.
-        let (envelopes, skipped) = hdrcache::load_envelopes(dir, &config.cache_base())?;
+        let (envelopes, skipped) = hdrcache::load_envelopes_with(
+            dir,
+            &config.cache_base(),
+            &mut |n, total| progress(&format!("reading message headers... {n}/{total}")),
+            stop,
+        )?;
         let mut msgs: Vec<Msg> = envelopes
             .into_iter()
             .map(|env| Msg {
@@ -1106,9 +1126,11 @@ impl Session {
         cutoff: rmut_core::net::Cutoff,
         idle: bool,
     ) -> Result<(Session, Vec<String>)> {
-        let remote = Remote::open_cut(account, mailbox, password, progress, cutoff)?;
-        let cache = remote.cache.clone();
-        let (mut session, warnings) = Session::open(&cache, config)?;
+        let mut remote = Remote::open_cut(account, mailbox, password, progress, cutoff)?;
+        // Ctrl+G or a quit stops a long read of the headers too: the
+        // thread ends soon, and keeps what it read for the next open.
+        let (mut session, warnings) = remote
+            .locally(|cache, progress, stop| Session::open_with(cache, config, progress, stop))?;
         session.title = remote.spec.clone();
         // IDLE on a second connection; NOOP polling stays as
         // the fallback when the server doesn't support it.

@@ -50,6 +50,14 @@ connects again. Keys you type while a folder opens, or while a body you
 asked for (to reply, copy, pipe and the like) is fetched, wait for it
 in turn.
 
+The first time a folder opens, and after an update that changes the
+header cache, rmut reads every message's headers into that cache:
+seconds on a fast disk, minutes for a big folder on a spinning one.
+The footer counts the messages as it goes ("reading message
+headers... 12000/82000"). {kbd:Ctrl+G} gives up on the open and leaves
+you in the folder you were in, and so does quitting; what was read is
+kept, so the next open carries on from there.
+
 A server that does not answer costs seconds: {set:connect_timeout}
 (10 by default) bounds connecting and {set:timeout} (30) bounds
 waiting for data, both in `[net]`.

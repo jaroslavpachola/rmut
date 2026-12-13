@@ -132,6 +132,13 @@ impl Cutoff {
         }
     }
 
+    /// Whether a cut has asked for the work to stop, left set: for
+    /// work that touches no socket (reading a big folder's headers off
+    /// the disk) and so would never fail of the cut by itself.
+    pub fn is_cut(&self) -> bool {
+        self.0.on_purpose.load(Ordering::Relaxed)
+    }
+
     /// Whether the last failure was this cut, and not the network
     /// letting go. Reading it clears it: one cut, one abort.
     pub fn was_cut(&self) -> bool {

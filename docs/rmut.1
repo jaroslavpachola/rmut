@@ -728,6 +728,14 @@ for its body (a reply, copy, pipe, print, bounce, the attachment
 menu, urls, copy\-body, resend, edit or list\-action), wait for it in
 turn: what is typed
 after a save does not move it onto another message.
+A folder opened for the first time, or after an update that changes
+the header cache, has every message's headers read into that cache,
+minutes for a big folder on a spinning disk, in the order of the
+files' inodes as mutt reads a maildir ("reading message headers...
+12000/82000"); what was read is written down as it goes.
+.B Ctrl+G
+gives up on that too, as does quitting: the folder you were in stays,
+and the next open carries on from what was read.
 Mail goes out the same way: a send over SMTP (or to sendmail) and a
 bounce run on a thread of their own, "sending..." on the message line,
 and
