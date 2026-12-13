@@ -314,6 +314,29 @@ fn read_cache(path: &Path) -> Option<CacheFile> {
     decode(&std::fs::read(path).ok()?)
 }
 
+/// The longest maildir path a cache is read for, well past any
+/// system's PATH_MAX: a length beyond it is damage.
+const LONGEST_DIR: u32 = 64 * 1024;
+
+/// The maildir a cache belongs to, read from the head of the file
+/// alone: what the weekly sweep needs, without reading and decoding
+/// the entries (82,000 of them for a big folder). None for a file
+/// that does not start as a cache of this layout.
+fn read_cache_dir(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut head = [0u8; MAGIC.len() + 4 + 4];
+    file.read_exact(&mut head).ok()?;
+    let mut r = Reader { rest: &head };
+    (r.take(MAGIC.len())? == MAGIC).then_some(())?;
+    r.u32()?; // the decoder
+    let len = r.u32()?;
+    (len <= LONGEST_DIR).then_some(())?;
+    let mut dir = vec![0u8; usize::try_from(len).ok()?];
+    file.read_exact(&mut dir).ok()?;
+    String::from_utf8(dir).ok()
+}
+
 fn write_cache(path: &Path, cache: &CacheFile) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -353,19 +376,7 @@ fn cache_path(dir: &Path, base: &Path) -> PathBuf {
         .join(format!("{}.hdr", cache_stem(dir)))
 }
 
-/// The error of a load given up on through its `stop`: what it had
-/// read is in the cache, for the next load to start from. Told apart
-/// by type, so the abort is not reported as a failure to open.
-#[derive(Debug)]
-pub struct Stopped;
-
-impl std::fmt::Display for Stopped {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("aborted")
-    }
-}
-
-impl std::error::Error for Stopped {}
+pub use crate::maildir::Stopped;
 
 /// How often a long rebuild writes down what it has read so far, so
 /// that one killed or given up on resumes rather than starts over.
@@ -421,7 +432,7 @@ fn load_envelopes_at(
     // The hits first, which read no file; the rest are parsed after,
     // still in the scan's inode order.
     let mut misses: Vec<(MailFile, Option<String>)> = Vec::new();
-    for scanned in maildir::scan_sized(dir)? {
+    for scanned in maildir::scan_sized_until(dir, stop)? {
         let key = key_from(&scanned.file, scanned.len);
         match key.as_ref().and_then(|k| cached.remove(k)) {
             Some(entry) => {
@@ -537,7 +548,7 @@ fn sweep_at(headers: &Path) {
                 let _ = std::fs::remove_file(&path);
             }
             Some("hdr") => {
-                let dir = read_cache(&path).map(|c| c.dir).unwrap_or_default();
+                let dir = read_cache_dir(&path).unwrap_or_default();
                 if !dir.is_empty() && !Path::new(&dir).join("cur").is_dir() {
                     let _ = std::fs::remove_file(&path);
                 }
@@ -576,14 +587,15 @@ mod tests {
     fn a_rebuild_given_up_on_keeps_what_it_read() {
         let tmp = tempfile::tempdir().unwrap();
         let (md, cache) = maildir_of(tmp.path(), 5);
-        let parsed = std::cell::Cell::new(0usize);
+        // Asked once a file by the scan, then once a file parsed.
+        let asked = std::cell::Cell::new(0usize);
         let stopped = load_envelopes_at(
             &md,
             &cache,
             &mut |_, _| {},
             &|| {
-                parsed.set(parsed.get() + 1);
-                parsed.get() > 2
+                asked.set(asked.get() + 1);
+                asked.get() > 5 + 2
             },
             SAVE_EVERY,
         );
@@ -607,7 +619,8 @@ mod tests {
     fn a_long_rebuild_writes_down_what_it_has_read_as_it_goes() {
         let tmp = tempfile::tempdir().unwrap();
         let (md, cache) = maildir_of(tmp.path(), 3);
-        // Killed after the first file: what a SIGKILL leaves.
+        // Killed after the first file: what a SIGKILL leaves. The scan
+        // asks once a file before anything is parsed.
         let on_disk = std::cell::RefCell::new(Vec::new());
         let _ = load_envelopes_at(
             &md,
@@ -621,7 +634,7 @@ mod tests {
             },
             std::time::Duration::ZERO,
         );
-        assert_eq!(*on_disk.borrow(), [0, 1, 2]);
+        assert_eq!(*on_disk.borrow(), [0, 0, 0, 0, 1, 2]);
     }
 
     #[test]
@@ -681,6 +694,37 @@ mod tests {
         std::fs::write(headers.join("gone.hdr"), &gone).unwrap();
         sweep_at(&headers);
         assert!(headers.join("gone.hdr").exists());
+    }
+
+    /// The sweep's look at a cache reads the maildir from its head
+    /// alone: whatever follows is not read, and a head that is not a
+    /// cache's, cut short or claiming more than a path, is none.
+    #[test]
+    fn the_sweep_reads_a_caches_folder_from_its_head() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("c.hdr");
+        let good = encode(&CacheFile {
+            decoder: DECODER,
+            dir: "/mail/Inbox".into(),
+            entries: Vec::new(),
+        });
+        let head = MAGIC.len() + 4 + 4 + "/mail/Inbox".len();
+        // Damage past the folder is the sweep's no concern.
+        let mut tail_damaged = good[..head].to_vec();
+        tail_damaged.extend_from_slice(b"\xff\xff");
+        let mut huge = good[..MAGIC.len() + 4].to_vec();
+        huge.extend_from_slice(&u32::MAX.to_le_bytes());
+        for (bytes, want) in [
+            (good.clone(), Some("/mail/Inbox")),
+            (tail_damaged, Some("/mail/Inbox")),
+            (good[..head - 1].to_vec(), None),
+            (huge, None),
+            (b"decoder = 2\nentries = []\n".to_vec(), None),
+            (Vec::new(), None),
+        ] {
+            std::fs::write(&path, &bytes).unwrap();
+            assert_eq!(read_cache_dir(&path).as_deref(), want, "{bytes:?}");
+        }
     }
 
     #[test]

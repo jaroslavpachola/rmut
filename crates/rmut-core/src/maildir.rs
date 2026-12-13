@@ -78,6 +78,21 @@ pub struct MailFile {
     pub size: u64,
 }
 
+/// The error of a scan or a header load given up on through its
+/// `stop`; a load has written what it had read to the cache, for the
+/// next to start from. Told apart by type, so the abort is not
+/// reported as a failure to open.
+#[derive(Debug)]
+pub struct Stopped;
+
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("aborted")
+    }
+}
+
+impl std::error::Error for Stopped {}
+
 /// Scan a maildir's `new/` and `cur/` subdirectories.
 pub fn scan(dir: &Path) -> Result<Vec<MailFile>> {
     Ok(scan_sized(dir)?.into_iter().map(|s| s.file).collect())
@@ -99,6 +114,13 @@ pub struct Scanned {
 /// headers: `maildir_delayed_parsing` (mh.c) sorts with
 /// `maildir_sort (p, (size_t) -1, md_cmp_inode)`.
 pub fn scan_sized(dir: &Path) -> Result<Vec<Scanned>> {
+    scan_sized_until(dir, &|| false)
+}
+
+/// [`scan_sized`], asking `stop` before each file's stat: on a cold
+/// spinning disk the stats of a big folder take a while of their own,
+/// and a stop fails with [`Stopped`].
+pub fn scan_sized_until(dir: &Path, stop: &dyn Fn() -> bool) -> Result<Vec<Scanned>> {
     use std::os::unix::fs::DirEntryExt;
     let cur = dir.join("cur");
     let new = dir.join("new");
@@ -122,6 +144,9 @@ pub fn scan_sized(dir: &Path) -> Result<Vec<Scanned>> {
         // the file: both run on in this order.
         found.sort_unstable_by_key(|(ino, _)| *ino);
         for (_, path) in found {
+            if stop() {
+                return Err(Stopped.into());
+            }
             // Through symlinks (the notmuch view is one per hit);
             // broken links and directories fall out here, and so does
             // a message another client moved since read_dir saw it.
@@ -375,6 +400,25 @@ mod tests {
             .collect();
         assert_eq!(inodes.len(), 8);
         assert!(inodes.is_sorted(), "{inodes:?}");
+    }
+
+    /// A stop asked for during the scan ends it before the next stat.
+    #[test]
+    fn a_scan_gives_up_when_told_to() {
+        let tmp = tempfile::tempdir().unwrap();
+        make_maildir(tmp.path());
+        for name in ["a", "b", "c", "d"] {
+            fs::write(tmp.path().join("cur").join(format!("{name}:2,S")), "x").unwrap();
+        }
+        let asked = std::cell::Cell::new(0);
+        let stop = || {
+            asked.set(asked.get() + 1);
+            asked.get() > 2
+        };
+        let err = scan_sized_until(tmp.path(), &stop).unwrap_err();
+        assert!(err.is::<Stopped>(), "{err:#}");
+        assert_eq!(asked.get(), 3, "asked once a file, up to the stop");
+        assert_eq!(scan_sized_until(tmp.path(), &|| false).unwrap().len(), 4);
     }
 
     #[test]

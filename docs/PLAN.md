@@ -4848,14 +4848,25 @@ the IMAP trash step of a purge, two in the header cache's disk work.
       code), after a copy all of them; scenario_imap_purge_takes_only_its_own
       now holds that nothing is expunged after the move (it held the
       redundant UID EXPUNGE 1 before).
-- [ ] The weekly sweep reads only the folder from each cache
-      `hdrcache::sweep_at` reads and decodes every entry of each
+- [x] The weekly sweep reads only the folder from each cache
+      Done: `hdrcache::sweep_at` read and decoded every entry of each
       `.hdr` file (82,000 envelopes for a big folder) only to learn
-      which maildir it belongs to, which sits right after the magic.
-- [ ] Ctrl+G and quitting during the stat pass of a cold open
-      `maildir::scan_sized` stats every file before the open first
-      asks its stop; on a cold spinning disk that pass is not given
-      up on until it ends.
+      which maildir it belongs to, which sits right after the magic;
+      `read_cache_dir` now reads the head alone, the folder's length
+      bounded at 64 KB before anything is allocated for it. A file
+      damaged past the folder is no longer kept for the damage: the
+      sweep goes by the folder, and the next open rebuilds it anyway.
+      Test: the folder read from a good head and from one damaged
+      after it, none from one cut short, claiming 4 GB, in the old
+      TOML or empty.
+- [x] Ctrl+G and quitting during the stat pass of a cold open
+      Done: `maildir::scan_sized` stats every file before the open
+      first asked its stop, which on a cold spinning disk is a while
+      of its own; `scan_sized_until` asks it before each stat, and
+      the header load passes its stop through. `Stopped` moved to
+      `maildir` (re-exported from `hdrcache`). Test: a scan told to
+      stop ends before the next stat; the load's stop tests now count
+      the scan's questions too.
 
 ## R154: a big folder's first open on a spinning disk (done, 2.49.2; found 2026-12-13)
 
