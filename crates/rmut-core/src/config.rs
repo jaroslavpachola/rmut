@@ -1220,7 +1220,8 @@ pub struct Keys {
 /// One remote account: IMAP for reading, SMTP for sending. The
 /// password comes from `password_command` (preferred) or, when you
 /// accept a secret sitting in the config file, a literal `password`.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+/// Its `Debug` hides the password (see the impl below).
+#[derive(Clone, PartialEq, Deserialize, Serialize)]
 pub struct Account {
     pub name: String,
     pub user: String,
@@ -1270,6 +1271,46 @@ pub struct Account {
     /// e.g. identity = { name = "Jane Work", email = "jane@work.example.com" }.
     #[serde(skip_serializing_if = "is_default")]
     pub identity: Option<Identity>,
+}
+
+/// Written out so a log line, a panic or a test's assert never prints
+/// the plaintext password: it shows as `Some("<redacted>")`. Every
+/// field is named, so a new one cannot be added without a decision.
+impl std::fmt::Debug for Account {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Account {
+            name,
+            user,
+            password_command,
+            password,
+            imap_host,
+            imap_port,
+            imap_tls,
+            smtp_host,
+            smtp_port,
+            smtp_tls,
+            auth,
+            token_command,
+            sent_folder,
+            identity,
+        } = self;
+        f.debug_struct("Account")
+            .field("name", name)
+            .field("user", user)
+            .field("password_command", password_command)
+            .field("password", &password.as_ref().map(|_| "<redacted>"))
+            .field("imap_host", imap_host)
+            .field("imap_port", imap_port)
+            .field("imap_tls", imap_tls)
+            .field("smtp_host", smtp_host)
+            .field("smtp_port", smtp_port)
+            .field("smtp_tls", smtp_tls)
+            .field("auth", auth)
+            .field("token_command", token_command)
+            .field("sent_folder", sent_folder)
+            .field("identity", identity)
+            .finish()
+    }
 }
 
 /// PGP via gpg(1). Decrypt/verify happens automatically when a viewed
@@ -1874,6 +1915,28 @@ impl<'a> SortSpec<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A config's debug form (a log line, a panic, a test's assert)
+    /// never carries the plaintext password; the rest of the account
+    /// stays readable, and whether one is set still shows.
+    #[test]
+    fn an_accounts_debug_form_hides_the_password() {
+        let cfg: Config = toml::from_str(
+            "[[accounts]]\nname = \"work\"\nuser = \"jane@example.com\"\n\
+             password = \"hunter2-secret\"\nimap_host = \"imap.example.com\"\n",
+        )
+        .unwrap();
+        for text in [format!("{cfg:?}"), format!("{:#?}", cfg.accounts[0])] {
+            assert!(!text.contains("hunter2-secret"), "{text}");
+            assert!(text.contains("<redacted>"), "{text}");
+            assert!(text.contains("imap.example.com"), "{text}");
+            assert!(text.contains("jane@example.com"), "{text}");
+        }
+        let mut bare = cfg.accounts[0].clone();
+        bare.password = None;
+        let text = format!("{bare:?}");
+        assert!(text.contains("password: None"), "{text}");
+    }
 
     /// A config file that is missing gives the defaults quietly; one
     /// that is there and cannot be read says so.
