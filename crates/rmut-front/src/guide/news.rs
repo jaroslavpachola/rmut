@@ -1,5 +1,6 @@
-//! What is new (R140): the release notes `docs/PLAN.md` keeps for
-//! users (its `## X.Y.Z (released DATE)` sections, written for them),
+//! What is new (R140): the release notes `CHANGELOG.md` keeps for
+//! users (its `## X.Y.Z (released DATE)` sections, written for them;
+//! the roadmap in `docs/PLAN.md` is not built in, R150),
 //! built in as a page of the help, and the card a start offers: a
 //! welcome the first time, what is new since the version last seen
 //! after an update.
@@ -7,7 +8,7 @@
 use super::markdown::{self, slug};
 use super::{Block, Inline, Page, Section};
 
-const PLAN: &str = include_str!("../../docs/PLAN.md");
+const NOTES_SOURCE: &str = include_str!("../../docs/CHANGELOG.md");
 
 /// How many releases the page shows, newest first.
 const ON_PAGE: usize = 20;
@@ -72,7 +73,7 @@ pub fn releases_in(text: &str) -> Vec<Release> {
 
 /// This build's release notes, newest first.
 pub fn releases() -> Vec<Release> {
-    releases_in(PLAN)
+    releases_in(NOTES_SOURCE)
 }
 
 /// The help's "What's new" page.
@@ -200,6 +201,27 @@ mod tests {
             "a downgrade"
         );
         assert_eq!(parse_version("1.2"), None);
+    }
+
+    /// What the window builds in is the release notes alone: no
+    /// round, checklist or proposal of the roadmap rides along in
+    /// the binary.
+    #[test]
+    fn only_the_notes_are_built_in() {
+        let headings: Vec<&str> = NOTES_SOURCE
+            .lines()
+            .filter_map(|l| l.strip_prefix("## "))
+            .collect();
+        assert!(headings.len() > 10);
+        for heading in headings {
+            assert!(
+                heading
+                    .split_once(" (released ")
+                    .is_some_and(|(v, rest)| { parse_version(v).is_some() && rest.ends_with(')') }),
+                "not a release: {heading}"
+            );
+        }
+        assert!(!NOTES_SOURCE.contains("- [ ]"), "an open plan item");
     }
 
     /// This build's notes read, its own version among them.

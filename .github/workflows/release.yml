@@ -31,7 +31,7 @@ jobs:
           mkdir "$dir"
           cp target/release/rmut target/release/rmut-egui "$dir"/
           cp crates/rmut-egui/dist/rmut-egui.desktop "$dir"/
-          cp docs/rmut.1 docs/rmut-egui.1 README.md LICENSE "$dir"/
+          cp docs/rmut.1 docs/rmut-egui.1 README.md CHANGELOG.md LICENSE "$dir"/
           tar czf "$dir.tar.gz" "$dir"
       - name: Create release
         env:

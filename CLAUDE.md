@@ -15,12 +15,13 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   any size. It was first drafted as a Claude Doc against 2.23.0; this
   copy is the one kept up to date. Its line numbers predate the 2.24.0
   file splits: search for the quoted code.
-- `docs/PLAN.md` - the roadmap and the release notes in one file.
-  Rounds are `## Rnnn: title (done, x.y.z)` with `[x]`/`[ ]` items;
-  release notes are `## x.y.z (released YYYY-MM-DD)` entries further
-  down; "Still open inside rounds marked done" keeps what a done
-  heading hides. Bugs and paper cuts from daily use outrank every
+- `docs/PLAN.md` - the roadmap. Rounds are `## Rnnn: title (done,
+  x.y.z)` with `[x]`/`[ ]` items; "Still open inside rounds marked
+  done" keeps what a done heading hides. Bugs and paper cuts from daily use outrank every
   round; "Beyond mutt" is frozen, picked up only on explicit request.
+- `CHANGELOG.md` - the release notes, `## x.y.z (released
+  YYYY-MM-DD)` entries newest first, written for users; the window
+  builds them in as its help's "What's new" (the plan is not built in).
 - **Current plan: "Code health" (R108 to R116)**, from what the code
   guide found. R108 done (2.23.1); R109, R110, R111 done (2.24.0);
   R112 done (2.24.1); R113 (one table per fact) done (2.26.0); R114
@@ -108,9 +109,9 @@ a clean checkout of the version's tag.
   three path dependencies' versions in the root `Cargo.toml` (plus
   `Cargo.lock`), the `.TH` lines of both man pages, the rounds'
   `(done, unreleased)` to `(done, X.Y.Z)`, and adds the
-  `## X.Y.Z (released YYYY-MM-DD)` notes to `docs/PLAN.md`, written for
-  users. Patch for fixes only, minor for new behaviour. Then tag
-  `vX.Y.Z`, push master and the tag (the release workflow builds the
+  `## X.Y.Z (released YYYY-MM-DD)` notes at the top of `CHANGELOG.md`,
+  written for users. Patch for fixes only, minor for new behaviour.
+  Then tag `vX.Y.Z`, push master and the tag (the release workflow builds the
   tarball), and `just publish` from a clean checkout of the tag:
   2.0.1 once went out from a checkout 14 commits behind.
 - **Commit messages**: one long line, `- <what changed>`, lowercase, in

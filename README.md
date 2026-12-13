@@ -1384,7 +1384,8 @@ compressed-folder hooks, an embedded scripting language and an HTML
 rendering engine. Still to come in 2.x: `$tunnel` and accept-once
 for unknown certificates, and the PGP odds (opportunistic
 encryption, inline PGP). The round-by-round history is in
-[docs/PLAN.md](docs/PLAN.md).
+[docs/PLAN.md](docs/PLAN.md), and what each release brought in
+[CHANGELOG.md](CHANGELOG.md).
 
 A pty-driven e2e suite (including fake IMAP/SMTP servers and a
 stub gpg) lives in `tests/e2e/`.
