@@ -47,7 +47,7 @@ rmut is a Cargo workspace. The root `Cargo.toml` holds the shared version, the e
 
 Both front ends also call `rmut-session` and `rmut-core` directly. Results never go up as UI calls; they go up as values that the front end chooses how to show.
 
-On top of that come about 7,000 lines of Python end-to-end tests in `tests/e2e/run.py`, which drive the real terminal binary.
+On top of that come about 7,000 lines of Python end-to-end tests under `tests/e2e/` (run with `tests/e2e/run.py`), which drive the real terminal binary.
 
 The layering is the first lesson. Anything that can be tested without a screen is pushed down into a crate that has no screen. `rmut-session` tells the front end *what* happened, as notices and operations, and never *how* to show it. That is why two very different UI toolkits can sit on one session. Section 7 shows how the contract works.
 
@@ -703,9 +703,9 @@ harness.step();
 
 ### End-to-end through a real terminal
 
-`tests/e2e/run.py` (about 7,000 lines of Python) starts the real binary under a pseudo-terminal with `pty.fork()`, at 30 × 160, with `RMUT_CONFIG` and the XDG directories pointed at a temp dir. It types keys, strips ANSI codes from the output and asserts on the screen text and on the maildir files on disk. In-process `FakeImap` and `FakeSmtp` servers stand in for the network.
+`tests/e2e/run.py` (about 7,000 lines of Python, split since R151 into `harness/`, the driver and fake servers, and `scenarios/`, a module per part of rmut, whose `scenario_*` functions are found rather than listed) starts the real binary under a pseudo-terminal with `pty.fork()`, at 30 × 160, with `RMUT_CONFIG` and the XDG directories pointed at a temp dir. It types keys, strips ANSI codes from the output and asserts on the screen text and on the maildir files on disk. In-process `FakeImap` and `FakeSmtp` servers stand in for the network.
 
-One trick is worth knowing if you ever test a TUI. ratatui redraws only the cells that changed, so the raw output never contains the full screen. The harness forces a full repaint by resizing the pty from 160 to 159 columns and back (`_force_redraw`, `run.py:157`).
+One trick is worth knowing if you ever test a TUI. ratatui redraws only the cells that changed, so the raw output never contains the full screen. The harness forces a full repaint by resizing the pty from 160 to 159 columns and back (`_force_redraw`, in `harness/terminal.py`).
 
 All fixtures use generic data (`jane@example.com`, `sam@example.com`). That is a project rule, because a mail client's test data is an easy place for real addresses to leak into a public repo.
 

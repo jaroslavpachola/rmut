@@ -57,7 +57,10 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or
   setting is documented there.
 - `tests/e2e/run.py` - the end-to-end suite: the real terminal binary in
-  a pty, fake IMAP and SMTP servers in process.
+  a pty, fake IMAP and SMTP servers in process. The harness lives in
+  `tests/e2e/harness/`, the scenarios in `tests/e2e/scenarios/`, a
+  module per part of rmut; a `scenario_*` function there is found and
+  run, with no list to add it to.
 
 ## Commands
 

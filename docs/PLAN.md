@@ -4815,6 +4815,40 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R151: the end-to-end suite in modules (done, unreleased; asked for 2026-12-13)
+
+Goal: `tests/e2e/run.py` was one file of 7,395 lines (the pty driver,
+both fake servers, the fixtures, the runner and 122 scenarios in no
+order), and a scenario ran only once it was added by hand to a list
+of 122 names further down, so one left off it never ran and nothing
+said so.
+
+- [x] The harness apart from the scenarios
+      Done: `tests/e2e/harness/` holds `paths.py` (the repository,
+      the binary, its version), `terminal.py` (the Rmut pty driver,
+      squash, wait_for), `fixtures.py` (maildirs, MSGS, base_env),
+      `fakes.py` (FakeImap, FakeSmtp) and `runner.py`; `run.py` is
+      the same entry point with the same flags, so `just e2e`,
+      `-j N`, the name words and the children's `--one` are as they
+      were. Moved by a script, not by hand: every top-level block
+      went over byte for byte, and only the three that found files
+      next to `run.py` (REPO, the muttrc parity fixture, the child's
+      own path) changed.
+- [x] The scenarios a module per part of rmut
+      Done: `tests/e2e/scenarios/` has index, pager, compose,
+      attachments, addresses, network, pgp, config, line and everyday
+      (the batch command line, signals and the habits from daily
+      use), each taking `from harness import *`.
+- [x] A scenario found, not listed
+      Done: the runner collects every `scenario_*` function of those
+      modules (by module, then in the order each defines them), and
+      two of one name stop the run, since the name words and
+      `--one` would be ambiguous. Checked: the same 122 names before
+      and after, every name a module uses resolves, the whole suite
+      passes at -j 8 and at -j 1, and a probe module showed a new
+      scenario running unlisted, its failure reported, and a
+      duplicate name refused.
+
 ## R150: hygiene from the 2.48.0 review (done, 2.48.1; asked for 2026-12-13)
 
 Goal: what a review of the whole code after 2.48.0 found that costs
@@ -5826,6 +5860,11 @@ Easy to lose under a (done, x.y) heading:
   `net.rs`, behaving as before. Moving to aws-lc-rs (a C build, a
   heavier dependency) or waiting for a ring provider that rustls
   keeps is the user's call
+- R151: the end-to-end suite's Python is not checked by `just lint`:
+  a syntax error in a scenario module fails the e2e run, but nothing
+  catches a name typo in a branch no scenario takes. `python3 -m
+  py_compile` costs nothing; a real linter (ruff, pyflakes) is a new
+  tool, so it waits to be asked for
 
 ## The GUI front end (proposed, 2026-08-27)
 
