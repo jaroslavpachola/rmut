@@ -80,6 +80,26 @@ pub struct MailFile {
 
 /// Scan a maildir's `new/` and `cur/` subdirectories.
 pub fn scan(dir: &Path) -> Result<Vec<MailFile>> {
+    Ok(scan_sized(dir)?.into_iter().map(|s| s.file).collect())
+}
+
+/// A message file as [`scan_sized`] found it, with its length on disk
+/// (which `MailFile::size` is not when the name carries a `,S=`).
+#[derive(Debug, Clone)]
+pub struct Scanned {
+    pub file: MailFile,
+    pub len: u64,
+}
+
+/// [`scan`], each file with its length on disk, and in the order of
+/// the files' inode numbers rather than the directory's (a hash
+/// order on ext4): on a spinning disk, reading 80,000 messages in
+/// directory order seeks for every one of them, and in inode order
+/// mostly runs on. mutt does the same before it reads a maildir's
+/// headers: `maildir_delayed_parsing` (mh.c) sorts with
+/// `maildir_sort (p, (size_t) -1, md_cmp_inode)`.
+pub fn scan_sized(dir: &Path) -> Result<Vec<Scanned>> {
+    use std::os::unix::fs::DirEntryExt;
     let cur = dir.join("cur");
     let new = dir.join("new");
     if !cur.is_dir() || !new.is_dir() {
@@ -90,29 +110,40 @@ pub fn scan(dir: &Path) -> Result<Vec<MailFile>> {
         let entries = sub
             .read_dir()
             .with_context(|| format!("reading {}", sub.display()))?;
+        let mut found: Vec<(u64, PathBuf)> = Vec::new();
         for entry in entries {
             let entry = entry?;
+            if entry.file_name().as_encoded_bytes().starts_with(b".") {
+                continue;
+            }
+            found.push((entry.ino(), entry.path()));
+        }
+        // The stat below reads each inode, and the parse after it
+        // the file: both run on in this order.
+        found.sort_unstable_by_key(|(ino, _)| *ino);
+        for (_, path) in found {
             // Through symlinks (the notmuch view is one per hit);
             // broken links and directories fall out here, and so does
             // a message another client moved since read_dir saw it.
-            let meta = match std::fs::metadata(entry.path()) {
+            let meta = match std::fs::metadata(&path) {
                 Ok(meta) if meta.is_file() => meta,
                 Ok(_) => continue,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(e) => {
-                    return Err(e).with_context(|| format!("reading {}", entry.path().display()));
+                    return Err(e).with_context(|| format!("reading {}", path.display()));
                 }
             };
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if name.starts_with('.') {
+            let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
                 continue;
-            }
-            out.push(MailFile {
-                path: entry.path(),
-                is_new,
-                flags: Flags::from_filename(&name),
-                size: size_from_name(&name).unwrap_or(meta.len()),
+            };
+            out.push(Scanned {
+                file: MailFile {
+                    flags: Flags::from_filename(&name),
+                    size: size_from_name(&name).unwrap_or(meta.len()),
+                    path,
+                    is_new,
+                },
+                len: meta.len(),
             });
         }
     }
@@ -326,6 +357,24 @@ mod tests {
         for sub in ["cur", "new", "tmp"] {
             fs::create_dir_all(root.join(sub)).unwrap();
         }
+    }
+
+    #[test]
+    fn a_scan_runs_in_inode_order() {
+        use std::os::unix::fs::MetadataExt;
+        let tmp = tempfile::tempdir().unwrap();
+        make_maildir(tmp.path());
+        // Names whose order is neither the inodes' nor their reverse.
+        for name in ["m", "c", "x", "a", "q", "f", "z", "b"] {
+            fs::write(tmp.path().join("cur").join(format!("{name}:2,S")), "x").unwrap();
+        }
+        let inodes: Vec<u64> = scan(tmp.path())
+            .unwrap()
+            .iter()
+            .map(|f| fs::metadata(&f.path).unwrap().ino())
+            .collect();
+        assert_eq!(inodes.len(), 8);
+        assert!(inodes.is_sorted(), "{inodes:?}");
     }
 
     #[test]
