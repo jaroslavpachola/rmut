@@ -5326,3 +5326,67 @@ fn a_limit_set_meanwhile_drops_the_quick_filters_answer() {
     assert_eq!(limit, Some("~s one"));
     f.session.backend = crate::Backend::Maildir;
 }
+
+/// R153: a switch to another folder of the account opens that
+/// folder's cache on the connection's thread, and what comes back is
+/// the mailbox opened: on an 82,000-message folder the open took
+/// seconds, on the thread that draws the window. Here the cache is
+/// gone by the time the session reads the answer, so taking over must
+/// not read the disk at all.
+#[test]
+fn a_switch_brings_its_folder_back_opened() {
+    let mut f = Fixture::new(&["here"]);
+    let other = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(other.path().join(sub)).unwrap();
+    }
+    write_message(other.path(), 0, "over there", None);
+    write_message(other.path(), 1, "and another", None);
+    let account = rmut_core::config::Account::new("test", "jane");
+    let facts = crate::Facts {
+        spec: "imap:test/INBOX".into(),
+        account: account.clone(),
+        mailbox: "INBOX".into(),
+        cache: f.session.dir.clone(),
+        pending_backfill: Vec::new(),
+    };
+    let (imap, asked, answer) = crate::Imap::by_hand(facts);
+    f.session.backend = crate::Backend::Imap {
+        imap: Box::new(imap),
+        idle: None,
+        backfill: None,
+    };
+    f.session.switch_to("imap:test/Other", false);
+    let Ok(crate::Job::Switch { mailbox, config }) = asked.try_recv() else {
+        panic!("a switch asked for");
+    };
+    assert_eq!(mailbox, "Other");
+    // The connection's thread: Other selected and mirrored, then
+    // opened there, with the config the switch carried.
+    let config = config.expect("a switch to take over carries the config");
+    let opened = Session::open(other.path(), *config);
+    let facts = crate::Facts {
+        spec: "imap:test/Other".into(),
+        account,
+        mailbox: "Other".into(),
+        cache: other.path().to_path_buf(),
+        pending_backfill: Vec::new(),
+    };
+    drop(other);
+    answer
+        .send(Ok(crate::Done::Switched {
+            facts: Box::new(facts),
+            opened: Some(Box::new(opened)),
+        }))
+        .unwrap();
+    f.session.poll_network();
+    assert_eq!(f.session.title, "imap:test/Other");
+    let subjects: Vec<&str> = f
+        .session
+        .msgs
+        .iter()
+        .map(|m| m.env.subject.as_str())
+        .collect();
+    assert_eq!(subjects, ["over there", "and another"]);
+    f.session.backend = crate::Backend::Maildir;
+}

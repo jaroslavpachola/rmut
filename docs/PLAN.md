@@ -4820,7 +4820,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R153: a big folder does not stop the window (in progress; found 2026-12-13)
+## R153: a big folder does not stop the window (done, unreleased; found 2026-12-13)
 
 Goal: switching to an IMAP folder of some 82,000 messages in the
 window froze it, Ctrl+G did not get through, and the process went
@@ -4860,7 +4860,19 @@ was checked in the terminal against a slow fake server and works.
       building one. Tests: a cache written now starts with the magic
       (fails on the old code), every field round-trips, damage is
       rebuilt, and the old TOML goes.
-- [ ] A switch opens the new folder off the UI thread
+- [x] A switch opens the new folder off the UI thread
+      Done: `Job::Switch` carries the config, and the connection's
+      thread opens the folder's cache (`Session::open`) right after
+      the SELECT and the mirror, sending the mailbox back in
+      `Done::Switched`; `switched` only takes the connection along to
+      it. The switch back after a failed take-over carries no config
+      and opens nothing. A session test answers the switch by hand and
+      removes the folder's cache before the session reads the answer:
+      the new mailbox takes over with its messages, which the old code
+      could not (it opened the cache there, on the screen's thread).
+      The first open after the update, which builds the new header
+      cache from every message (5.8 s on that folder), now runs there
+      too.
 
 ## R152: the IMAP extensions a purge needs (done, 2.49.0; asked for 2026-12-13)
 
@@ -5968,6 +5980,12 @@ Easy to lose under a (done, x.y) heading:
     the slower e2e suite
   - The release workflow builds an x86_64 Linux tarball only: no
     aarch64 Linux, no macOS (the icon and AppStream are T9's)
+- R153: a big folder's rescan as files land still runs on the UI
+  thread (0.43 s in release on 82,000 messages, 0.8 s in debug: a
+  directory listing and a stat of every file, then a sort), and a
+  first open from the boot screen or of another account runs on a
+  thread already; the same rescan off the screen's thread, or one
+  that lists only `new/` and what changed, is a round of its own
 - R151: the end-to-end suite's Python is not checked by `just lint`:
   a syntax error in a scenario module fails the e2e run, but nothing
   catches a name typo in a branch no scenario takes. `python3 -m

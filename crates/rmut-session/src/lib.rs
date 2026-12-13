@@ -1249,13 +1249,19 @@ impl Session {
         }
         let spec = spec.to_string();
         self.send_then(
-            Job::Switch(mailbox.into()),
+            Job::Switch {
+                mailbox: mailbox.into(),
+                config: Some(Box::new(self.config.clone())),
+            },
             true,
             Box::new(move |session, done| match done {
-                Ok(_) => session.switched(read_only),
+                Ok(Done::Switched {
+                    opened: Some(opened),
+                    ..
+                }) => session.switched(read_only, *opened),
                 // A session the server gave up on: the full open,
                 // with a connection of its own.
-                Err(_) => session.open_in_background(&spec, read_only),
+                _ => session.open_in_background(&spec, read_only),
             }),
         );
     }
@@ -1270,9 +1276,10 @@ impl Session {
             || self.net.deferred.iter().any(Deferred::holds)
     }
 
-    /// The connection has SELECTed the new folder and mirrored it:
-    /// build the session over its cache and take the connection along.
-    fn switched(&mut self, read_only: bool) {
+    /// The connection has SELECTed the new folder, mirrored it and
+    /// opened the session over its cache (`opened`, built on the
+    /// connection's thread): take the connection along to it.
+    fn switched(&mut self, read_only: bool, opened: Result<(Session, Vec<String>)>) {
         if !matches!(self.backend, Backend::Imap { .. }) {
             return;
         }
@@ -1281,7 +1288,7 @@ impl Session {
         let Backend::Imap { imap, .. } = mem::replace(&mut self.backend, Backend::Maildir) else {
             return;
         };
-        match Session::open(&imap.facts.cache, self.config.clone()) {
+        match opened {
             Ok((mut next, warnings)) => {
                 next.title = imap.facts.spec.clone();
                 // A second connection for IDLE, as the first open makes.
@@ -1315,7 +1322,10 @@ impl Session {
                 };
                 if let Some((_, mailbox)) = remote::parse_spec(&self.title) {
                     self.send_then(
-                        Job::Switch(mailbox.into()),
+                        Job::Switch {
+                            mailbox: mailbox.into(),
+                            config: None,
+                        },
                         true,
                         Box::new(|session, done| {
                             if let Err(err) = done {

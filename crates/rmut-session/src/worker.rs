@@ -18,6 +18,8 @@ use std::thread::JoinHandle;
 
 use anyhow::{Result, anyhow};
 use rmut_core::config::Account;
+
+use crate::Session;
 use rmut_core::maildir::Flags;
 use rmut_core::remote::{Progress, Remote};
 
@@ -58,8 +60,16 @@ pub enum Job {
     Unseen(Vec<String>),
     /// Server-side `~b`: which UIDs hold this text.
     SearchBody(String),
-    /// Another folder of the same account, on this connection.
-    Switch(String),
+    /// Another folder of the same account, on this connection. With a
+    /// config, the folder's cache is opened here too, once mirrored,
+    /// and comes back as the mailbox (R153): an open of a big folder
+    /// takes seconds, which the thread drawing the screen must not
+    /// spend. Without one (going back after a failed take-over), the
+    /// connection only moves.
+    Switch {
+        mailbox: String,
+        config: Option<Box<rmut_core::config::Config>>,
+    },
     /// mutt's folder management on the open account.
     Manage(Manage),
 }
@@ -91,7 +101,7 @@ impl Job {
             Job::Manage(_) => "managing folders",
             Job::Unseen(_) => "counting unread",
             Job::SearchBody(_) => "searching on the server",
-            Job::Switch(_) => "opening the folder",
+            Job::Switch { .. } => "opening the folder",
         }
     }
 }
@@ -113,10 +123,18 @@ pub enum Done {
     /// How far an AppendAll got: one outcome per message tried, in
     /// order, the last an error when it stopped early.
     Appended(Vec<Result<(), String>>),
-    /// A switch: the facts that came with the new folder. Boxed,
-    /// since an Account is far bigger than a count.
-    Switched(Box<Facts>),
+    /// A switch: the facts that came with the new folder (boxed, since
+    /// an Account is far bigger than a count), and the folder opened
+    /// over its cache when the switch asked for that.
+    Switched {
+        facts: Box<Facts>,
+        opened: Option<Box<Opened>>,
+    },
 }
+
+/// A mailbox opened, with the warnings its open had, or why it did
+/// not open.
+pub type Opened = Result<(Session, Vec<String>)>;
 
 /// What the session knows about the open folder without asking the
 /// connection. Cheap, and unchanged while a job is in flight.
@@ -301,7 +319,7 @@ impl Imap {
 
     /// A switch changes the facts; keep them in step.
     fn remember(&mut self, done: Result<Done>) -> Result<Done> {
-        if let Ok(Done::Switched(facts)) = &done {
+        if let Ok(Done::Switched { facts, .. }) = &done {
             self.facts = (**facts).clone();
         }
         done
@@ -408,9 +426,13 @@ fn do_job(remote: &mut Remote, job: Job) -> Result<Done> {
             folders.iter().map(|f| remote.unseen(f)).collect(),
         )),
         Job::SearchBody(term) => Ok(Done::Uids(remote.search_body(&term)?)),
-        Job::Switch(mailbox) => {
+        Job::Switch { mailbox, config } => {
             remote.switch(&mailbox)?;
-            Ok(Done::Switched(Box::new(Facts::of(remote))))
+            let opened = config.map(|config| Box::new(Session::open(&remote.cache, *config)));
+            Ok(Done::Switched {
+                facts: Box::new(Facts::of(remote)),
+                opened,
+            })
         }
         Job::Manage(action) => {
             match action {
