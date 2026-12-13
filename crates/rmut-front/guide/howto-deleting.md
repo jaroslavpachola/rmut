@@ -67,7 +67,14 @@ trash = "~/Mail/Trash"
 
 On an IMAP mailbox the trash has to be a folder of the same account,
 written as `imap:work/Trash`. Purging inside the trash itself deletes
-for real. If the copy to the trash fails, nothing is purged.
+for real. If the copy to the trash fails, nothing is purged. A server
+that offers MOVE takes the messages there in one step rather than a
+copy and a purge.
+
+On IMAP, a purge removes only the messages you deleted when the server
+offers UIDPLUS (most do). A server without it can only purge every
+message marked deleted in the folder at once, so one another mail
+program marked deleted goes too, as it does in mutt.
 
 On a maildir, {set:maildir_trash} keeps purged messages as files with
 the maildir trashed flag instead of unlinking them; they stay in the

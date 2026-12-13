@@ -8,9 +8,13 @@
 //! - Folders: LIST, LSUB, SELECT, STATUS (UNSEEN), CREATE, DELETE,
 //!   RENAME, SUBSCRIBE, UNSUBSCRIBE; names go out in modified UTF-7.
 //! - Messages: UID FETCH, UID STORE, UID COPY, UID SEARCH BODY,
-//!   EXPUNGE, APPEND (the message sent as a literal).
+//!   EXPUNGE, APPEND (the message sent as a literal); UID EXPUNGE
+//!   (RFC 4315) and UID MOVE (RFC 6851) when CAPABILITY offers
+//!   UIDPLUS and MOVE.
 //! - New mail: NOOP, and IDLE/DONE when CAPABILITY offers IDLE; then
 //!   LOGOUT.
+//! - CAPABILITY is asked once a connection, the first time an answer
+//!   matters, and kept on the [`Client`].
 //!
 //! Responses are read as logical lines with RFC 3501 `{N}` literals
 //! collected alongside the text, one response capped at
@@ -24,6 +28,20 @@ use crate::net::{self, Conn, MAX_LINE};
 pub struct Client {
     conn: Conn,
     tag: u32,
+    /// What CAPABILITY said, once asked; a new connection asks again.
+    caps: Option<Capabilities>,
+}
+
+/// The extensions rmut uses, as the server's CAPABILITY line names
+/// them. Anything else it lists is no business of rmut's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Capabilities {
+    /// RFC 2177 IDLE: new mail pushed rather than polled for.
+    pub idle: bool,
+    /// RFC 4315 UIDPLUS: UID EXPUNGE, a purge of named messages only.
+    pub uidplus: bool,
+    /// RFC 6851 MOVE: UID MOVE, filing in one command.
+    pub moves: bool,
 }
 
 /// One logical response line; the bytes of each `{N}` literal are in
@@ -111,7 +129,11 @@ impl Client {
             let tcp = conn.into_stream().into_tcp()?;
             conn = Conn::new(net::wrap_tls(tcp, host)?, format!("{host}:{port}"));
         }
-        Ok(Client { conn, tag: 0 })
+        Ok(Client {
+            conn,
+            tag: 0,
+            caps: None,
+        })
     }
 
     pub fn login(&mut self, user: &str, password: &str) -> Result<()> {
@@ -240,8 +262,16 @@ impl Client {
             .map(drop)
     }
 
+    /// Every \\Deleted message of the folder, whoever marked it: all
+    /// RFC 3501 has, and what mutt sends (imap.c, imap_sync_mailbox).
     pub fn expunge(&mut self) -> Result<()> {
         self.command("EXPUNGE").map(drop)
+    }
+
+    /// RFC 4315: only the \\Deleted messages in `set`, so one another
+    /// client marked survives the purge. Needs UIDPLUS.
+    pub fn uid_expunge(&mut self, set: &str) -> Result<()> {
+        self.command(&format!("UID EXPUNGE {set}")).map(drop)
     }
 
     /// Folder management: CREATE, DELETE, RENAME, SUBSCRIBE,
@@ -272,6 +302,14 @@ impl Client {
     /// Server-side copy into another folder ($trash before a purge).
     pub fn uid_copy(&mut self, set: &str, mailbox: &str) -> Result<()> {
         self.command(&format!("UID COPY {set} {}", mailbox_arg(mailbox)?))
+            .map(drop)
+    }
+
+    /// RFC 6851: copy and expunge in one command, with no moment
+    /// where the message is in both folders or marked in the first.
+    /// Needs MOVE.
+    pub fn uid_move(&mut self, set: &str, mailbox: &str) -> Result<()> {
+        self.command(&format!("UID MOVE {set} {}", mailbox_arg(mailbox)?))
             .map(drop)
     }
 
@@ -333,15 +371,16 @@ impl Client {
         })
     }
 
-    /// True when the server advertises IDLE (RFC 2177).
-    pub fn supports_idle(&mut self) -> Result<bool> {
+    /// What the server can do, asked the first time and remembered
+    /// for the life of this connection.
+    pub fn capabilities(&mut self) -> Result<Capabilities> {
+        if let Some(caps) = self.caps {
+            return Ok(caps);
+        }
         let lines = self.command("CAPABILITY")?;
-        Ok(lines.iter().any(|l| {
-            l.text
-                .to_ascii_uppercase()
-                .split_whitespace()
-                .any(|word| word == "IDLE")
-        }))
+        let caps = parse_capabilities(&lines);
+        self.caps = Some(caps);
+        Ok(caps)
     }
 
     /// UNSEEN count of a mailbox (STATUS must not target the currently
@@ -449,6 +488,33 @@ impl Client {
 const MAX_RESPONSE: usize = 1 << 30;
 #[cfg(test)]
 const MAX_RESPONSE: usize = 4 << 20;
+
+/// The extensions named on the `* CAPABILITY` lines of a response,
+/// each a whole word, in any case (RFC 3501 atoms are
+/// case-insensitive). Other untagged lines are not looked at: an
+/// alert's text is not a capability.
+fn parse_capabilities(lines: &[Line]) -> Capabilities {
+    let mut caps = Capabilities::default();
+    for line in lines {
+        let mut words = line.text.split_ascii_whitespace();
+        let is_list = words.next() == Some("*")
+            && words
+                .next()
+                .is_some_and(|w| w.eq_ignore_ascii_case("CAPABILITY"));
+        if !is_list {
+            continue;
+        }
+        for word in words {
+            match word.to_ascii_uppercase().as_str() {
+                "IDLE" => caps.idle = true,
+                "UIDPLUS" => caps.uidplus = true,
+                "MOVE" => caps.moves = true,
+                _ => {}
+            }
+        }
+    }
+    caps
+}
 
 /// Whether an untagged line says the mailbox changed: a count of
 /// messages (EXISTS, RECENT), one gone (EXPUNGE, VANISHED), flags
@@ -1124,18 +1190,78 @@ mod tests {
     #[test]
     fn capability_and_status() {
         let (port, handle) = testserver::imap(vec![
-            testserver::Expect::new("CAPABILITY", "* CAPABILITY IMAP4rev1 IDLE\r\n".into()),
+            testserver::Expect::new(
+                "CAPABILITY",
+                "* CAPABILITY IMAP4rev1 IDLE uidplus MOVE\r\n".into(),
+            ),
             testserver::Expect::new(
                 "STATUS \"Archive\" (UNSEEN)",
                 "* STATUS \"Archive\" (UNSEEN 3)\r\n".into(),
             ),
-            testserver::Expect::new("CAPABILITY", "* CAPABILITY IMAP4rev1\r\n".into()),
+            // Asked once a connection: the second look is answered
+            // from what the first one heard, so the next command the
+            // server sees is this NOOP and not another CAPABILITY.
+            testserver::Expect::exact("NOOP", String::new()),
         ]);
         let mut client = Client::connect("127.0.0.1", port, false).unwrap();
-        assert!(client.supports_idle().unwrap());
+        let caps = client.capabilities().unwrap();
+        assert_eq!(
+            caps,
+            Capabilities {
+                idle: true,
+                uidplus: true,
+                moves: true
+            }
+        );
         assert_eq!(client.status_unseen("Archive").unwrap(), 3);
-        // IMAP4rev1 must not read as IDLE support.
-        assert!(!client.supports_idle().unwrap());
+        assert_eq!(client.capabilities().unwrap(), caps);
+        assert_eq!(client.noop_changes().unwrap(), Changes::None);
+        handle.join().unwrap();
+    }
+
+    /// What a server can do is read off its CAPABILITY line alone,
+    /// word by word: IMAP4rev1 is not IDLE, MOVE inside another word
+    /// or another response is no MOVE.
+    #[test]
+    fn capabilities_are_whole_words_of_the_capability_line() {
+        let line = |text: &str| Line {
+            text: text.into(),
+            literals: Vec::new(),
+        };
+        assert_eq!(
+            parse_capabilities(&[line("* CAPABILITY IMAP4rev1")]),
+            Capabilities::default()
+        );
+        assert_eq!(
+            parse_capabilities(&[
+                line("* OK [ALERT] MOVE UIDPLUS IDLE are words here"),
+                line("* CAPABILITY IMAP4rev1 X-MOVEIT UIDPLUSX AUTH=PLAIN"),
+            ]),
+            Capabilities::default()
+        );
+        assert_eq!(
+            parse_capabilities(&[line("* capability imap4rev1 idle Move UIDPlus")]),
+            Capabilities {
+                idle: true,
+                uidplus: true,
+                moves: true
+            }
+        );
+    }
+
+    /// RFC 4315's UID EXPUNGE takes only the messages it names, and
+    /// RFC 6851's UID MOVE files them in one command.
+    #[test]
+    fn uid_expunge_and_uid_move_name_their_messages() {
+        let (port, handle) = testserver::imap(vec![
+            testserver::Expect::exact("UID EXPUNGE 10,12", "* 1 EXPUNGE\r\n".into()),
+            testserver::Expect::exact("UID MOVE 11 \"Trash\"", "* 1 EXPUNGE\r\n".into()),
+            testserver::Expect::exact("EXPUNGE", String::new()),
+        ]);
+        let mut client = Client::connect("127.0.0.1", port, false).unwrap();
+        client.uid_expunge("10,12").unwrap();
+        client.uid_move("11", "Trash").unwrap();
+        client.expunge().unwrap();
         handle.join().unwrap();
     }
 

@@ -22,6 +22,9 @@ pub(crate) struct Expect {
     /// IMAP: drop the connection instead of answering (reconnect
     /// tests); the next step is served on a fresh connection.
     drop_conn: bool,
+    /// IMAP: the command after its tag must be `cmd` itself, not
+    /// merely hold it (plain `EXPUNGE` against `UID EXPUNGE 10`).
+    exact: bool,
 }
 
 impl Expect {
@@ -32,6 +35,7 @@ impl Expect {
             fail: None,
             untagged: false,
             drop_conn: false,
+            exact: false,
         }
     }
 
@@ -42,6 +46,7 @@ impl Expect {
             fail: Some(status),
             untagged: false,
             drop_conn: false,
+            exact: false,
         }
     }
 
@@ -52,6 +57,7 @@ impl Expect {
             fail: None,
             untagged: true,
             drop_conn: false,
+            exact: false,
         }
     }
 
@@ -62,6 +68,15 @@ impl Expect {
             fail: None,
             untagged: false,
             drop_conn: true,
+            exact: false,
+        }
+    }
+
+    /// A step whose command, after the tag, is exactly `cmd`.
+    pub(crate) fn exact(cmd: &'static str, reply: String) -> Expect {
+        Expect {
+            exact: true,
+            ..Expect::new(cmd, reply)
         }
     }
 }
@@ -103,11 +118,11 @@ pub(crate) fn imap(script: Vec<Expect>) -> (u16, JoinHandle<()>) {
                     break;
                 }
                 let step = steps.next().unwrap();
-                assert!(
-                    line.contains(step.cmd),
-                    "server expected {:?}, got {line:?}",
-                    step.cmd
-                );
+                let matches = match step.exact {
+                    true => line.split_once(' ').is_some_and(|(_, cmd)| cmd == step.cmd),
+                    false => line.contains(step.cmd),
+                };
+                assert!(matches, "server expected {:?}, got {line:?}", step.cmd);
                 if step.drop_conn {
                     break; // hang up; the next step waits on a new connection
                 }

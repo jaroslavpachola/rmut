@@ -246,9 +246,13 @@ its newest 500 headers; the rest stream in through a background
 connection while the index is already usable, the message count
 climbing as they land.
 .B $
-maps flag changes and deletions back to the server. Dead connections
-reconnect transparently; new mail arrives via IDLE or the regular
-poll.
+maps flag changes and deletions back to the server. Where the server
+offers UIDPLUS, a purge expunges only the messages rmut deleted, so
+one another mail program marked deleted stays; without it, the purge
+is IMAP's plain EXPUNGE, as in mutt, and takes those too. Where it
+offers MOVE, a purge's trash step is one move rather than a copy.
+Dead connections reconnect transparently; new mail arrives via IDLE
+or the regular poll.
 .SH KEYS
 The bindings below are the defaults; the
 .B [keys]

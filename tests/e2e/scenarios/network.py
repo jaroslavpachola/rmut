@@ -500,6 +500,57 @@ imap_tls = false
     r.close()
 
 
+def scenario_imap_purge_takes_only_its_own(tmp):
+    """R152: on a server with UIDPLUS and MOVE, $trash files the
+    deleted message with one UID MOVE, and the purge is a UID EXPUNGE
+    of it alone: a message another client marked \\Deleted meanwhile
+    is still there afterwards (a plain EXPUNGE takes it too)."""
+    imap = FakeImap()
+    imap.capabilities = "IMAP4rev1 IDLE UIDPLUS MOVE"
+    for uid, subject, day in ((1, "for the bin", 6), (2, "a keeper", 7),
+                              (3, "theirs to purge", 8)):
+        imap.add(uid, {"\\Seen"}, IMAP_MSG.format(
+            sender="sam@remote.example", subject=subject,
+            date=f"Mon, {day} Jul 2026 10:00:00 +0200", mid=f"p{uid}",
+            body="a body"))
+    imap.start()
+    cfg = os.path.join(tmp, "trash-config.toml")
+    with open(cfg, "w") as f:
+        f.write(f"""
+[identity]
+email = "alex@example.com"
+[mail]
+poll_seconds = 600
+trash = "imap:work/Trash"
+[[accounts]]
+name = "work"
+user = "jane"
+password = "x"
+imap_host = "127.0.0.1"
+imap_port = {imap.port}
+imap_tls = false
+""")
+    env = base_env(tmp, {"RMUT_CONFIG": cfg})
+    r = Rmut("imap:work", env)
+    r.expect("imap:work/INBOX", "Msgs:3", "for the bin")
+    # Another client marks its own message \Deleted, unseen by rmut.
+    with imap.lock:
+        imap.msgs[3][0].add("\\Deleted")
+    r.keys(b"=d")  # the first message, deleted here
+    r.keys(b"$")
+    r.expect("Purge 1 deleted message")
+    r.keys(b"y")
+    r.expect("synced: 1 deleted", timeout=8)
+    ups = [c.split(" ", 1)[1].upper() for c in imap.commands if " " in c]
+    assert imap.moved == [(1, "Trash")], (imap.moved, imap.commands)
+    assert not any(c.startswith("UID COPY") for c in ups), imap.commands
+    assert "UID EXPUNGE 1" in ups and "EXPUNGE" not in ups, imap.commands
+    assert 1 not in imap.msgs and 2 in imap.msgs, sorted(imap.msgs)
+    assert 3 in imap.msgs, "the other client's message went with the purge"
+    r.keys(b"q")
+    r.close()
+
+
 def scenario_imap_trash_does_not_stop_the_screen(tmp):
     """R116: $trash on an IMAP purge copies on the connection's thread:
     the message line says so, Ctrl+G gives up on the copy and purges

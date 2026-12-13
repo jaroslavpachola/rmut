@@ -4815,6 +4815,42 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R152: the IMAP extensions a purge needs (done, unreleased; asked for 2026-12-13)
+
+Goal: rmut spoke RFC 3501 alone and asked CAPABILITY only for IDLE,
+so a purge was a plain EXPUNGE, which takes every \\Deleted message
+of the folder, those another mail program marked too, and $trash was
+a UID COPY followed by that purge. mutt 2.2.7 does the same
+(imap.c, imap_sync_mailbox: `imap_exec (idata, "EXPUNGE", 0)`;
+message.c, imap_copy_messages: `UID COPY`; neither UIDPLUS nor MOVE
+is in command.c's Capabilities), so this goes past mutt, on request.
+
+- [x] CAPABILITY asked once a connection
+      Done: `Client::capabilities` asks the first time an answer
+      matters and keeps it on the client, a reconnect asking again;
+      it reads IDLE, UIDPLUS and MOVE as whole words of the
+      `* CAPABILITY` line only, in any case (an alert's words or
+      `X-MOVEIT` are no capability). The IDLE watcher uses it in
+      place of `supports_idle`. The scripted test server learned an
+      exact match, since `EXPUNGE` is a substring of `UID EXPUNGE 10`.
+- [x] A purge that takes only its own messages
+      Done: under UIDPLUS (RFC 4315) `Remote::delete` sends `UID
+      EXPUNGE <the set it deleted>`; without it, the plain EXPUNGE as
+      before. Core tests for both, and for the answer being asked once.
+- [x] $trash as one move
+      Done: under MOVE (RFC 6851) the trash step is `UID MOVE` instead
+      of `UID COPY` (`Remote::move_to_folder`, run once like the copy
+      was); the purge after it finds the moved messages gone, which
+      costs a STORE and an expunge of nothing. The job still says
+      "copying to the trash". The e2e `FakeImap` advertises what a
+      scenario sets and answers UID MOVE and UID EXPUNGE;
+      scenario_imap_purge_takes_only_its_own (a server with UIDPLUS
+      and MOVE, a message another client marks \\Deleted after rmut
+      opened, then a purge into the trash) fails on the old code,
+      which sent UID COPY and a plain EXPUNGE and took the other
+      client's message with it. The man page and the deleting guide
+      page say what a purge takes with and without these.
+
 ## R151: the end-to-end suite in modules (done, 2.48.2; asked for 2026-12-13)
 
 Goal: `tests/e2e/run.py` was one file of 7,395 lines (the pty driver,
@@ -5860,6 +5896,10 @@ Easy to lose under a (done, x.y) heading:
   `net.rs`, behaving as before. Moving to aws-lc-rs (a C build, a
   heavier dependency) or waiting for a ring provider that rustls
   keeps is the user's call
+- R152: CONDSTORE and QRESYNC (RFC 7162) left for a round of their
+  own, so a big folder's reconcile asks only for what changed since
+  its HIGHESTMODSEQ rather than `UID FETCH 1:* (UID FLAGS)` (mutt has
+  them behind $imap_condstore and $imap_qresync, off by default)
 - R151: the end-to-end suite's Python is not checked by `just lint`:
   a syntax error in a scenario module fails the e2e run, but nothing
   catches a name typo in a branch no scenario takes. `python3 -m

@@ -594,22 +594,36 @@ impl Remote {
         self.retry(|client, _, _| client.uid_store_flags(uid, flags))
     }
 
-    /// UID COPY the cached messages into another folder of this
-    /// account (the $trash step before a purge).
-    pub fn copy_to_folder(&mut self, paths: &[PathBuf], mailbox: &str) -> Result<()> {
+    /// File the cached messages into another folder of this account
+    /// (the $trash step before a purge): UID MOVE where the server
+    /// has MOVE, which takes them out of this folder at once, and UID
+    /// COPY where it has not, as mutt does (imap_copy_messages). The
+    /// purge that follows deletes them here either way; after a move
+    /// it finds them gone already, which costs nothing.
+    pub fn move_to_folder(&mut self, paths: &[PathBuf], mailbox: &str) -> Result<()> {
         let uids = uids_of(paths)?;
         let folder = clean_mailbox(mailbox);
         let set = uid_set(&uids);
-        self.once(|client| client.uid_copy(&set, &folder))
+        self.once(|client| match client.capabilities()?.moves {
+            true => client.uid_move(&set, &folder),
+            false => client.uid_copy(&set, &folder),
+        })
     }
 
-    /// Mark the given cached messages \Deleted and expunge them.
+    /// Mark the given cached messages \Deleted and expunge them: only
+    /// them where the server has UIDPLUS, and otherwise with the plain
+    /// EXPUNGE that also takes whatever else is marked \Deleted (mutt
+    /// sends nothing else, imap_sync_mailbox).
     pub fn delete(&mut self, paths: &[PathBuf]) -> Result<()> {
         let uids = uids_of(paths)?;
         let set = uid_set(&uids);
         self.retry(|client, _, _| {
+            let uidplus = client.capabilities()?.uidplus;
             client.uid_delete(&set)?;
-            client.expunge()
+            match uidplus {
+                true => client.uid_expunge(&set),
+                false => client.expunge(),
+            }
         })
     }
 
@@ -891,9 +905,9 @@ fn idle_session(
     let Ok(mut client) = connect_client(account, secret, &net::Cutoff::default()) else {
         return true; // maybe offline right now
     };
-    match client.supports_idle() {
-        Ok(true) => {}
-        Ok(false) => return false,
+    match client.capabilities() {
+        Ok(caps) if caps.idle => {}
+        Ok(_) => return false,
         Err(_) => return true,
     }
     if client.select(mailbox).is_err() {
@@ -1212,11 +1226,17 @@ mod tests {
             "UID STORE 11 FLAGS.SILENT (\\Seen \\Flagged)",
             String::new(),
         ));
+        // No UIDPLUS: the purge is mutt's plain EXPUNGE (imap.c,
+        // imap_sync_mailbox), the only one RFC 3501 has.
+        script.push(Expect::new(
+            "CAPABILITY",
+            "* CAPABILITY IMAP4rev1\r\n".into(),
+        ));
         script.push(Expect::new(
             "UID STORE 10 +FLAGS.SILENT (\\Deleted)",
             String::new(),
         ));
-        script.push(Expect::new("EXPUNGE", String::new()));
+        script.push(Expect::exact("EXPUNGE", String::new()));
         // An APPEND is not retried, so the connection is proved first.
         script.push(Expect::new("NOOP", String::new()));
         script.push(Expect::new("APPEND \"Sent\" (\\Seen)", String::new()));
@@ -1240,6 +1260,79 @@ mod tests {
             );
         });
         handle.join().unwrap();
+    }
+
+    /// Under UIDPLUS a purge expunges the messages it deleted and no
+    /// others: a plain EXPUNGE would take every \\Deleted message in
+    /// the folder, those another client marked too. Asked once a
+    /// connection, so the second purge goes straight to work.
+    #[test]
+    fn a_purge_under_uidplus_expunges_only_its_own() {
+        let mut script = open_script();
+        script.push(Expect::new(
+            "CAPABILITY",
+            "* CAPABILITY IMAP4rev1 UIDPLUS\r\n".into(),
+        ));
+        script.push(Expect::new(
+            "UID STORE 10 +FLAGS.SILENT (\\Deleted)",
+            String::new(),
+        ));
+        script.push(Expect::exact("UID EXPUNGE 10", "* 1 EXPUNGE\r\n".into()));
+        script.push(Expect::new(
+            "UID STORE 11 +FLAGS.SILENT (\\Deleted)",
+            String::new(),
+        ));
+        script.push(Expect::exact("UID EXPUNGE 11", "* 1 EXPUNGE\r\n".into()));
+        let (port, handle) = testserver::imap(script);
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+            remote
+                .delete(&[PathBuf::from("/c/cur/10.rmut,S=1:2,ST")])
+                .unwrap();
+            remote
+                .delete(&[PathBuf::from("/c/cur/11.rmut,S=1:2,T")])
+                .unwrap();
+        });
+        handle.join().unwrap();
+    }
+
+    /// $trash before a purge: one UID MOVE where the server has MOVE
+    /// (RFC 6851), UID COPY where it has not (mutt's only way,
+    /// imap_copy_messages); the purge that follows deletes the source
+    /// either way. Neither is retried, so a NOOP proves the
+    /// connection first.
+    #[test]
+    fn the_trash_is_a_move_where_the_server_has_one() {
+        for (caps, filing) in [
+            (
+                "* CAPABILITY IMAP4rev1 UIDPLUS MOVE\r\n",
+                "UID MOVE 10,11 \"Trash\"",
+            ),
+            (
+                "* CAPABILITY IMAP4rev1 UIDPLUS\r\n",
+                "UID COPY 10,11 \"Trash\"",
+            ),
+        ] {
+            let mut script = open_script();
+            script.push(Expect::new("NOOP", String::new()));
+            script.push(Expect::new("CAPABILITY", caps.into()));
+            script.push(Expect::exact(filing, String::new()));
+            let (port, handle) = testserver::imap(script);
+            let ((), _tmp) = in_cache(|base| {
+                let mut remote =
+                    open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+                remote
+                    .move_to_folder(
+                        &[
+                            PathBuf::from("/c/cur/10.rmut,S=1:2,ST"),
+                            PathBuf::from("/c/cur/11.rmut,S=1:2,T"),
+                        ],
+                        "Trash",
+                    )
+                    .unwrap();
+            });
+            handle.join().unwrap();
+        }
     }
 
     #[test]

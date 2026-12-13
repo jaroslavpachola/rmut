@@ -30,6 +30,8 @@ class FakeImap(threading.Thread):
         self.noop_delay = 0  # seconds a NOOP (the new-mail check) dawdles
         self.extra_folders = []  # more LIST names, as the server spells them
         self.subscribed = ["INBOX", "Sent"]  # what LSUB answers
+        self.capabilities = "IMAP4rev1 IDLE"  # what CAPABILITY answers
+        self.moved = []  # (uid, folder) of every UID MOVE
         self.lock = threading.Lock()
 
     def add(self, uid, flags, content):
@@ -98,7 +100,7 @@ class FakeImap(threading.Thread):
                 if up.startswith("LOGIN"):
                     pass
                 elif up.startswith("CAPABILITY"):
-                    conn.sendall(b"* CAPABILITY IMAP4rev1 IDLE\r\n")
+                    conn.sendall(f"* CAPABILITY {self.capabilities}\r\n".encode())
                 elif up.startswith("STATUS"):
                     m = re.match(r'STATUS "([^"]+)"', cmd, re.I)
                     name = m.group(1) if m else "?"
@@ -110,6 +112,18 @@ class FakeImap(threading.Thread):
                     conn.sendall(f'* STATUS "{name}" (UNSEEN {unseen})\r\n'.encode())
                 elif up.startswith("CREATE"):
                     time.sleep(self.create_delay)
+                elif up.startswith("UID MOVE"):
+                    # RFC 6851: out of this folder, into the other.
+                    m = re.match(r'UID MOVE ([\d,]+) "([^"]+)"', cmd, re.I)
+                    for uid in (int(u) for u in m.group(1).split(",")):
+                        if self.msgs.pop(uid, None) is not None:
+                            self.moved.append((uid, m.group(2)))
+                elif up.startswith("UID EXPUNGE"):
+                    # RFC 4315: only the named messages that are \Deleted.
+                    m = re.match(r"UID EXPUNGE ([\d,]+)", cmd, re.I)
+                    for uid in (int(u) for u in m.group(1).split(",")):
+                        if uid in self.msgs and "\\Deleted" in self.msgs[uid][0]:
+                            del self.msgs[uid]
                 elif up.startswith("UID COPY"):
                     time.sleep(self.copy_delay)
                 elif up.startswith("APPEND"):

@@ -371,7 +371,7 @@ fn do_job(remote: &mut Remote, job: Job) -> Result<Done> {
             Ok(Done::Nothing)
         }
         Job::CopyToFolder { paths, mailbox } => {
-            remote.copy_to_folder(&paths, &mailbox)?;
+            remote.move_to_folder(&paths, &mailbox)?;
             Ok(Done::Nothing)
         }
         Job::Append {
