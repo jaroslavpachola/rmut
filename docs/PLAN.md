@@ -4879,6 +4879,14 @@ close and the terminal's quit wait for the connection's thread. The
       parsed, through the connection's progress line, so the window's
       footer counts instead of a bar running with no end; a warm open
       says nothing. Named in the help (howto-imap) and rmut(1).
+- [x] scenario_imap on CI
+      Done after 2.49.2: CI failed it on the 2.49.1 bugfix, 2.49.1
+      and 2.49.2 with "imap:test/" in the buffer at the folder
+      browser's check, which no local run reproduced (nor a slow
+      LIST, nor rmut paused across the key). The check now waits for
+      the browser's status line before it clears the buffer and
+      repaints, and CI passes; an absent-text failure now prints the
+      text around the match, so a return says where it came from.
 
 ## R153: a big folder does not stop the window (done, 2.49.1; found 2026-12-13)
 
