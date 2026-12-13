@@ -4815,7 +4815,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R152: the IMAP extensions a purge needs (done, unreleased; asked for 2026-12-13)
+## R152: the IMAP extensions a purge needs (done, 2.49.0; asked for 2026-12-13)
 
 Goal: rmut spoke RFC 3501 alone and asked CAPABILITY only for IDLE,
 so a purge was a plain EXPUNGE, which takes every \\Deleted message

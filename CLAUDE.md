@@ -52,7 +52,8 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   R149 (the help for a newcomer) done (2.48.0); R150 (hygiene from
   a review: no password in debug output, the release notes moved
   to CHANGELOG.md) done (2.48.1); R151 (the end-to-end suite in
-  modules) done (2.48.2). No round is queued:
+  modules) done (2.48.2); R152 (the IMAP extensions a purge needs:
+  UIDPLUS, MOVE) done (2.49.0). No round is queued:
   bugs and paper cuts from daily use come first, then whatever the
   plan's "Still open" list holds.
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or

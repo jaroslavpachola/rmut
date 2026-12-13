@@ -5,6 +5,16 @@ use rmut. The window's help shows the latest of these as its "What's
 new" page. The roadmap, the rounds and their checklists live in
 `docs/PLAN.md`; releases before 2.1.0 are told there, round by round.
 
+## 2.49.0 (released 2026-12-13)
+
+- A purge on an IMAP mailbox removes only the messages you deleted,
+  where the server offers UIDPLUS (most do). Until now it removed
+  every message marked deleted in the folder, including ones another
+  mail program had marked there.
+- With a trash set, a server that offers MOVE takes purged messages
+  there in one step instead of a copy followed by a purge.
+- Servers that offer neither work as before, as they do in mutt.
+
 ## 2.48.2 (released 2026-12-13)
 
 - The dependencies are brought up to date, among them a `serde` that
