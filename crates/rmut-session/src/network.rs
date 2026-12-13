@@ -395,14 +395,17 @@ impl Session {
                 }
                 Ok(_) => self.finish_sync(purge, Some(&sent)),
             },
-            Pending::Trash { purge } => match done {
+            Pending::Trash { purge, filed } => match done {
                 Err(err) => {
                     self.error(format!("trash failed: {err:#}; nothing purged"));
                     // A switch queued behind it is off too, as after a
                     // failed sync: the deletions are still here.
                     self.net.deferred.retain(|d| !d.holds());
                 }
-                Ok(_) => self.sync_trashed(purge),
+                // Moved, they are gone from the server: the purge
+                // asks for the rest alone, and drops the local copies.
+                Ok(Done::Moved(true)) => self.sync_trashed(purge, filed),
+                Ok(_) => self.sync_trashed(purge, Vec::new()),
             },
             Pending::Counts(specs) => {
                 if let Ok(Done::Counts(counts)) = done {

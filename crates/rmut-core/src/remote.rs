@@ -661,16 +661,20 @@ impl Remote {
     /// File the cached messages into another folder of this account
     /// (the $trash step before a purge): UID MOVE where the server
     /// has MOVE, which takes them out of this folder at once, and UID
-    /// COPY where it has not, as mutt does (imap_copy_messages). The
-    /// purge that follows deletes them here either way; after a move
-    /// it finds them gone already, which costs nothing.
-    pub fn move_to_folder(&mut self, paths: &[PathBuf], mailbox: &str) -> Result<()> {
+    /// COPY where it has not, as mutt does (imap_copy_messages).
+    /// True when it moved them: the purge that follows leaves them
+    /// be, and deletes only after a copy. Nothing to file sends
+    /// nothing (an empty UID set is no command at all).
+    pub fn move_to_folder(&mut self, paths: &[PathBuf], mailbox: &str) -> Result<bool> {
+        if paths.is_empty() {
+            return Ok(false);
+        }
         let uids = uids_of(paths)?;
         let folder = clean_mailbox(mailbox);
         let set = uid_set(&uids);
         self.once(|client| match client.capabilities()?.moves {
-            true => client.uid_move(&set, &folder),
-            false => client.uid_copy(&set, &folder),
+            true => client.uid_move(&set, &folder).map(|()| true),
+            false => client.uid_copy(&set, &folder).map(|()| false),
         })
     }
 
@@ -679,6 +683,9 @@ impl Remote {
     /// EXPUNGE that also takes whatever else is marked \Deleted (mutt
     /// sends nothing else, imap_sync_mailbox).
     pub fn delete(&mut self, paths: &[PathBuf]) -> Result<()> {
+        if paths.is_empty() {
+            return Ok(());
+        }
         let uids = uids_of(paths)?;
         let set = uid_set(&uids);
         self.retry(|client, _, _| {
@@ -1419,14 +1426,16 @@ mod tests {
     /// connection first.
     #[test]
     fn the_trash_is_a_move_where_the_server_has_one() {
-        for (caps, filing) in [
+        for (caps, filing, moves) in [
             (
                 "* CAPABILITY IMAP4rev1 UIDPLUS MOVE\r\n",
                 "UID MOVE 10,11 \"Trash\"",
+                true,
             ),
             (
                 "* CAPABILITY IMAP4rev1 UIDPLUS\r\n",
                 "UID COPY 10,11 \"Trash\"",
+                false,
             ),
         ] {
             let mut script = open_script();
@@ -1437,7 +1446,7 @@ mod tests {
             let ((), _tmp) = in_cache(|base| {
                 let mut remote =
                     open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
-                remote
+                let moved = remote
                     .move_to_folder(
                         &[
                             PathBuf::from("/c/cur/10.rmut,S=1:2,ST"),
@@ -1446,9 +1455,24 @@ mod tests {
                         "Trash",
                     )
                     .unwrap();
+                assert_eq!(moved, moves, "{filing}");
             });
             handle.join().unwrap();
         }
+    }
+
+    /// Nothing to file or delete sends nothing: an empty UID set is
+    /// no command, and the server would refuse `UID MOVE  "Trash"`.
+    /// The script ends after the open, so any command fails the test.
+    #[test]
+    fn an_empty_set_is_not_sent() {
+        let (port, handle) = testserver::imap(open_script());
+        let ((), _tmp) = in_cache(|base| {
+            let mut remote = open(base, &account(port), "INBOX", "pw", Box::new(|_| {})).unwrap();
+            assert!(!remote.move_to_folder(&[], "Trash").unwrap());
+            remote.delete(&[]).unwrap();
+        });
+        handle.join().unwrap();
     }
 
     #[test]

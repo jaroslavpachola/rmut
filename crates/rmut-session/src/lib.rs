@@ -431,8 +431,10 @@ enum Pending {
     /// purge, and the local half follows, for what was sent alone.
     Sync { purge: bool, sent: Sent },
     /// $trash's copy before a purge: the sync follows once the server
-    /// has it, and a failed copy purges nothing.
-    Trash { purge: bool },
+    /// has it, and a failed copy purges nothing. `filed`: the messages
+    /// sent to the trash, which a UID MOVE has taken out of the
+    /// folder already.
+    Trash { purge: bool, filed: Vec<PathBuf> },
     /// The bodies an operation needed are here: run it again, and
     /// this time it finds everything it wants on disk. The paths are
     /// the ones fetched.

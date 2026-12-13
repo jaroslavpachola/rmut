@@ -506,9 +506,11 @@ imap_tls = false
 
 def scenario_imap_purge_takes_only_its_own(tmp):
     """R152: on a server with UIDPLUS and MOVE, $trash files the
-    deleted message with one UID MOVE, and the purge is a UID EXPUNGE
-    of it alone: a message another client marked \\Deleted meanwhile
-    is still there afterwards (a plain EXPUNGE takes it too)."""
+    deleted message with one UID MOVE, which takes it out of the
+    folder, and the purge sends nothing more for it (R155: before, a
+    UID STORE and UID EXPUNGE of a UID already gone): a message
+    another client marked \\Deleted meanwhile is still there
+    afterwards (a plain EXPUNGE takes it too)."""
     imap = FakeImap()
     imap.capabilities = "IMAP4rev1 IDLE UIDPLUS MOVE"
     for uid, subject, day in ((1, "for the bin", 6), (2, "a keeper", 7),
@@ -548,7 +550,8 @@ imap_tls = false
     ups = [c.split(" ", 1)[1].upper() for c in imap.commands if " " in c]
     assert imap.moved == [(1, "Trash")], (imap.moved, imap.commands)
     assert not any(c.startswith("UID COPY") for c in ups), imap.commands
-    assert "UID EXPUNGE 1" in ups and "EXPUNGE" not in ups, imap.commands
+    assert not any("EXPUNGE" in c or c.startswith("UID STORE") for c in ups), \
+        imap.commands
     assert 1 not in imap.msgs and 2 in imap.msgs, sorted(imap.msgs)
     assert 3 in imap.msgs, "the other client's message went with the purge"
     r.keys(b"q")

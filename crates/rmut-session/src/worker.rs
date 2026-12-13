@@ -110,6 +110,9 @@ impl Job {
 pub enum Done {
     /// Nothing to report but success.
     Nothing,
+    /// The trash filed: true when by UID MOVE, which took the
+    /// messages out of the folder already, false when by UID COPY.
+    Moved(bool),
     /// How many messages arrived (a check, or a switch).
     Arrived(usize),
     /// The folders with their unread counts, and the subscribed ones
@@ -413,8 +416,7 @@ fn do_job(remote: &mut Remote, job: Job) -> Result<Done> {
             Ok(Done::Nothing)
         }
         Job::CopyToFolder { paths, mailbox } => {
-            remote.move_to_folder(&paths, &mailbox)?;
-            Ok(Done::Nothing)
+            Ok(Done::Moved(remote.move_to_folder(&paths, &mailbox)?))
         }
         Job::Append {
             mailbox,

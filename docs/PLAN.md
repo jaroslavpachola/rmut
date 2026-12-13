@@ -4820,6 +4820,43 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R155: what a review of R150 to R154 found (done, unreleased; found 2026-12-13)
+
+Goal: a review of 2.48.1 to 2.49.2 handed over four findings: two in
+the IMAP trash step of a purge, two in the header cache's disk work.
+
+- [x] A purge of only purge-message's marks into an IMAP trash
+      Done: `trash_deleted` built the trash job from the deleted
+      messages that are not purge-message's, and with none left still
+      sent it, so the server got `UID MOVE  "Trash"` (an empty set),
+      refused it, and the purge failed ("trash failed: ...; nothing
+      purged"). Nothing to file is now no job, straight to the sync;
+      `Remote::move_to_folder` and `Remote::delete` send nothing for
+      an empty set as well. Tests: the session asks for the sync
+      first (fails on the old code), and the remote sends no command
+      for an empty set.
+- [x] No delete after a UID MOVE
+      Done: after the trash's UID MOVE the purge sent a UID STORE and
+      an expunge for the same UIDs, two round trips for nothing, and
+      on a server with MOVE but no UIDPLUS a plain EXPUNGE, taking
+      other clients' \\Deleted messages for none of rmut's.
+      `move_to_folder` now says whether it moved (`Done::Moved`), the
+      pending trash keeps the messages it filed, and after a move the
+      sync leaves them out of what it asks the server, while still
+      dropping their local copies as the purge's. Tests: after a move
+      the sync asks to delete only the purge-message (fails on the old
+      code), after a copy all of them; scenario_imap_purge_takes_only_its_own
+      now holds that nothing is expunged after the move (it held the
+      redundant UID EXPUNGE 1 before).
+- [ ] The weekly sweep reads only the folder from each cache
+      `hdrcache::sweep_at` reads and decodes every entry of each
+      `.hdr` file (82,000 envelopes for a big folder) only to learn
+      which maildir it belongs to, which sits right after the magic.
+- [ ] Ctrl+G and quitting during the stat pass of a cold open
+      `maildir::scan_sized` stats every file before the open first
+      asks its stop; on a cold spinning disk that pass is not given
+      up on until it ends.
+
 ## R154: a big folder's first open on a spinning disk (done, 2.49.2; found 2026-12-13)
 
 Goal: after 2.49.1 the window, switching to an 82,000-message IMAP

@@ -7,7 +7,8 @@ impl Session {
     /// Copy every deleted message into the trash mailbox: UID COPY on
     /// the server for IMAP mailboxes, maildir delivery otherwise (the
     /// deleted mark is dropped on the copy). The server's copy comes
-    /// back as the job to send, for the purge to wait on.
+    /// back as the job to send, for the purge to wait on; none when
+    /// nothing goes to the trash (every deletion a purge-message).
     pub(crate) fn trash_deleted(&mut self, trash: &str) -> Result<Option<Job>> {
         // purge-message bypasses the trash, as in mutt's mx.c.
         let deleted: Vec<PathBuf> = self
@@ -18,6 +19,9 @@ impl Session {
             .collect();
         match (remote::parse_spec(trash), self.imap_mut()) {
             (Some((account, folder)), Some(imap)) if imap.facts.account.name == account => {
+                if deleted.is_empty() {
+                    return Ok(None);
+                }
                 Ok(Some(Job::CopyToFolder {
                     paths: deleted,
                     mailbox: folder.to_string(),
@@ -67,21 +71,33 @@ impl Session {
                 // The server copies first, and the sync follows when
                 // it has (resume, Pending::Trash).
                 Ok(Some(copy)) => {
-                    self.start(copy, Pending::Trash { purge });
+                    let filed = match &copy {
+                        Job::CopyToFolder { paths, .. } => paths.clone(),
+                        _ => Vec::new(),
+                    };
+                    self.start(copy, Pending::Trash { purge, filed });
                     return;
                 }
                 Ok(None) => {}
             }
         }
-        self.sync_trashed(purge);
+        self.sync_trashed(purge, Vec::new());
     }
 
-    /// The sync itself, once whatever $trash wanted is there.
-    pub(crate) fn sync_trashed(&mut self, purge: bool) {
+    /// The sync itself, once whatever $trash wanted is there. `moved`:
+    /// messages a UID MOVE took out of the folder on the server, so
+    /// not deleted there again (a plain EXPUNGE, where the server has
+    /// no UIDPLUS, would take other clients' deletions with it), but
+    /// still dropped here as the purge's.
+    pub(crate) fn sync_trashed(&mut self, purge: bool, moved: Vec<PathBuf>) {
         if self.imap().is_some() {
+            let moved: std::collections::HashSet<PathBuf> = moved.into_iter().collect();
             let mut deletes: Vec<PathBuf> = Vec::new();
             let mut flags: Vec<(PathBuf, maildir::Flags)> = Vec::new();
             for m in &self.msgs {
+                if moved.contains(&m.env.file.path) {
+                    continue;
+                }
                 if m.env.file.flags.deleted {
                     if purge {
                         deletes.push(m.env.file.path.clone());
@@ -95,7 +111,7 @@ impl Session {
             // until the server has it.
             let sent = Sent {
                 flags: flags.iter().cloned().collect(),
-                deletes: deletes.iter().cloned().collect(),
+                deletes: deletes.iter().cloned().chain(moved).collect(),
             };
             // Refused, the connection is gone and start has said so:
             // nothing is applied here that the server does not have.

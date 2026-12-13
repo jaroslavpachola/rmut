@@ -5468,3 +5468,107 @@ fn a_switch_brings_its_folder_back_opened() {
     assert_eq!(subjects, ["over there", "and another"]);
     f.session.backend = crate::Backend::Maildir;
 }
+
+// ---- R155: what the review of R150 to R154 found
+
+/// The session's mailbox behind a server answered by hand, as
+/// imap:test/INBOX, with $trash in the same account.
+fn imap_with_trash(
+    subjects: &[&str],
+) -> (
+    Fixture,
+    std::sync::mpsc::Receiver<crate::Job>,
+    std::sync::mpsc::Sender<anyhow::Result<crate::Done>>,
+) {
+    let mut config = Config::default();
+    config.mail.trash = Some("imap:test/Trash".into());
+    let mut f = Fixture::with_config(subjects, config);
+    let facts = crate::Facts {
+        spec: "imap:test/INBOX".into(),
+        account: rmut_core::config::Account::new("test", "jane"),
+        mailbox: "INBOX".into(),
+        cache: f.session.dir.clone(),
+        pending_backfill: Vec::new(),
+    };
+    let (imap, asked, answer) = crate::Imap::by_hand(facts);
+    f.session.backend = crate::Backend::Imap {
+        imap: Box::new(imap),
+        idle: None,
+        backfill: None,
+    };
+    f.session.title = "imap:test/INBOX".into();
+    (f, asked, answer)
+}
+
+fn path_of(f: &Fixture, subject: &str) -> PathBuf {
+    f.session
+        .msgs
+        .iter()
+        .find(|m| m.env.subject == subject)
+        .map(|m| m.env.file.path.clone())
+        .unwrap()
+}
+
+/// A purge of nothing but purge-message's marks has nothing for the
+/// trash: no move of an empty set (`UID MOVE  "Trash"`, which the
+/// server refuses, and the purge with it), straight to the sync.
+#[test]
+fn a_purge_of_only_purged_messages_files_nothing_in_the_trash() {
+    let (mut f, asked, answer) = imap_with_trash(&["purged", "kept"]);
+    f.select("purged");
+    f.session.run_function(Function::PurgeMessage, false, 10);
+    let purged = path_of(&f, "purged");
+    f.session.sync(true);
+    match asked.try_recv() {
+        Ok(crate::Job::Sync { deletes, .. }) => assert_eq!(deletes, [purged]),
+        Ok(other) => panic!("asked for {} first", other.what()),
+        Err(err) => panic!("nothing asked: {err}"),
+    }
+    answer.send(Ok(crate::Done::Nothing)).unwrap();
+    f.session.poll_network();
+    assert_eq!(f.subjects(), ["kept"]);
+    f.session.backend = crate::Backend::Maildir;
+}
+
+/// After a UID MOVE the trashed messages are gone from the folder
+/// already: the purge asks only for the rest (here the one that
+/// bypasses the trash), and no plain EXPUNGE goes out for what was
+/// moved, while the local copies of both go. After a UID COPY the
+/// purge deletes them all.
+#[test]
+fn a_purge_after_a_move_does_not_delete_the_moved_again() {
+    for moved in [true, false] {
+        let (mut f, asked, answer) = imap_with_trash(&["trashed", "purged", "kept"]);
+        f.select("trashed");
+        f.session.run_function(Function::Delete, false, 10);
+        f.select("purged");
+        f.session.run_function(Function::PurgeMessage, false, 10);
+        let (trashed, purged) = (path_of(&f, "trashed"), path_of(&f, "purged"));
+        f.session.sync(true);
+        match asked.try_recv() {
+            Ok(crate::Job::CopyToFolder { paths, mailbox }) => {
+                assert_eq!(paths, std::slice::from_ref(&trashed));
+                assert_eq!(mailbox, "Trash");
+            }
+            _ => panic!("no copy to the trash"),
+        }
+        answer.send(Ok(crate::Done::Moved(moved))).unwrap();
+        f.session.poll_network();
+        match asked.try_recv() {
+            Ok(crate::Job::Sync { mut deletes, .. }) => {
+                deletes.sort();
+                let mut want = match moved {
+                    true => vec![purged.clone()],
+                    false => vec![trashed.clone(), purged.clone()],
+                };
+                want.sort();
+                assert_eq!(deletes, want, "moved: {moved}");
+            }
+            _ => panic!("no sync after the trash"),
+        }
+        answer.send(Ok(crate::Done::Nothing)).unwrap();
+        f.session.poll_network();
+        assert_eq!(f.subjects(), ["kept"], "moved: {moved}");
+        f.session.backend = crate::Backend::Maildir;
+    }
+}
