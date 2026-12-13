@@ -4839,7 +4839,27 @@ was checked in the terminal against a slow fake server and works.
       debug TOML parse of that cache went from about 5 s to 1.4 s
       (serde's derived code is compiled in rmut-core, unoptimized).
       Only a build from the checkout reads the profile.
-- [ ] The header cache in a format of rmut's own
+- [x] The header cache in a format of rmut's own
+      Done: `hdrcache` writes `<maildir>.hdr`, a length-prefixed
+      binary behind a magic that carries its layout's version, in
+      place of `<maildir>.toml`; reading it checks every length
+      against what is left and bounds every count by it before
+      allocating, and a file cut short, flipped, with trailing bytes,
+      claiming 4 GB of string, or in the old TOML reads as no cache
+      and is rebuilt. A hit moves the entry's strings into the
+      envelope instead of copying them; a rewrite builds the entries
+      back from the envelopes. The TOML beside a new cache is removed,
+      and the weekly sweep removes any left. On the 82,000-message
+      copy: the open 1.28 s to 0.58 s in release, 5.8 s to 1.2 s in
+      the debug build, the file 32 MB to 23 MB; the first open after
+      the update parses every message once to build it (5.8 s there).
+      What is left is listing the files (0.23 s) and a second stat of
+      each in `key_of` (0.17 s), which `maildir::scan` already made
+      but keeps only the name's `,S=` size from; passing the length
+      through means a field on the public `MailFile`, 13 places
+      building one. Tests: a cache written now starts with the magic
+      (fails on the old code), every field round-trips, damage is
+      rebuilt, and the old TOML goes.
 - [ ] A switch opens the new folder off the UI thread
 
 ## R152: the IMAP extensions a purge needs (done, 2.49.0; asked for 2026-12-13)

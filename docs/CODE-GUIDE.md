@@ -132,15 +132,13 @@ next.outbox = mem::take(&mut self.outbox);
 The header cache shows `Option` combinators replacing four levels of `match` (`crates/rmut-core/src/hdrcache.rs:137`):
 
 ```rust
-let mut cached: HashMap<String, Entry> = std::fs::read_to_string(cache_file)
-    .ok()
-    .and_then(|text| toml::from_str::<CacheFile>(&text).ok())
+let mut cached: HashMap<String, Entry> = read_cache(cache_file)
     .filter(|c| c.decoder == DECODER)
     .map(|c| c.entries.into_iter().map(|e| (e.key.clone(), e)).collect())
     .unwrap_or_default();
 ```
 
-A missing file, a corrupt file and an outdated format all collapse into "start with an empty cache", which is exactly the intent.
+A missing file, a corrupt file and an outdated format all collapse into "start with an empty cache", which is exactly the intent. (Since R153 the file is rmut's own length-prefixed binary rather than TOML, and `decode` is the same idea inside: every read a checked `Option`, so a damaged file ends in `None`.)
 
 An `Option` is also an iterator of zero or one items, so you can chain it onto a list (`crates/rmut-session/src/lib.rs:695`):
 

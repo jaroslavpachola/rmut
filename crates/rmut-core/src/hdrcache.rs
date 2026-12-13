@@ -4,23 +4,25 @@
 //! name plus its byte length, so only new or changed files are parsed.
 //! Flag renames keep the key; a partial IMAP cache file gaining its
 //! body changes length and re-parses.
+//!
+//! The file is rmut's own binary (R153), not TOML: on a folder of
+//! 82,000 messages the TOML parse alone took 0.72 s of a 1.3 s open.
+//! It is read as hostile input all the same: every length is checked
+//! against what is left, and anything that does not read cleanly is
+//! no cache at all, rebuilt from the messages.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
 
 use crate::maildir::{self, MailFile};
 use crate::message::{self, Envelope};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
     key: String,
     from: String,
-    /// Absent in pre-1.24 caches; those entries just match `~f`
-    /// against the short form until the file is re-parsed.
-    #[serde(default)]
     from_full: String,
     subject: String,
     date: i64,
@@ -30,17 +32,8 @@ struct Entry {
     cc: Vec<String>,
     lines: Option<usize>,
     list: Option<String>,
-    /// Absent in pre-1.64 caches; those entries have no label until
-    /// the file is re-parsed.
-    #[serde(default)]
     label: Option<String>,
-    /// Absent in pre-1.83 caches; those entries lose the break-thread
-    /// marker until the file is re-parsed, which a rewrite forces
-    /// anyway (the key carries the length).
-    #[serde(default)]
     broken: bool,
-    /// Absent in caches before decoder 2, which are rebuilt whole.
-    #[serde(default)]
     attachments: bool,
 }
 
@@ -53,14 +46,15 @@ struct Entry {
 /// an older entry would report false for every message.
 const DECODER: u32 = 2;
 
-#[derive(Serialize, Deserialize, Default)]
+/// The first bytes of a cache file: what it is, and in its last byte
+/// the layout's version, so a layout that changes reads as no cache.
+const MAGIC: &[u8; 8] = b"rmuthdr\x01";
+
+#[derive(Debug, Default, PartialEq, Eq)]
 struct CacheFile {
-    #[serde(default)]
     decoder: u32,
     /// The mirrored maildir, so `sweep` can drop caches of vanished
-    /// mailboxes (absent in pre-1.30 files, which age out on
-    /// their next rewrite).
-    #[serde(default)]
+    /// mailboxes.
     dir: String,
     entries: Vec<Entry>,
 }
@@ -85,7 +79,9 @@ impl Entry {
         }
     }
 
-    fn to_envelope(&self, file: MailFile) -> Envelope {
+    /// The envelope, the entry's strings moved into it rather than
+    /// copied: a hit costs no allocation of its own.
+    fn into_envelope(self, file: MailFile) -> Envelope {
         // The display fields go through one_line on the way out as
         // well as in: a cache written before rmut cleaned tabs out of
         // headers would otherwise keep serving them, and no length
@@ -96,11 +92,11 @@ impl Entry {
             from_full: message::one_line(&self.from_full),
             subject: message::one_line(&self.subject),
             date: self.date,
-            msg_id: self.msg_id.clone(),
-            references: self.references.clone(),
+            msg_id: self.msg_id,
+            references: self.references,
             tagged: false,
-            to: self.to.clone(),
-            cc: self.cc.clone(),
+            to: self.to,
+            cc: self.cc,
             lines: self.lines,
             list: self.list.as_deref().map(message::one_line),
             label: self.label.as_deref().map(message::one_line),
@@ -108,6 +104,221 @@ impl Entry {
             attachments: self.attachments,
         }
     }
+}
+
+// ---- the file's layout ----
+//
+// MAGIC, then the decoder (u32), the maildir (a string), the count of
+// entries (u32) and the entries, nothing after them. Numbers are
+// little-endian; a string is its length (u32) and its UTF-8 bytes; an
+// optional value is a byte, 0 or 1, and the value after a 1; a list is
+// its count (u32) and its strings. An entry is its key, from,
+// from_full, subject, date (i64), msg_id, references, to, cc, lines
+// (an optional u64), list, label, and a byte of flags: 1 broken, 2
+// attachments.
+
+fn put_u32(out: &mut Vec<u8>, n: u32) {
+    out.extend_from_slice(&n.to_le_bytes());
+}
+
+/// A length as the file keeps it. Nothing in a header comes near four
+/// gigabytes; one that did is written as no cache rather than wrapped.
+fn put_len(out: &mut Vec<u8>, n: usize) -> Option<()> {
+    put_u32(out, u32::try_from(n).ok()?);
+    Some(())
+}
+
+fn put_str(out: &mut Vec<u8>, text: &str) -> Option<()> {
+    put_len(out, text.len())?;
+    out.extend_from_slice(text.as_bytes());
+    Some(())
+}
+
+fn put_opt(out: &mut Vec<u8>, text: Option<&str>) -> Option<()> {
+    match text {
+        Some(text) => {
+            out.push(1);
+            put_str(out, text)
+        }
+        None => {
+            out.push(0);
+            Some(())
+        }
+    }
+}
+
+fn put_strs(out: &mut Vec<u8>, items: &[String]) -> Option<()> {
+    put_len(out, items.len())?;
+    for item in items {
+        put_str(out, item)?;
+    }
+    Some(())
+}
+
+fn encode_entry(out: &mut Vec<u8>, e: &Entry) -> Option<()> {
+    put_str(out, &e.key)?;
+    put_str(out, &e.from)?;
+    put_str(out, &e.from_full)?;
+    put_str(out, &e.subject)?;
+    out.extend_from_slice(&e.date.to_le_bytes());
+    put_opt(out, e.msg_id.as_deref())?;
+    put_strs(out, &e.references)?;
+    put_strs(out, &e.to)?;
+    put_strs(out, &e.cc)?;
+    match e.lines {
+        Some(lines) => {
+            out.push(1);
+            out.extend_from_slice(&u64::try_from(lines).ok()?.to_le_bytes());
+        }
+        None => out.push(0),
+    }
+    put_opt(out, e.list.as_deref())?;
+    put_opt(out, e.label.as_deref())?;
+    out.push(u8::from(e.broken) | (u8::from(e.attachments) << 1));
+    Some(())
+}
+
+/// The file's bytes; empty when something would not fit the layout,
+/// which the next open reads as no cache.
+fn encode(cache: &CacheFile) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(MAGIC);
+    put_u32(&mut out, cache.decoder);
+    let whole = put_str(&mut out, &cache.dir)
+        .and_then(|()| put_len(&mut out, cache.entries.len()))
+        .and_then(|()| {
+            cache
+                .entries
+                .iter()
+                .try_for_each(|e| encode_entry(&mut out, e))
+        });
+    match whole {
+        Some(()) => out,
+        None => Vec::new(),
+    }
+}
+
+/// A cursor over the file's bytes: every read is checked against what
+/// is left, so a damaged file ends in None and never past its end.
+struct Reader<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let (head, rest) = self.rest.split_at_checked(n)?;
+        self.rest = rest;
+        Some(head)
+    }
+
+    fn u8(&mut self) -> Option<u8> {
+        self.take(1).map(|b| b[0])
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
+    }
+
+    fn u64(&mut self) -> Option<u64> {
+        Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
+    }
+
+    fn i64(&mut self) -> Option<i64> {
+        Some(i64::from_le_bytes(self.take(8)?.try_into().ok()?))
+    }
+
+    fn str(&mut self) -> Option<String> {
+        let len = usize::try_from(self.u32()?).ok()?;
+        let bytes = self.take(len)?;
+        String::from_utf8(bytes.to_vec()).ok()
+    }
+
+    fn present(&mut self) -> Option<bool> {
+        match self.u8()? {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        }
+    }
+
+    fn opt(&mut self) -> Option<Option<String>> {
+        match self.present()? {
+            true => self.str().map(Some),
+            false => Some(None),
+        }
+    }
+
+    /// A count of things each at least `least` bytes long: one the
+    /// rest of the file cannot hold is damage, found before anything
+    /// is allocated for it.
+    fn count(&mut self, least: usize) -> Option<usize> {
+        let n = usize::try_from(self.u32()?).ok()?;
+        (n <= self.rest.len() / least).then_some(n)
+    }
+
+    fn strs(&mut self) -> Option<Vec<String>> {
+        let n = self.count(4)?;
+        (0..n).map(|_| self.str()).collect()
+    }
+
+    fn entry(&mut self) -> Option<Entry> {
+        Some(Entry {
+            key: self.str()?,
+            from: self.str()?,
+            from_full: self.str()?,
+            subject: self.str()?,
+            date: self.i64()?,
+            msg_id: self.opt()?,
+            references: self.strs()?,
+            to: self.strs()?,
+            cc: self.strs()?,
+            lines: match self.present()? {
+                true => Some(usize::try_from(self.u64()?).ok()?),
+                false => None,
+            },
+            list: self.opt()?,
+            label: self.opt()?,
+            broken: false,
+            attachments: false,
+        })
+        .and_then(|mut e| {
+            let flags = self.u8()?;
+            (flags & !3 == 0).then_some(())?;
+            e.broken = flags & 1 != 0;
+            e.attachments = flags & 2 != 0;
+            Some(e)
+        })
+    }
+}
+
+/// The cache in `bytes`, or None for anything but a whole, clean file
+/// of this layout.
+fn decode(bytes: &[u8]) -> Option<CacheFile> {
+    let mut r = Reader { rest: bytes };
+    (r.take(MAGIC.len())? == MAGIC).then_some(())?;
+    let decoder = r.u32()?;
+    let dir = r.str()?;
+    // The smallest entry: four empty strings, the date, three empty
+    // lists, five absent options' bytes and the flags.
+    const LEAST: usize = 4 * 4 + 8 + 3 * 4 + 3 + 1 + 1;
+    let n = r.count(LEAST)?;
+    let entries = (0..n).map(|_| r.entry()).collect::<Option<Vec<_>>>()?;
+    r.rest.is_empty().then_some(CacheFile {
+        decoder,
+        dir,
+        entries,
+    })
+}
+
+fn read_cache(path: &Path) -> Option<CacheFile> {
+    decode(&std::fs::read(path).ok()?)
+}
+
+fn write_cache(path: &Path, cache: &CacheFile) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = crate::scratch::save_private(path, &encode(cache));
 }
 
 /// Cache identity of one message file: the base name (immutable in
@@ -122,15 +333,20 @@ fn key_of(file: &MailFile) -> Option<String> {
     Some(format!("{base}\u{1}{len}"))
 }
 
-/// The cache file of the maildir `dir`, under the cache base `base`.
-fn cache_path(dir: &Path, base: &Path) -> PathBuf {
+/// The cache file's name for the maildir `dir`, without its extension.
+fn cache_stem(dir: &Path) -> String {
     let abs = dir
         .canonicalize()
         .unwrap_or_else(|_| dir.to_path_buf())
         .display()
         .to_string();
+    crate::remote::sanitize(&abs)
+}
+
+/// The cache file of the maildir `dir`, under the cache base `base`.
+fn cache_path(dir: &Path, base: &Path) -> PathBuf {
     base.join("headers")
-        .join(format!("{}.toml", crate::remote::sanitize(&abs)))
+        .join(format!("{}.hdr", cache_stem(dir)))
 }
 
 /// Envelopes for every message in the maildir, parsing only the files
@@ -138,35 +354,42 @@ fn cache_path(dir: &Path, base: &Path) -> PathBuf {
 /// anything changed. Returns (envelopes, unreadable count).
 /// The cache lives under `base` (`Config::cache_base`).
 pub fn load_envelopes(dir: &Path, base: &Path) -> Result<(Vec<Envelope>, usize)> {
-    load_envelopes_at(dir, &cache_path(dir, base))
+    let path = cache_path(dir, base);
+    let loaded = load_envelopes_at(dir, &path)?;
+    // The TOML an older rmut kept under the same name only sits there
+    // once this one is written.
+    if path.exists() {
+        let _ = std::fs::remove_file(path.with_extension("toml"));
+    }
+    Ok(loaded)
 }
 
 fn load_envelopes_at(dir: &Path, cache_file: &Path) -> Result<(Vec<Envelope>, usize)> {
-    let mut cached: HashMap<String, Entry> = std::fs::read_to_string(cache_file)
-        .ok()
-        .and_then(|text| toml::from_str::<CacheFile>(&text).ok())
+    let mut cached: HashMap<String, Entry> = read_cache(cache_file)
         .filter(|c| c.decoder == DECODER)
         .map(|c| c.entries.into_iter().map(|e| (e.key.clone(), e)).collect())
         .unwrap_or_default();
+    let stale_at_start = cached.len();
     let mut envelopes = Vec::new();
-    let mut fresh: Vec<Entry> = Vec::new();
+    // Each envelope's key, kept beside it, so a rewrite can build the
+    // entries back from the envelopes the hits were moved into.
+    let mut keys: Vec<Option<String>> = Vec::new();
     let mut skipped = 0usize;
     let mut misses = 0usize;
-    let stale_at_start = cached.len();
+    let mut hits = 0usize;
     for file in maildir::scan(dir)? {
         let key = key_of(&file);
         match key.as_ref().and_then(|k| cached.remove(k)) {
             Some(entry) => {
-                envelopes.push(entry.to_envelope(file));
-                fresh.push(entry);
+                hits += 1;
+                envelopes.push(entry.into_envelope(file));
+                keys.push(key);
             }
             None => match message::envelope(file) {
                 Ok(env) => {
                     misses += 1;
-                    if let Some(key) = key {
-                        fresh.push(Entry::from_envelope(&env, key));
-                    }
                     envelopes.push(env);
+                    keys.push(key);
                 }
                 Err(_) => skipped += 1,
             },
@@ -174,18 +397,20 @@ fn load_envelopes_at(dir: &Path, cache_file: &Path) -> Result<(Vec<Envelope>, us
     }
     // Rewrite when something was parsed anew or entries went stale;
     // an unchanged mailbox costs no write.
-    if misses > 0 || fresh.len() != stale_at_start || !cached.is_empty() {
-        if let Some(parent) = cache_file.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let out = CacheFile {
-            decoder: DECODER,
-            dir: dir.display().to_string(),
-            entries: fresh,
-        };
-        if let Ok(text) = toml::to_string(&out) {
-            let _ = crate::scratch::save_private(cache_file, text.as_bytes());
-        }
+    if misses > 0 || hits != stale_at_start {
+        let entries = envelopes
+            .iter()
+            .zip(&keys)
+            .filter_map(|(env, key)| Some(Entry::from_envelope(env, key.clone()?)))
+            .collect();
+        write_cache(
+            cache_file,
+            &CacheFile {
+                decoder: DECODER,
+                dir: dir.display().to_string(),
+                entries,
+            },
+        );
     }
     Ok((envelopes, skipped))
 }
@@ -200,10 +425,7 @@ pub fn remember_subject(dir: &Path, base: &Path, file: &MailFile, subject: &str)
 }
 
 fn remember_subject_at(cache_file: &Path, file: &MailFile, subject: &str) {
-    let Some(mut cache) = std::fs::read_to_string(cache_file)
-        .ok()
-        .and_then(|text| toml::from_str::<CacheFile>(&text).ok())
-    else {
+    let Some(mut cache) = read_cache(cache_file) else {
         return;
     };
     let Some(key) = key_of(file) else {
@@ -216,13 +438,12 @@ fn remember_subject_at(cache_file: &Path, file: &MailFile, subject: &str) {
         return;
     }
     entry.subject = subject.to_string();
-    if let Ok(text) = toml::to_string(&cache) {
-        let _ = crate::scratch::save_private(cache_file, text.as_bytes());
-    }
+    write_cache(cache_file, &cache);
 }
 
-/// Drop header caches of maildirs that no longer exist. Rate-limited
-/// by a marker file, so callers can just invoke it at startup.
+/// Drop header caches of maildirs that no longer exist, and the TOML
+/// caches of rmut before R153, which nothing reads. Rate-limited by a
+/// marker file, so callers can just invoke it at startup.
 pub fn sweep() {
     sweep_at(&crate::remote::cache_base().join("headers"))
 }
@@ -243,16 +464,17 @@ fn sweep_at(headers: &Path) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("toml") {
-            continue;
-        }
-        let dir = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| toml::from_str::<CacheFile>(&text).ok())
-            .map(|c| c.dir)
-            .unwrap_or_default();
-        if !dir.is_empty() && !Path::new(&dir).join("cur").is_dir() {
-            let _ = std::fs::remove_file(&path);
+        match path.extension().and_then(|e| e.to_str()) {
+            Some("toml") => {
+                let _ = std::fs::remove_file(&path);
+            }
+            Some("hdr") => {
+                let dir = read_cache(&path).map(|c| c.dir).unwrap_or_default();
+                if !dir.is_empty() && !Path::new(&dir).join("cur").is_dir() {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+            _ => {}
         }
     }
     let _ = std::fs::write(&marker, "swept\n");
@@ -272,19 +494,23 @@ mod tests {
             std::fs::create_dir_all(md.join(sub)).unwrap();
         }
         write_msg(&md.join("cur"), "1.host:2,S", "live");
-        load_envelopes_at(&md, &headers.join("live.toml")).unwrap();
-        let gone = format!(
-            "dir = \"{}\"\nentries = []\n",
-            tmp.path().join("gone").display()
-        );
-        std::fs::write(headers.join("gone.toml"), &gone).unwrap();
+        load_envelopes_at(&md, &headers.join("live.hdr")).unwrap();
+        let gone = encode(&CacheFile {
+            decoder: DECODER,
+            dir: tmp.path().join("gone").display().to_string(),
+            entries: Vec::new(),
+        });
+        std::fs::write(headers.join("gone.hdr"), &gone).unwrap();
+        // A cache in the TOML of rmut before 2.50, superseded whole.
+        std::fs::write(headers.join("old.toml"), "entries = []\n").unwrap();
         sweep_at(&headers);
-        assert!(headers.join("live.toml").exists());
-        assert!(!headers.join("gone.toml").exists());
+        assert!(headers.join("live.hdr").exists());
+        assert!(!headers.join("gone.hdr").exists());
+        assert!(!headers.join("old.toml").exists());
         // The marker rate-limits: a fresh sweep leaves things alone.
-        std::fs::write(headers.join("gone.toml"), &gone).unwrap();
+        std::fs::write(headers.join("gone.hdr"), &gone).unwrap();
         sweep_at(&headers);
-        assert!(headers.join("gone.toml").exists());
+        assert!(headers.join("gone.hdr").exists());
     }
 
     #[test]
@@ -361,19 +587,16 @@ mod tests {
             std::fs::create_dir_all(md.join(sub)).unwrap();
         }
         write_msg(&md.join("cur"), "1.host:2,S", "=?utf-8?Q?Nov=C3=BD_?=text");
-        let cache = tmp.path().join("headers.toml");
+        let cache = tmp.path().join("headers.hdr");
         load_envelopes_at(&md, &cache).unwrap();
-        // What an older rmut left: the same key, the word undecoded,
-        // and no decoder field.
-        let text = std::fs::read_to_string(&cache).unwrap();
-        let old = text
-            .replace(&format!("decoder = {DECODER}\n"), "")
-            .replace("Nový text", "=?utf-8?Q?Nov=C3=BD_?=text");
-        std::fs::write(&cache, old).unwrap();
+        // What an older decoder left: the same key, the word undecoded.
+        let mut old = read_cache(&cache).unwrap();
+        old.decoder = DECODER - 1;
+        old.entries[0].subject = "=?utf-8?Q?Nov=C3=BD_?=text".into();
+        std::fs::write(&cache, encode(&old)).unwrap();
         let (envs, _) = load_envelopes_at(&md, &cache).unwrap();
         assert_eq!(envs[0].subject, "Nový text");
-        let text = std::fs::read_to_string(&cache).unwrap();
-        assert!(text.contains(&format!("decoder = {DECODER}")), "{text}");
+        assert_eq!(read_cache(&cache).unwrap().decoder, DECODER);
     }
 
     #[test]
@@ -385,7 +608,7 @@ mod tests {
         }
         write_msg(&md.join("cur"), "1.host:2,S", "one");
         write_msg(&md.join("cur"), "2.host:2,S", "two");
-        let cache = tmp.path().join("headers.toml");
+        let cache = tmp.path().join("headers.hdr");
         load_envelopes_at(&md, &cache).unwrap();
         std::fs::remove_file(md.join("cur/2.host:2,S")).unwrap();
         write_msg(&md.join("new"), "3.host", "three");
@@ -394,7 +617,137 @@ mod tests {
         assert_eq!(envs.len(), 2);
         assert!(subjects.contains(&"one") && subjects.contains(&"three"));
         // The pruned entry is gone from the cache file too.
-        let text = std::fs::read_to_string(&cache).unwrap();
-        assert!(!text.contains("two"), "{text}");
+        let left: Vec<String> = read_cache(&cache)
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|e| e.subject)
+            .collect();
+        assert_eq!(left.len(), 2, "{left:?}");
+        assert!(!left.contains(&"two".to_string()), "{left:?}");
+    }
+
+    fn maildir_in(tmp: &Path) -> PathBuf {
+        let md = tmp.join("md");
+        for sub in ["cur", "new", "tmp"] {
+            std::fs::create_dir_all(md.join(sub)).unwrap();
+        }
+        md
+    }
+
+    /// R153: the cache is rmut's own binary, not TOML, whose parse
+    /// alone took 0.72 s of a 1.3 s open on an 82,000-message folder.
+    #[test]
+    fn a_cache_written_now_is_rmuts_own_binary() {
+        let tmp = tempfile::tempdir().unwrap();
+        let md = maildir_in(tmp.path());
+        write_msg(&md.join("cur"), "1.host:2,S", "one");
+        let cache = tmp.path().join("c.hdr");
+        load_envelopes_at(&md, &cache).unwrap();
+        let bytes = std::fs::read(&cache).unwrap();
+        assert!(
+            bytes.starts_with(MAGIC),
+            "{:?}",
+            &bytes[..bytes.len().min(16)]
+        );
+    }
+
+    /// Every field an envelope keeps comes back as it went in, the
+    /// empty and the absent ones too.
+    #[test]
+    fn every_field_comes_back_from_the_cache() {
+        let full = Entry {
+            key: "1.host\u{1}120".into(),
+            from: "Jane Doe".into(),
+            from_full: "Jane Doe <jane@example.com>".into(),
+            subject: "Schůzka zítra 🙂".into(),
+            date: -86_400,
+            msg_id: Some("<a@example.com>".into()),
+            references: vec!["<r1@example.com>".into(), "<r2@example.com>".into()],
+            to: vec!["sam@example.com".into()],
+            cc: vec!["alex@example.com".into(), String::new()],
+            lines: Some(42),
+            list: Some("dev.example.com".into()),
+            label: Some("work".into()),
+            broken: true,
+            attachments: true,
+        };
+        let bare = Entry {
+            key: "2.host\u{1}7".into(),
+            from: String::new(),
+            from_full: String::new(),
+            subject: String::new(),
+            date: 0,
+            msg_id: None,
+            references: Vec::new(),
+            to: Vec::new(),
+            cc: Vec::new(),
+            lines: None,
+            list: None,
+            label: None,
+            broken: false,
+            attachments: false,
+        };
+        let cache = CacheFile {
+            decoder: DECODER,
+            dir: "/home/jane/Mail/inbox".into(),
+            entries: vec![full, bare],
+        };
+        assert_eq!(decode(&encode(&cache)), Some(cache));
+    }
+
+    /// The cache is a file on disk like any other input: cut short,
+    /// flipped, claiming four gigabytes of string, or left by an older
+    /// rmut, it reads as no cache, and the open parses the messages
+    /// and writes a good one, with nothing allocated past the file.
+    #[test]
+    fn a_damaged_cache_is_rebuilt_not_trusted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let md = maildir_in(tmp.path());
+        write_msg(&md.join("cur"), "1.host:2,S", "the right one");
+        let cache = tmp.path().join("c.hdr");
+        load_envelopes_at(&md, &cache).unwrap();
+        let good = std::fs::read(&cache).unwrap();
+        let mut huge = good[..MAGIC.len() + 4].to_vec();
+        huge.extend_from_slice(&u32::MAX.to_le_bytes());
+        let mut trailing = good.clone();
+        trailing.push(0);
+        let mut flipped = good.clone();
+        let last = flipped.len() - 1;
+        flipped[last] ^= 0xff;
+        let damaged: Vec<Vec<u8>> = vec![
+            good[..good.len() / 2].to_vec(),
+            huge,
+            trailing,
+            flipped,
+            b"decoder = 2\nentries = []\n".to_vec(),
+            Vec::new(),
+        ];
+        for bytes in damaged {
+            assert_eq!(decode(&bytes), None, "{bytes:?}");
+            std::fs::write(&cache, &bytes).unwrap();
+            let (envs, skipped) = load_envelopes_at(&md, &cache).unwrap();
+            assert_eq!((envs.len(), skipped), (1, 0));
+            assert_eq!(envs[0].subject, "the right one");
+            assert_eq!(std::fs::read(&cache).unwrap(), good, "rewritten whole");
+        }
+    }
+
+    /// The TOML cache an older rmut kept beside the maildir's name
+    /// goes once the new one is written: it would only sit there.
+    #[test]
+    fn the_old_toml_cache_goes_when_the_new_one_is_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let md = maildir_in(tmp.path());
+        write_msg(&md.join("cur"), "1.host:2,S", "one");
+        let base = tmp.path().join("cache");
+        let new = cache_path(&md, &base);
+        let old = new.with_extension("toml");
+        std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+        std::fs::write(&old, "entries = []\n").unwrap();
+        let (envs, _) = load_envelopes(&md, &base).unwrap();
+        assert_eq!(envs.len(), 1);
+        assert!(new.exists());
+        assert!(!old.exists());
     }
 }
