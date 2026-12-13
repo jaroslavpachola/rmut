@@ -4820,7 +4820,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R154: a big folder's first open on a spinning disk (done, unreleased; found 2026-12-13)
+## R154: a big folder's first open on a spinning disk (done, 2.49.2; found 2026-12-13)
 
 Goal: after 2.49.1 the window, switching to an 82,000-message IMAP
 folder, ran its busy bar for many minutes; Ctrl+G said "aborted" and

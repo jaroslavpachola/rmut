@@ -5,6 +5,19 @@ use rmut. The window's help shows the latest of these as its "What's
 new" page. The roadmap, the rounds and their checklists live in
 `docs/PLAN.md`; releases before 2.1.0 are told there, round by round.
 
+## 2.49.2 (released 2026-12-13)
+
+- The first open of a big IMAP folder after 2.49.1 reads every
+  message's headers once to build the new cache. rmut now reads the
+  files in the order they lie on the disk, as mutt does, instead of
+  seeking for each one, which matters most on a spinning disk.
+- While that read runs, the footer counts the messages ("reading
+  message headers... 12000/82000") instead of showing a bar with no
+  end.
+- Ctrl+G gives up on it and leaves you in the folder you were in, and
+  quitting no longer waits for it to finish. What was read is kept, so
+  the next open carries on from there instead of starting over.
+
 ## 2.49.1 (released 2026-12-13)
 
 - Switching to a big IMAP folder no longer freezes the window: the
