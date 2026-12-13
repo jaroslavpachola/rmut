@@ -4820,7 +4820,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R155: what a review of R150 to R154 found (done, unreleased; found 2026-12-13)
+## R155: what a review of R150 to R154 found (done, 2.49.3; found 2026-12-13)
 
 Goal: a review of 2.48.1 to 2.49.2 handed over four findings: two in
 the IMAP trash step of a purge, two in the header cache's disk work.

@@ -5,6 +5,20 @@ use rmut. The window's help shows the latest of these as its "What's
 new" page. The roadmap, the rounds and their checklists live in
 `docs/PLAN.md`; releases before 2.1.0 are told there, round by round.
 
+## 2.49.3 (released 2026-12-13)
+
+- Purging into an IMAP trash no longer fails when every deleted
+  message was marked with purge-message: rmut sent the server an
+  empty move to the trash, which it refused, and nothing was purged.
+- After moving messages to an IMAP trash, the purge no longer deletes
+  them a second time. On a server that can move but lacks UIDPLUS,
+  that second delete also purged messages another mail program had
+  marked deleted.
+- Ctrl+G and quitting also get through the first moments of a big
+  folder's first open, while rmut is still listing its files.
+- The weekly cleanup of old header caches no longer reads each cache
+  whole just to see which folder it belongs to.
+
 ## 2.49.2 (released 2026-12-13)
 
 - The first open of a big IMAP folder after 2.49.1 reads every

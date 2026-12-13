@@ -55,7 +55,8 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   modules) done (2.48.2); R152 (the IMAP extensions a purge needs:
   UIDPLUS, MOVE) done (2.49.0); R153 (a big folder does not stop
   the window) done (2.49.1); R154 (a big folder's first open on a
-  spinning disk) done (2.49.2). No round is queued:
+  spinning disk) done (2.49.2); R155 (what a review of R150 to R154
+  found) done (2.49.3). No round is queued:
   bugs and paper cuts from daily use come first, then whatever the
   plan's "Still open" list holds.
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or
