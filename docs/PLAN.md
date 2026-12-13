@@ -4218,7 +4218,12 @@ round at a time, only as asked.
       ISPDB, DNS SRV, then guessing and probing), passwords in the
       Secret Service, OAuth by loopback redirect (Microsoft first;
       Gmail's verified client ID is policy more than code), account
-      pages in Preferences
+      pages in Preferences. A smaller first step, from the 2.48.0
+      review (2026-12-13): T7-lite, an Add account dialog that tries
+      the IMAP and SMTP login and keeps the password in the Secret
+      Service through the zbus already linked, with no ISPDB or OAuth
+      yet; setting up still means editing config.toml and a
+      password_command, the biggest step a newcomer meets
 - [ ] T8: organising (M): archive by year or month on `A`, an address
       book that collects, a rule editor over patterns and actions,
       junk by the server's spam headers
@@ -5900,6 +5905,27 @@ Easy to lose under a (done, x.y) heading:
   own, so a big folder's reconcile asks only for what changed since
   its HIGHESTMODSEQ rather than `UID FETCH 1:* (UID FLAGS)` (mutt has
   them behind $imap_condstore and $imap_qresync, off by default)
+- R150, the rest of the 2.48.0 review (2026-12-13), not taken up:
+  - The header cache (`hdrcache.rs`, `load_envelopes_at` and
+    `remember_subject_at`) reads and rewrites a folder's whole TOML
+    file on any miss, removal or decrypted subject, which on a large
+    Archive or Sent may cost a multi-megabyte parse and write per
+    arrival. Measure first (a synthetic maildir of some 50,000
+    messages, the time of one arrival); only numbers that say so
+    justify another format, behind a `DECODER` bump so old caches
+    rebuild
+  - The window's `paint.rs` has grown to 3,079 lines (both looks of
+    every screen, the menus, the pager, the quick bar) and `app.rs`
+    back to 2,111 (1,464 after R110), and the thread-local `LOOK`
+    (with its save and restore in `xterm()`) is still there, as the
+    code guide says. Split `paint.rs` into child modules and pass
+    `&Look` down as `chrome.rs` and `lists.rs` do, as the first step
+    of the next window round (T3 before all), not on its own
+  - The terminal crate has 2 unit tests: the command line's
+    `parse_args` takes an iterator and has none, so its cases fall to
+    the slower e2e suite
+  - The release workflow builds an x86_64 Linux tarball only: no
+    aarch64 Linux, no macOS (the icon and AppStream are T9's)
 - R151: the end-to-end suite's Python is not checked by `just lint`:
   a syntax error in a scenario module fails the e2e run, but nothing
   catches a name typo in a branch no scenario takes. `python3 -m
