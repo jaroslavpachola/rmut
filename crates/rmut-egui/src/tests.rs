@@ -4931,3 +4931,20 @@ fn menu_items_follow_a_rebound_key() {
         "{said:?}"
     );
 }
+
+/// The window's copies reach the desktop's clipboard: eframe is built
+/// without its default features, and without `clipboard` egui-winit
+/// keeps a copy in a string of its own, so Copy body, Ctrl+C and a
+/// copied URL went nowhere and a paste saw only rmut's own copies.
+#[test]
+fn eframe_is_built_with_the_system_clipboard() {
+    let root: toml::Table =
+        toml::from_str(include_str!("../../../Cargo.toml")).expect("root Cargo.toml");
+    let features = root["workspace"]["dependencies"]["eframe"]["features"]
+        .as_array()
+        .expect("eframe features");
+    assert!(
+        features.iter().any(|f| f.as_str() == Some("clipboard")),
+        "{features:?}"
+    );
+}

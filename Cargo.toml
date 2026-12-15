@@ -41,7 +41,9 @@ egui_extras = { version = "0.38", default-features = false, features = ["image"]
 # formats named here (png alone came in through egui_extras). All four
 # decoders are pure Rust, and the crate caps a decode's allocation.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
-eframe = { version = "0.38", default-features = false, features = ["glow", "wayland", "x11", "default_fonts", "accesskit"] }
+# clipboard: without it egui-winit keeps a copy inside the process and
+# no other program sees it (smithay-clipboard on Wayland, arboard on X11)
+eframe = { version = "0.38", default-features = false, features = ["glow", "wayland", "x11", "default_fonts", "accesskit", "clipboard"] }
 chrono = "0.4"
 mailparse = "0.19"
 regex-lite = "0.1"

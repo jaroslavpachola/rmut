@@ -4820,6 +4820,22 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R156: the window's copies reach the desktop (done, unreleased; found 2026-12-15)
+
+Goal: Copy body in the window did nothing on a GNOME/Wayland desktop.
+
+- [x] eframe built with its clipboard
+      Done: the workspace builds eframe without its default features,
+      and the list it names instead never held `clipboard`, so since
+      G2 egui-winit kept every copy in a string of its own: Copy body,
+      Ctrl+C on a selection and a copied URL reached no other program,
+      on X11 as on Wayland, and a paste saw only rmut's own copies.
+      The feature is on (smithay-clipboard on Wayland, arboard on X11;
+      six crates of the Smithay stack join the lock). The kittests
+      never saw it, as they run egui without winit. Test:
+      `eframe_is_built_with_the_system_clipboard` reads the root
+      `Cargo.toml` for the feature (fails on the old code).
+
 ## R155: what a review of R150 to R154 found (done, 2.49.3; found 2026-12-13)
 
 Goal: a review of 2.48.1 to 2.49.2 handed over four findings: two in
