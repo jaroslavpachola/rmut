@@ -5,6 +5,15 @@ use rmut. The window's help shows the latest of these as its "What's
 new" page. The roadmap, the rounds and their checklists live in
 `docs/PLAN.md`; releases before 2.1.0 are told there, round by round.
 
+## 2.51.0 (released 2026-12-15)
+
+- The attachment list shows what an attached message carries: the
+  attached message, by its subject, then its own parts under it, a
+  step in. View, save, pipe, print, copy or forward any of them like
+  any other part, decrypted when the attached message was encrypted.
+- A part inside an attached message cannot be deleted on its own;
+  delete the attached message whole.
+
 ## 2.50.0 (released 2026-12-15)
 
 - An encrypted message attached to another, such as a sent encrypted

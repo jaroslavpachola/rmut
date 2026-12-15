@@ -4820,7 +4820,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R158: the parts of an attached message (done, unreleased; found 2026-12-15)
+## R158: the parts of an attached message (done, 2.51.0; found 2026-12-15)
 
 Goal: after R157 an attached message opened, but what it carried (a
 file of its own) could not be reached from the attachment menu.
