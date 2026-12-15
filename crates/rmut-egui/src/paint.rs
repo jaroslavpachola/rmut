@@ -1343,8 +1343,9 @@ fn draw_attach(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
                 size,
                 &crate::lists::Item {
                     icon: Some((crate::lists::mime_icon(&part.mimetype), look.accent)),
-                    title: part.filename.as_deref().unwrap_or("(inline)"),
+                    title: rmut_front::attach::part_title(part),
                     detail: &part.mimetype,
+                    indent: part.depth,
                     trailing: &size_text,
                     mark: marked.then_some((icon::TRASH, look.error, "to delete")),
                     selected: i == sel,
@@ -1353,12 +1354,13 @@ fn draw_attach(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32) {
             ),
             false => {
                 let text = format!(
-                    "{:>3} {} [{:<24}] {:>6}  {}",
+                    "{:>3} {} [{:<24}] {:>6}  {}{}",
                     i + 1,
                     if marked { 'D' } else { ' ' },
                     part.mimetype,
                     size_text,
-                    part.filename.as_deref().unwrap_or("(inline)"),
+                    rmut_front::attach::part_tree(part),
+                    rmut_front::attach::part_title(part),
                 );
                 text_row(ui, &text, i == sel, false, size)
             }

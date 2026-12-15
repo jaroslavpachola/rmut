@@ -1040,6 +1040,74 @@ pub struct Part {
     /// Decoded size in bytes.
     pub size: usize,
     pub is_text: bool,
+    /// How many attached messages down it sits: 0 for the message's
+    /// own parts, 1 for those of a message attached to it.
+    pub depth: usize,
+    /// An attached message's Subject, to tell it by in the list.
+    pub subject: Option<String>,
+}
+
+/// How many attached messages down the attachment list (and PGP's
+/// look inside attached messages) goes. A base64 attached message
+/// hides its insides from [`parse`]'s nesting count, so the walks
+/// bound themselves.
+pub const MAX_ATTACHED: usize = 16;
+
+/// The attachment list's entries of `raw`, in order: its leaves, and
+/// after an attached message (message/rfc822) the entries of the
+/// message inside, one level down, as mutt's recvattach.c lists
+/// them. `visit` gets each with its depth and says whether to stop;
+/// the answer is whether one did. An attached message that does not
+/// parse lists nothing inside.
+fn visit_parts(
+    raw: &[u8],
+    depth: usize,
+    visit: &mut dyn FnMut(&ParsedMail, usize) -> bool,
+) -> Result<bool> {
+    let mail = parse(raw)?;
+    let mut all = Vec::new();
+    leaves(&mail, &mut all);
+    for part in all {
+        if visit(part, depth) {
+            return Ok(true);
+        }
+        if part.ctype.mimetype == "message/rfc822"
+            && depth < MAX_ATTACHED
+            && let Ok(body) = part.get_body_raw()
+            && let Ok(true) = visit_parts(&body, depth + 1, visit)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// `f` over the entry at `index`, as [`parts_in`] counts them.
+fn with_part<T>(raw: &[u8], index: usize, f: impl FnOnce(&ParsedMail) -> Result<T>) -> Result<T> {
+    let mut seen = 0;
+    let mut f = Some(f);
+    let mut out = None;
+    visit_parts(raw, 0, &mut |part, _| match seen == index {
+        true => {
+            out = f.take().map(|f| f(part));
+            true
+        }
+        false => {
+            seen += 1;
+            false
+        }
+    })?;
+    out.context("no such part")?
+}
+
+/// An attached message's Subject, decoded, on one line.
+fn attached_subject(part: &ParsedMail) -> Option<String> {
+    let body = part.get_body_raw().ok()?;
+    let (headers, _) = mailparse::parse_headers(&body).ok()?;
+    headers
+        .iter()
+        .find(|h| h.get_key().eq_ignore_ascii_case("Subject"))
+        .map(|h| one_line(&rfc2047::value(h)))
 }
 
 fn leaves<'a, 'b>(mail: &'a ParsedMail<'b>, out: &mut Vec<&'a ParsedMail<'b>>) {
@@ -1059,18 +1127,21 @@ pub fn parts(path: &Path) -> Result<Vec<Part>> {
 
 /// `parts` of a message in memory.
 pub fn parts_in(raw: &[u8]) -> Result<Vec<Part>> {
-    let mail = parse(raw).context("parsing the message")?;
     let mut all = Vec::new();
-    leaves(&mail, &mut all);
-    Ok(all
-        .iter()
-        .map(|p| Part {
+    visit_parts(raw, 0, &mut |p, depth| {
+        let rfc822 = p.ctype.mimetype == "message/rfc822";
+        all.push(Part {
             mimetype: p.ctype.mimetype.clone(),
             filename: part_filename(p),
             size: p.get_body_raw().map(|b| b.len()).unwrap_or(0),
             is_text: p.ctype.mimetype.starts_with("text/"),
-        })
-        .collect())
+            depth,
+            subject: rfc822.then(|| attached_subject(p)).flatten(),
+        });
+        false
+    })
+    .context("parsing the message")?;
+    Ok(all)
 }
 
 /// mutt's `~X` count (parse.c, count_body_parts), under the
@@ -1184,12 +1255,6 @@ fn part_filename(p: &ParsedMail) -> Option<String> {
         .map(|n| one_line(&n))
 }
 
-fn leaf_at<'a, 'b>(mail: &'a ParsedMail<'b>, index: usize) -> Result<&'a ParsedMail<'b>> {
-    let mut all = Vec::new();
-    leaves(mail, &mut all);
-    all.get(index).copied().context("no such part")
-}
-
 /// mutt's delete-entry, carried out: the message with the leaves at
 /// `indices` (as `parts` counts them) replaced by mutt's own stub for
 /// a deleted attachment, a message/external-body with access-type
@@ -1200,11 +1265,26 @@ pub fn without_parts(raw: &[u8], indices: &[usize], when: &str) -> Result<Vec<u8
     let mail = parse(raw)?;
     let mut all = Vec::new();
     leaves(&mail, &mut all);
+    // The list's entries, each with its place among the message's own
+    // leaves; one inside an attached message has none.
+    let mut tops = Vec::new();
+    visit_parts(raw, 0, &mut |_, depth| {
+        let top = tops.iter().flatten().count();
+        tops.push((depth == 0).then_some(top));
+        false
+    })?;
     let crlf = raw.windows(2).any(|w| w == b"\r\n");
     let nl = if crlf { "\r\n" } else { "\n" };
     let mut spans = Vec::new();
     for &i in indices {
-        let part = all.get(i).with_context(|| format!("no part {}", i + 1))?;
+        let top = tops.get(i).with_context(|| format!("no part {}", i + 1))?;
+        let top = top.with_context(|| {
+            format!(
+                "part {} is inside an attached message, which is not rewritten",
+                i + 1
+            )
+        })?;
+        let part = all.get(top).with_context(|| format!("no part {}", i + 1))?;
         let start = part.raw_bytes.as_ptr() as usize - raw.as_ptr() as usize;
         anyhow::ensure!(
             start > 0,
@@ -1277,8 +1357,7 @@ pub fn part_text(path: &Path, index: usize) -> Result<String> {
 
 /// `part_text` of a message in memory.
 pub fn part_text_in(raw: &[u8], index: usize) -> Result<String> {
-    let mail = parse(raw)?;
-    text_body(leaf_at(&mail, index)?)
+    with_part(raw, index, text_body)
 }
 
 /// Decoded bytes of the given leaf part (for saving to a file).
@@ -1289,8 +1368,7 @@ pub fn part_bytes(path: &Path, index: usize) -> Result<Vec<u8>> {
 
 /// `part_bytes` of a message in memory.
 pub fn part_bytes_in(raw: &[u8], index: usize) -> Result<Vec<u8>> {
-    let mail = parse(raw)?;
-    Ok(leaf_at(&mail, index)?.get_body_raw()?)
+    with_part(raw, index, |part| Ok(part.get_body_raw()?))
 }
 
 #[cfg(test)]
@@ -1835,6 +1913,91 @@ mod tests {
         .unwrap()
         .body;
         assert!(body.contains("plain version"), "{body}");
+    }
+
+    /// A forward as attachment: a note, then the attached message,
+    /// itself a text and a pdf, then a file after it; `encoding` is
+    /// the attached message's Content-Transfer-Encoding line, if any.
+    fn forwarded(encoding: &str, inner: &str) -> String {
+        format!(
+            "From: jane@example.com\r\nSubject: fwd\r\n\
+             Content-Type: multipart/mixed; boundary=\"o\"\r\n\r\n\
+             --o\r\nContent-Type: text/plain\r\n\r\nsee attached\r\n\
+             --o\r\nContent-Type: message/rfc822\r\n{encoding}\r\n{inner}\r\n\
+             --o\r\nContent-Type: text/csv; name=\"after.csv\"\r\n\r\na,b\r\n\
+             --o--\r\n"
+        )
+    }
+
+    const INNER: &str = "From: sam@example.com\r\nSubject: =?utf-8?q?the_plans?=\r\n\
+         Content-Type: multipart/mixed; boundary=\"i\"\r\n\r\n\
+         --i\r\nContent-Type: text/plain\r\n\r\ninner words\r\n\
+         --i\r\nContent-Type: application/pdf; name=\"plan.pdf\"\r\n\
+         Content-Transfer-Encoding: base64\r\n\r\nJVBERg==\r\n\
+         --i--";
+
+    /// mutt's attachment menu lists an attached message and then its
+    /// own parts one level down (recvattach.c,
+    /// mutt_generate_recvattach_list): its pdf is there to view, save
+    /// or forward, and the parts after it keep their own place.
+    #[test]
+    fn parts_list_what_an_attached_message_holds() {
+        for raw in [
+            forwarded("", INNER),
+            forwarded(
+                "Content-Transfer-Encoding: base64\r\n",
+                &crate::smtp::b64(INNER.as_bytes()),
+            ),
+        ] {
+            let raw = raw.as_bytes();
+            let parts = parts_in(raw).unwrap();
+            let shape: Vec<(&str, usize)> = parts
+                .iter()
+                .map(|p| (p.mimetype.as_str(), p.depth))
+                .collect();
+            assert_eq!(
+                shape,
+                [
+                    ("text/plain", 0),
+                    ("message/rfc822", 0),
+                    ("text/plain", 1),
+                    ("application/pdf", 1),
+                    ("text/csv", 0),
+                ]
+            );
+            assert_eq!(parts[1].subject.as_deref(), Some("the plans"));
+            assert_eq!(parts[3].filename.as_deref(), Some("plan.pdf"));
+            assert_eq!(part_text_in(raw, 2).unwrap().trim(), "inner words");
+            assert_eq!(part_bytes_in(raw, 3).unwrap(), b"%PDF");
+            assert_eq!(part_text_in(raw, 4).unwrap().trim(), "a,b");
+            assert!(part_bytes_in(raw, 1).unwrap().starts_with(b"From: sam@"));
+            assert!(part_bytes_in(raw, 5).is_err());
+        }
+    }
+
+    /// Deleting goes by the same count: a part after an attached
+    /// message is the one deleted, the attached message whole can
+    /// go, and a part inside one is refused (rewriting a message
+    /// inside a message is not done).
+    #[test]
+    fn deleting_parts_counts_past_an_attached_message() {
+        let raw = forwarded("", INNER);
+        let raw = raw.as_bytes();
+        let out = without_parts(raw, &[4], "now").unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!(
+            out.contains("x-mutt-deleted") && !out.contains("a,b"),
+            "{out}"
+        );
+        assert!(out.contains("plan.pdf"), "{out}");
+        let out = without_parts(raw, &[1], "now").unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!(!out.contains("inner words") && out.contains("a,b"), "{out}");
+        let err = without_parts(raw, &[3], "now").unwrap_err();
+        assert!(
+            format!("{err:#}").contains("inside an attached message"),
+            "{err:#}"
+        );
     }
 
     #[test]

@@ -32,6 +32,8 @@ pub struct Item<'a> {
     /// Marked for deletion: dimmed and struck through, as a deleted
     /// message in the index (R133).
     pub deleted: bool,
+    /// Levels in from the left: a part inside an attached message.
+    pub indent: usize,
 }
 
 /// The color the item's text is drawn in, and whether it is struck
@@ -109,7 +111,7 @@ pub fn item(ui: &mut egui::Ui, look: &Look, size: f32, item: &Item) -> egui::Res
         painter.rect_filled(bar, CornerRadius::same(2), look.tagged);
     }
     let mid = inner.center().y;
-    let mut x = inner.left() + 12.0;
+    let mut x = inner.left() + 12.0 + item.indent as f32 * size * 1.5;
     if let Some((glyph, color)) = item.icon
         && look.faces
     {

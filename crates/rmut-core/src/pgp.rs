@@ -464,9 +464,8 @@ pub fn classify(raw: &[u8]) -> Crypto {
 }
 
 /// How deep [`view`] opens messages attached inside attached
-/// messages. A base64 attached message hides its insides from
-/// message::parse's nesting count, so the walk bounds itself.
-const EMBEDDED_DEPTH: usize = 16;
+/// messages: as deep as the attachment list lists them.
+const EMBEDDED_DEPTH: usize = message::MAX_ATTACHED;
 
 /// Inspect a raw message; Some when it is PGP-encrypted or signed in
 /// any of its shapes (PGP/MIME encrypted, at the top or further down,

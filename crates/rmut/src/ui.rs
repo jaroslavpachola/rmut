@@ -543,12 +543,13 @@ fn draw_attach(
         .take(rows)
     {
         let text = format!(
-            "{:>3} {} [{:<24}] {:>6}  {}",
+            "{:>3} {} [{:<24}] {:>6}  {}{}",
             i + 1,
             if marked(i) { 'D' } else { ' ' },
             part.mimetype,
             humanize_size(part.size as u64),
-            part.filename.as_deref().unwrap_or("(inline)"),
+            rmut_front::attach::part_tree(part),
+            rmut_front::attach::part_title(part),
         );
         let text = format!("{text:<width$}");
         let mut style = Style::new();

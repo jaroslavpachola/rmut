@@ -4820,6 +4820,39 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R158: the parts of an attached message (done, unreleased; found 2026-12-15)
+
+Goal: after R157 an attached message opened, but what it carried (a
+file of its own) could not be reached from the attachment menu.
+
+- [x] The attachment menu lists an attached message's parts
+      Done: the menu listed the message's leaves, and mailparse leaves
+      a message/rfc822 part one, so its own parts were never there.
+      As mutt_generate_recvattach_list does, `message::parts_in` now
+      lists an attached message and then its parts one level down
+      (`Part::depth`), down to `MAX_ATTACHED` (16, which PGP's look
+      inside attached messages shares), an attached message by its
+      Subject (`Part::subject`). Every lookup by index (`part_text_in`,
+      `part_bytes_in`, hence view, save, pipe, print, copy, forward)
+      goes through the same walk (`visit_parts`, `with_part`); the
+      terminal and the classic window rows show mutt's `` `-> `` before
+      a part inside, the modern rows indent it. Found on the way: the
+      window's inline pager images paired the k-th image marker with
+      the k-th image leaf, and images inside an attached message had a
+      marker but no leaf; the walk now holds both.
+- [x] Deleting counts past them
+      Done: `without_parts` maps the list's numbering to the message's
+      own leaves, so a part after an attached message is the one
+      deleted; a part inside one is refused, at the mark
+      (`mark_part`) and in `without_parts`: the attached message whole
+      can go. mutt deletes inside one when its parent is a multipart;
+      rewriting the message inside the message is left undone.
+      Tests: core lists, reads and deletes past an attached message
+      (identity and base64), a session test lists and reads a
+      decrypted one and refuses the mark, the front's tree and title,
+      `scenario_pgp_attached_message` and the kittest (failing on the
+      old code).
+
 ## R157: an encrypted message attached to another opens (done, 2.50.0; found 2026-12-15)
 
 Goal: an encrypted message sent a while ago, attached to another

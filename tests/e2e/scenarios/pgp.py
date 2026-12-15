@@ -242,8 +242,9 @@ def scenario_pgp_nested(tmp):
 def scenario_pgp_attached_message(tmp):
     """2.50.0: an encrypted message forwarded as an attachment (a
     message/rfc822 part) is decrypted where it stands, as mutt's
-    message_handler does, and Enter on it in the attachment menu
-    shows it as a message, not its source."""
+    message_handler does; Enter on it in the attachment menu shows it
+    as a message, not its source, and the menu lists its own parts
+    under it."""
     md = make_maildir(tmp, "md")
     write_msgs(md, ["jane"])
     with open(os.path.join(md, "cur", "1751900000.7.host:2,S"), "w") as f:
@@ -285,11 +286,18 @@ def scenario_pgp_attached_message(tmp):
     r.expect("PGP: attached message: decrypted", "see attached",
              "Subject: the sealed original", "the forwarded secret")
     r.keys(b"v")
-    r.expect("message/rfc822")
+    # The attached message by its subject, what it holds under it.
+    r.expect("Parts:3", "message/rfc822", "the sealed original",
+             "`-> (inline)")
     r.keys(b"j\r")
     r.expect("Subject: the sealed original", "the forwarded secret",
              absent=("BEGIN PGP", "no matching mailcap entry"))
     r.keys(b"q")
+    r.keys(b"j\r")
+    r.expect("Content-Type: text/plain", "the forwarded secret")
+    r.keys(b"q")
+    r.keys(b"d")
+    r.expect("a part inside an attached message cannot be deleted")
     r.keys(b"q")
     r.keys(b"q")
     r.close()

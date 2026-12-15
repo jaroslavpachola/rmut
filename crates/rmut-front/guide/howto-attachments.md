@@ -8,8 +8,11 @@ save them, and attach your own files to mail you write.
 
 {key:attachments} lists the parts of the selected message, or of the
 message you are reading: each with its type, its size and its file
-name. In the window, a click selects a part and a double click opens
-it. These keys work in the list:
+name. A message attached to it (a forward as attachment) shows by its
+subject, its own parts listed under it, a step in: view, save or
+forward one of them like any other part. In the window, a click
+selects a part and a double click opens it. These keys work in the
+list:
 
 {try:attachments}
 
@@ -62,6 +65,8 @@ To keep a message but drop a large file from it, mark the part with
 {kbd:d} and leave the list. rmut asks, and yes rewrites the message
 with a short note where the part was. This works on local maildirs
 only, never on signed or encrypted mail, and {key:undo} takes it back.
+A part inside an attached message is not deleted on its own: delete
+the attached message whole.
 
 ## Attaching files {#attaching}
 

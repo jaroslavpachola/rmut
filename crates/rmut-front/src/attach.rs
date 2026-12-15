@@ -33,6 +33,25 @@ pub enum OnKey {
     Prompt(Prompt),
 }
 
+/// What a part is called in the list: its file name, an attached
+/// message's subject, else "(inline)".
+pub fn part_title(part: &Part) -> &str {
+    part.filename
+        .as_deref()
+        .or(part.subject.as_deref())
+        .unwrap_or("(inline)")
+}
+
+/// What goes before a part's title in a row of text: nothing for the
+/// message's own parts, mutt's `-> under an attached message, three
+/// columns in per level past the first.
+pub fn part_tree(part: &Part) -> String {
+    match part.depth {
+        0 => String::new(),
+        depth => format!("{}`-> ", "   ".repeat(depth - 1)),
+    }
+}
+
 /// One key in the menu over `parts` of the message at `msg_path`,
 /// the cursor at `sel`.
 pub fn on_key(
@@ -217,5 +236,23 @@ mod tests {
             }
             _ => panic!("a save prompt"),
         }
+    }
+
+    #[test]
+    fn a_part_inside_an_attached_message_shows_under_it() {
+        let part = |depth, filename: Option<&str>, subject: Option<&str>| Part {
+            mimetype: "text/plain".into(),
+            filename: filename.map(Into::into),
+            size: 1,
+            is_text: true,
+            depth,
+            subject: subject.map(Into::into),
+        };
+        assert_eq!(part_tree(&part(0, None, None)), "");
+        assert_eq!(part_tree(&part(1, None, None)), "`-> ");
+        assert_eq!(part_tree(&part(2, None, None)), "   `-> ");
+        assert_eq!(part_title(&part(0, None, None)), "(inline)");
+        assert_eq!(part_title(&part(0, None, Some("plans"))), "plans");
+        assert_eq!(part_title(&part(0, Some("a.pdf"), Some("plans"))), "a.pdf");
     }
 }

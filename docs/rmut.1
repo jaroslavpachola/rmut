@@ -415,7 +415,9 @@ creates a maildir (relative paths land in the browsed directory).
 check for new mail now
 .TP
 .B v
-list message parts (attachments); in that menu Enter views a text
+list message parts (attachments), the parts of an attached message
+listed under it one level in (shown by its subject), as mutt's menu
+lists them; in that menu Enter views a text
 part the way the pager would (a [filters] entry overrides any text,
 mutt's auto_view; text/html goes through the built\-in renderer
 unless [pager] html is \(dqraw\(dq), an attached message
@@ -453,7 +455,8 @@ mark the part for deletion and take the mark off (mutt's
 delete\-entry / undelete\-entry, a D on the row); leaving the menu
 asks, and yes rewrites the message with mutt's deleted\-attachment
 stub where each part was (one undo step; local maildirs only, never
-encrypted or signed mail). The pager then says which attachment was
+encrypted or signed mail, and not a part inside an attached message,
+only the attached message whole). The pager then says which attachment was
 deleted
 .TP
 .B Alt+v Alt+V

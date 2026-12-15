@@ -4988,5 +4988,17 @@ fn the_attachment_menu_shows_an_attached_message_as_a_message() {
     );
     assert_eq!(pager.view.body.trim_end(), "the attached words");
     press(&mut gui, "q");
-    assert!(matches!(gui.mode, Mode::Attach { .. }));
+    let Mode::Attach { parts, .. } = &gui.mode else {
+        panic!("q goes back to the menu");
+    };
+    // Its own part is listed under it, and opens like any other.
+    let depths: Vec<usize> = parts.iter().map(|p| p.depth).collect();
+    assert_eq!(depths, [0, 0, 1]);
+    assert_eq!(parts[1].subject.as_deref(), Some("the notes"));
+    press(&mut gui, "j");
+    key(&mut gui, KeyCode::Enter);
+    let Mode::Pager(pager) = &gui.mode else {
+        panic!("Enter views the part inside")
+    };
+    assert_eq!(pager.view.body.trim_end(), "the attached words");
 }

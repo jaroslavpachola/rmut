@@ -598,6 +598,16 @@ impl Session {
                 self.error("cannot delete attachments from encrypted or signed mail");
                 return false;
             }
+            let inside = self
+                .parts(path)
+                .ok()
+                .and_then(|parts| parts.get(index).map(|p| p.depth > 0));
+            if inside == Some(true) {
+                self.error(
+                    "a part inside an attached message cannot be deleted; delete the message whole",
+                );
+                return false;
+            }
         }
         let marks = match &mut self.part_marks {
             Some((p, marks)) if p == path => marks,

@@ -5656,3 +5656,50 @@ fn an_attached_encrypted_message_opens_in_the_pager_and_the_attachment_menu() {
     );
     assert_eq!(shown.body.trim_end(), "meet at the quarry");
 }
+
+/// The attachment menu lists what an attached message holds, one
+/// level down, and each of its parts reads as any other: the
+/// decrypted attached message's text too. A part inside one is not
+/// marked for deletion: the message inside is not rewritten.
+#[test]
+fn the_parts_inside_an_attached_message_are_listed_and_read() {
+    let gpg = tempfile::tempdir().unwrap();
+    let mut config = reply_config();
+    config.pgp.command = rot13_gpg(gpg.path());
+    let mut f = Fixture::with_config(&["one"], config);
+    let path = f.session.msgs[0].env.file.path.clone();
+    fs::write(&path, forwarded_sealed()).unwrap();
+    let parts = f.session.parts(&path).unwrap();
+    let shape: Vec<(&str, usize)> = parts
+        .iter()
+        .map(|p| (p.mimetype.as_str(), p.depth))
+        .collect();
+    assert_eq!(
+        shape,
+        [("text/plain", 0), ("message/rfc822", 0), ("text/plain", 1)]
+    );
+    assert_eq!(parts[1].subject.as_deref(), Some("sealed plans"));
+    assert_eq!(
+        f.session.part_text(&path, 2).unwrap().trim(),
+        "meet at the quarry"
+    );
+
+    fs::write(
+        &path,
+        WITH_ATTACHMENT.replace(
+            "Content-Type: text/plain; name=\"notes.txt\"\n",
+            "Content-Type: message/rfc822\n\nSubject: inner\nContent-Type: text/plain\n",
+        ),
+    )
+    .unwrap();
+    assert_eq!(f.session.parts(&path).unwrap().len(), 3);
+    assert!(
+        f.session.mark_part(&path, 1, true),
+        "the attached message whole"
+    );
+    assert!(!f.session.mark_part(&path, 2, true));
+    assert_eq!(
+        f.log.last_text(),
+        "a part inside an attached message cannot be deleted; delete the message whole"
+    );
+}
