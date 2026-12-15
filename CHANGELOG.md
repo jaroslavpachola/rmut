@@ -5,6 +5,18 @@ use rmut. The window's help shows the latest of these as its "What's
 new" page. The roadmap, the rounds and their checklists live in
 `docs/PLAN.md`; releases before 2.1.0 are told there, round by round.
 
+## 2.52.0 (released 2026-12-15)
+
+- Forwarding an encrypted message as an attachment now sends it
+  decrypted, so the people you forward it to can read it, as mutt
+  does. Before, it went out still encrypted to its first recipients
+  only: the new recipients saw your note and its headers but could
+  not open it. Encrypt the forward to keep it private.
+- The new `[mail] forward_decrypt` setting (mutt's, `forw_decrypt`
+  too) controls this: `no` sends the message as it is, and `ask-yes`
+  or `ask-no` asks "Decrypt message attachment?" when you send. A
+  message attached from the compose menu follows it too.
+
 ## 2.51.0 (released 2026-12-15)
 
 - The attachment list shows what an attached message carries: the

@@ -4820,7 +4820,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R159: forward_decrypt (done, unreleased; found 2026-12-15)
+## R159: forward_decrypt (done, 2.52.0; found 2026-12-15)
 
 Goal: an encrypted message forwarded as an attachment went to the
 new recipient still encrypted to its first ones only, so they could
