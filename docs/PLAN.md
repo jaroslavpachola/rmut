@@ -4820,7 +4820,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R157: an encrypted message attached to another opens (done, unreleased; found 2026-12-15)
+## R157: an encrypted message attached to another opens (done, 2.50.0; found 2026-12-15)
 
 Goal: an encrypted message sent a while ago, attached to another
 message, could not be opened.

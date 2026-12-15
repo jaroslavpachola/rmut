@@ -5,6 +5,16 @@ use rmut. The window's help shows the latest of these as its "What's
 new" page. The roadmap, the rounds and their checklists live in
 `docs/PLAN.md`; releases before 2.1.0 are told there, round by round.
 
+## 2.50.0 (released 2026-12-15)
+
+- An encrypted message attached to another, such as a sent encrypted
+  mail forwarded as an attachment, is now decrypted where it stands.
+  The PGP line says `attached message: decrypted`, or why it could
+  not be.
+- Enter on an attached message in the attachment list shows it as a
+  message, its header fields over its text. Before, it went to a
+  mailcap viewer, and with none it showed the message's source.
+
 ## 2.49.4 (released 2026-12-15)
 
 - The window's copies reach other programs: Copy body, Ctrl+C on
