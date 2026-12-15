@@ -4820,6 +4820,33 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R159: forward_decrypt (done, unreleased; found 2026-12-15)
+
+Goal: an encrypted message forwarded as an attachment went to the
+new recipient still encrypted to its first ones only, so they could
+read the note around it and its headers but not the message.
+
+- [x] mutt's $forward_decrypt
+      Done: mutt_make_message_attach (sendlib.c) strips the outer
+      layer of an encrypted message it forwards or attaches when
+      $forward_decrypt (a quadoption, yes by default) says so,
+      asking "Decrypt message attachment?" when it is ask-yes or
+      ask-no; rmut had no such setting and attached the file as it
+      was. `[mail] forward_decrypt` (and `forw_decrypt` from a muttrc
+      or `:set`) now does: `compose::mixed_entity` hands each attached
+      message (the forwarded original, a file attached as
+      message/rfc822) to the session, which puts in what `pgp::view`
+      opens when `pgp::classify` calls it encrypted, and the message
+      as it was when gpg cannot open it. The question comes at send
+      time, before $fcc_attach's, only when an attached message is
+      encrypted (mutt asks when the message is attached); write-fcc,
+      with no one to ask, takes ask-yes as yes. Not covered: `f` on an
+      attached message's row in the attachment menu forwards the part
+      as the menu reads it, decrypted whatever the setting says.
+      Tests: session tests forward whole and attach-message, by
+      default and at no (failing on the old code), and ask, answer and
+      cancel; the muttrc import and `:set` read both names.
+
 ## R158: the parts of an attached message (done, 2.51.0; found 2026-12-15)
 
 Goal: after R157 an attached message opened, but what it carried (a

@@ -622,6 +622,8 @@ struct Drafting {
     to_seed: Option<String>,
     /// $fcc_attach asked, and answered, for the send in progress.
     fcc_attach_answer: Option<bool>,
+    /// $forward_decrypt asked, and answered, for the send in progress.
+    forward_decrypt_answer: Option<bool>,
     /// The attachment reminder has been answered for this draft: the
     /// next send goes through without asking again.
     attach_confirmed: bool,

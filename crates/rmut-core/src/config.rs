@@ -686,6 +686,14 @@ pub struct Mail {
     /// a forward opens the editor before the compose menu.
     #[serde(skip_serializing_if = "is_default")]
     pub forward_edit: Option<Quad>,
+    /// mutt's $forward_decrypt (a quadoption, "yes" by default): an
+    /// encrypted message forwarded as an attachment, or attached from
+    /// the compose menu, goes with its encryption stripped, so the
+    /// forward's own recipients can read it; "no" sends it as it is,
+    /// readable only by those it was first encrypted to; "ask-yes" /
+    /// "ask-no" ask at send time.
+    #[serde(skip_serializing_if = "is_default")]
+    pub forward_decrypt: Option<Quad>,
     /// mutt's $mime_forward_rest (on by default): forwarding a part
     /// that does not read as text from the attachment menu attaches
     /// it; off, such a part is not forwarded.

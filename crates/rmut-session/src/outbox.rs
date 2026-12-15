@@ -564,6 +564,9 @@ impl Session {
     /// Assemble the outgoing message from a finalized draft: `files`
     /// and the forwarded `original` first turn it into multipart/mixed,
     /// then the chosen PGP treatment wraps whatever entity resulted.
+    /// `decrypt` is mutt's $forward_decrypt, answered: an attached
+    /// message that is encrypted goes in decrypted, or as it is when
+    /// gpg cannot open it.
     pub fn secure_message(
         &self,
         security: Security,
@@ -571,8 +574,21 @@ impl Session {
         files: &[compose::Attachment],
         original: Option<&[u8]>,
         markdown: bool,
+        decrypt: bool,
     ) -> Result<Vec<u8>> {
         let cfg = &self.config.pgp;
+        let open_message = |bytes: Vec<u8>| -> Vec<u8> {
+            if !decrypt || !pgp::classify(&bytes).encrypted {
+                return bytes;
+            }
+            match pgp::view(cfg, &bytes) {
+                Some(pgp::View {
+                    opened: Some(opened),
+                    ..
+                }) => opened,
+                _ => bytes,
+            }
+        };
         let text = compose::encode_headers(&text);
         // Encrypt to every recipient plus the sender, so the Fcc copy
         // stays readable.
@@ -607,7 +623,7 @@ impl Session {
         let (head, body) = compose::head_body(&text);
         let entity = match files.is_empty() && original.is_none() {
             true => compose::body_entity(body, flowed, markdown).into_bytes(),
-            false => compose::mixed_entity(body, files, original, flowed, markdown)?,
+            false => compose::mixed_entity(body, files, original, flowed, markdown, &open_message)?,
         };
         match security {
             Security::None => {

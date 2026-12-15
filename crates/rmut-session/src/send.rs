@@ -75,6 +75,31 @@ impl Session {
                 KeyAsk::Unreadable,
             ));
         }
+        // mutt's $forward_decrypt: asked about only when a message
+        // attached to the draft is encrypted.
+        let decrypt = match self.drafting.forward_decrypt_answer.take() {
+            Some(answer) => answer,
+            None => match self.config.mail.forward_decrypt.unwrap_or(Quad::Yes) {
+                Quad::Yes => true,
+                Quad::No => false,
+                ask @ (Quad::AskYes | Quad::AskNo) => {
+                    if !self.encrypted_attached(&raw, &compose_state) {
+                        ask == Quad::AskYes
+                    } else {
+                        self.drafting.draft = Some(compose_state);
+                        self.drafting.attach_confirmed = attach_confirmed;
+                        self.drafting.unreadable_confirmed = unreadable_confirmed;
+                        return Some(Ask::key(
+                            "Decrypt message attachment?",
+                            "(y/n): ",
+                            KeyAsk::ForwardDecrypt {
+                                default_yes: ask == Quad::AskYes,
+                            },
+                        ));
+                    }
+                }
+            },
+        };
         // mutt's $fcc_attach: asked about only when there is an
         // attachment for the answer to matter to.
         let keep_attachments = match self.drafting.fcc_attach_answer.take() {
@@ -89,6 +114,7 @@ impl Session {
                     self.drafting.draft = Some(compose_state);
                     self.drafting.attach_confirmed = attach_confirmed;
                     self.drafting.unreadable_confirmed = unreadable_confirmed;
+                    self.drafting.forward_decrypt_answer = Some(decrypt);
                     return Some(Ask::key(
                         "Save attachments in Fcc?",
                         "(y/n): ",
@@ -159,10 +185,18 @@ impl Session {
                     &files,
                     original.as_deref(),
                     markdown,
+                    decrypt,
                 )
                 .map(Some),
             (false, _) => self
-                .secure_message(fcc_security, final_text.clone(), &[], None, markdown)
+                .secure_message(
+                    fcc_security,
+                    final_text.clone(),
+                    &[],
+                    None,
+                    markdown,
+                    decrypt,
+                )
                 .map(Some),
         };
         let final_text = self
@@ -172,6 +206,7 @@ impl Session {
                 &files,
                 original.as_deref(),
                 markdown,
+                decrypt,
             )
             .and_then(|sent| Ok((sent, fcc_text?)));
         let (final_text, fcc_text) = match final_text {
@@ -569,7 +604,38 @@ impl Session {
             Some(path) => Some(std::fs::read(path).context("reading the original")?),
             None => None,
         };
-        self.secure_message(c.security, text, &files, original.as_deref(), markdown)
+        // No one to ask here: an ask-yes is a yes.
+        let decrypt = matches!(
+            self.config.mail.forward_decrypt.unwrap_or(Quad::Yes),
+            Quad::Yes | Quad::AskYes
+        );
+        self.secure_message(
+            c.security,
+            text,
+            &files,
+            original.as_deref(),
+            markdown,
+            decrypt,
+        )
+    }
+
+    /// Whether a message attached to the draft (`raw`, its attach
+    /// lines still in) is encrypted: the forwarded original, or a file
+    /// attached as message/rfc822. For $forward_decrypt's question.
+    fn encrypted_attached(&self, raw: &str, compose_state: &Compose) -> bool {
+        let encrypted = |path: &std::path::Path| {
+            std::fs::read(path).is_ok_and(|bytes| pgp::classify(&bytes).encrypted)
+        };
+        if compose_state.attach.as_deref().is_some_and(encrypted) {
+            return true;
+        }
+        compose::extract_attachments(raw).1.iter().any(|a| {
+            a.mime
+                .as_deref()
+                .unwrap_or_else(|| compose::content_type(&a.path))
+                .eq_ignore_ascii_case("message/rfc822")
+                && encrypted(&a.path)
+        })
     }
 
     /// mutt's write-fcc (w): the message as it stands into a mailbox

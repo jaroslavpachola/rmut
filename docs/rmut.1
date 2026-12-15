@@ -1053,7 +1053,8 @@ sidebar_width, pgp_sign_as (or pgp_default_key), crypt_autosign (or
 pgp_autosign), crypt_autoencrypt (or pgp_autoencrypt),
 use_envelope_from (and its old name envelope_from),
 envelope_from_address, dsn_notify, dsn_return, reply_self,
-fcc_attach, fcc_clear, forward_edit, mime_forward_rest, hyperlinks,
+fcc_attach, fcc_clear, forward_edit, forward_decrypt (or
+forw_decrypt), mime_forward_rest, hyperlinks,
 url_command, markdown.
 An unknown option, a bad number, an unbindable key or an unknown
 function reports on the bottom line in the error colour and stops the
@@ -1285,6 +1286,15 @@ Default target offered by
 .B forward
 "inline" (quoted text, the default) or "attach" (the original goes
 along as a message/rfc822 part, mutt's mime_forward).
+.TP
+.B forward_decrypt
+mutt's $forward_decrypt (forw_decrypt, its older name, is read too),
+a quadoption, "yes" by default: an encrypted message forwarded as an
+attachment, or attached with attach\-message, goes decrypted, so the
+forward's own recipients can read it (encrypt the forward to keep it
+private). "no" sends it as it is, readable only by those it was first
+encrypted to; "ask\-yes" / "ask\-no" ask "Decrypt message
+attachment?" at send time. One gpg cannot open goes as it is.
 .TP
 .B query_command
 External address lookup for Tab completion at the To prompt and for

@@ -768,13 +768,16 @@ fn one_line_value(value: &str) -> String {
 /// draft body with attachments: multipart/mixed with the text first,
 /// files base64-encoded, and optionally the forwarded original as
 /// message/rfc822 (mutt's mime_forward). The caller puts it under the
-/// draft's top-level headers, or inside a PGP layer.
+/// draft's top-level headers, or inside a PGP layer. `open_message`
+/// sees each attached message (the original, and a file sent as
+/// message/rfc822) on its way in: the session's $forward_decrypt.
 pub fn mixed_entity(
     body: &str,
     files: &[Attachment],
     original: Option<&[u8]>,
     flowed: bool,
     markdown: bool,
+    open_message: &dyn Fn(Vec<u8>) -> Vec<u8>,
 ) -> Result<Vec<u8>> {
     // Bytes, not text: an attached message goes in as it came, whatever
     // charset its 8bit parts are in.
@@ -795,7 +798,7 @@ pub fn mixed_entity(
             }
             p += "\r\n";
             let mut p = p.into_bytes();
-            p.extend_from_slice(&crate::pgp::crlf(&bytes));
+            p.extend_from_slice(&crate::pgp::crlf(&open_message(bytes)));
             parts.push(p);
             continue;
         }
@@ -813,7 +816,7 @@ pub fn mixed_entity(
     if let Some(orig) = original {
         let mut p =
             b"Content-Type: message/rfc822\r\nContent-Disposition: attachment\r\n\r\n".to_vec();
-        p.extend_from_slice(&crate::pgp::crlf(orig));
+        p.extend_from_slice(&crate::pgp::crlf(&open_message(orig.to_vec())));
         parts.push(p);
     }
     let boundary = boundary(
@@ -1667,7 +1670,8 @@ mod tests {
             unlink: false,
         }];
         let orig = b"From: jane@x\r\nSubject: hi\r\n\r\noriginal body\r\n";
-        let entity = mixed_entity("see attached", &files, Some(orig), false, false).unwrap();
+        let entity =
+            mixed_entity("see attached", &files, Some(orig), false, false, &|b| b).unwrap();
         let entity = String::from_utf8(entity).unwrap();
         let mail = mailparse::parse_mail(entity.as_bytes()).unwrap();
         assert_eq!(mail.ctype.mimetype, "multipart/mixed");
@@ -1704,7 +1708,7 @@ mod tests {
             inline: false,
             unlink: false,
         }];
-        let err = mixed_entity("hi", &files, None, false, false).unwrap_err();
+        let err = mixed_entity("hi", &files, None, false, false, &|b| b).unwrap_err();
         assert!(err.to_string().contains("/nonexistent/nope.pdf"));
     }
 
@@ -1819,7 +1823,7 @@ mod tests {
         a.inline = true;
         let mut m = Attachment::of(msg.clone());
         m.mime = Some("message/rfc822".into());
-        let entity = mixed_entity("see attached", &[a, m], None, false, false).unwrap();
+        let entity = mixed_entity("see attached", &[a, m], None, false, false, &|b| b).unwrap();
         let entity = String::from_utf8(entity).unwrap();
         assert!(
             entity.contains("Content-Disposition: inline; filename=\"renamed.bin\""),
@@ -1847,7 +1851,7 @@ mod tests {
             let mut a = Attachment::of(file.clone());
             a.name = Some(name.into());
             a.description = Some(desc.into());
-            let entity = mixed_entity("hi", &[a], None, false, false).unwrap();
+            let entity = mixed_entity("hi", &[a], None, false, false, &|b| b).unwrap();
             let entity = String::from_utf8(entity).unwrap();
             let raw = format!("MIME-Version: 1.0\r\n{entity}");
             let mail = mailparse::parse_mail(raw.as_bytes()).unwrap();

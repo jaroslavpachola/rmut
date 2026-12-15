@@ -499,6 +499,7 @@ pub(crate) fn slot<'a>(cfg: &'a mut Config, name: &str) -> Option<Slot<'a>> {
         "fcc_attach" => Quad(&mut cfg.mail.fcc_attach),
         "fcc_clear" => Flag(&mut cfg.mail.fcc_clear),
         "forward_edit" => Quad(&mut cfg.mail.forward_edit),
+        "forward_decrypt" | "forw_decrypt" => Quad(&mut cfg.mail.forward_decrypt),
         "mime_forward_rest" => FlagOpt(
             &mut cfg.mail.mime_forward_rest,
             crate::config::Mail::MIME_FORWARD_REST,
@@ -1208,6 +1209,7 @@ mod tests {
             "set reply_self fcc_clear",
             "unset fcc_attach",
             "unset forward_edit",
+            "set forward_decrypt=ask-no",
             "set mime_forward_rest=no",
         ] {
             for cmd in parse(line).expect(line) {
@@ -1220,6 +1222,10 @@ mod tests {
         assert_eq!(
             mail.forward_edit.map(crate::config::Quad::as_str),
             Some("no")
+        );
+        assert_eq!(
+            mail.forward_decrypt.map(crate::config::Quad::as_str),
+            Some("ask-no")
         );
         assert_eq!(mail.mime_forward_rest, Some(false));
         let envelope = mail.envelope("jane@example.com");

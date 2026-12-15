@@ -5576,14 +5576,6 @@ fn a_purge_after_a_move_does_not_delete_the_moved_again() {
 /// A forward as attachment of an encrypted message, as rot13_gpg
 /// opens it: the plaintext rot13'd between armor lines.
 fn forwarded_sealed() -> String {
-    let rot13: String = "Content-Type: text/plain\r\n\r\nmeet at the quarry\r\n"
-        .chars()
-        .map(|c| match c {
-            'a'..='z' => (((c as u8 - b'a' + 13) % 26) + b'a') as char,
-            'A'..='Z' => (((c as u8 - b'A' + 13) % 26) + b'A') as char,
-            c => c,
-        })
-        .collect();
     format!(
         "From: sam@example.com\r\n\
          Subject: fwd: plans\r\n\
@@ -5596,7 +5588,25 @@ fn forwarded_sealed() -> String {
          --outer\r\n\
          Content-Type: message/rfc822\r\n\
          \r\n\
-         From: sam@example.com\r\n\
+         {}\
+         --outer--\r\n",
+        sealed()
+    )
+}
+
+/// An encrypted message to jane@example.com, as rot13_gpg opens it:
+/// the plaintext rot13'd between armor lines.
+fn sealed() -> String {
+    let rot13: String = "Content-Type: text/plain\r\n\r\nmeet at the quarry\r\n"
+        .chars()
+        .map(|c| match c {
+            'a'..='z' => (((c as u8 - b'a' + 13) % 26) + b'a') as char,
+            'A'..='Z' => (((c as u8 - b'A' + 13) % 26) + b'A') as char,
+            c => c,
+        })
+        .collect();
+    format!(
+        "From: sam@example.com\r\n\
          To: jane@example.com\r\n\
          Subject: sealed plans\r\n\
          Content-Type: multipart/encrypted; boundary=\"inner\";\r\n\
@@ -5612,8 +5622,7 @@ fn forwarded_sealed() -> String {
          -----BEGIN PGP MESSAGE-----\r\n\
          {rot13}\
          -----END PGP MESSAGE-----\r\n\
-         --inner--\r\n\
-         --outer--\r\n"
+         --inner--\r\n"
     )
 }
 
@@ -5702,4 +5711,98 @@ fn the_parts_inside_an_attached_message_are_listed_and_read() {
         f.log.last_text(),
         "a part inside an attached message cannot be deleted; delete the message whole"
     );
+}
+
+/// A draft to sam@example.com in the clear, sent through the
+/// recording sendmail, with sealed() forwarded whole (`whole`) or
+/// attached from the compose menu as a message (attach-message).
+fn forwarding_sealed(
+    forward_decrypt: Option<rmut_core::config::Quad>,
+    whole: bool,
+) -> (Fixture, tempfile::TempDir) {
+    let mut config = reply_config();
+    config.mail.forward_decrypt = forward_decrypt;
+    let (mut f, out) = markdown_fixture(config, "");
+    f.session.config.pgp.command = rot13_gpg(out.path());
+    let original = out.path().join("sealed.eml");
+    fs::write(&original, sealed()).unwrap();
+    let mut draft = f.session.take_draft().unwrap();
+    match whole {
+        true => draft.attach = Some(original),
+        false => {
+            let mut a = rmut_core::compose::Attachment::of(original);
+            a.mime = Some("message/rfc822".into());
+            let text = fs::read_to_string(&draft.path).unwrap();
+            let line = rmut_core::compose::attach_line(&a);
+            fs::write(
+                &draft.path,
+                text.replacen("\n\n", &format!("\n{line}\n\n"), 1),
+            )
+            .unwrap();
+        }
+    }
+    f.session.set_draft(draft);
+    (f, out)
+}
+
+/// mutt's $forward_decrypt (yes by default): an encrypted message
+/// forwarded as an attachment, or attached from the compose menu,
+/// goes with its encryption stripped, so the forward's recipients
+/// can read it (mutt_make_message_attach); no keeps it as it was,
+/// which only its own recipients could open.
+#[test]
+fn a_forwarded_encrypted_message_goes_decrypted_unless_told_not_to() {
+    for whole in [true, false] {
+        let (mut f, out) = forwarding_sealed(None, whole);
+        assert!(f.send_draft().is_none(), "nothing asked by default");
+        let sent = fs::read_to_string(out.path().join("sent")).unwrap();
+        assert!(sent.contains("meet at the quarry"), "{sent}");
+        assert!(sent.contains("Subject: sealed plans"), "{sent}");
+        assert!(!sent.contains("BEGIN PGP MESSAGE"), "{sent}");
+
+        let (mut f, out) = forwarding_sealed(Some(rmut_core::config::Quad::No), whole);
+        assert!(f.send_draft().is_none());
+        let sent = fs::read_to_string(out.path().join("sent")).unwrap();
+        assert!(sent.contains("BEGIN PGP MESSAGE"), "{sent}");
+        assert!(!sent.contains("meet at the quarry"), "{sent}");
+    }
+}
+
+/// ask-yes and ask-no ask mutt's question at send time, Enter taking
+/// the default; anything else keeps the draft in hand.
+#[test]
+fn forward_decrypt_asks_when_told_to() {
+    let (mut f, out) = forwarding_sealed(Some(rmut_core::config::Quad::AskNo), true);
+    let ask = f.send_draft();
+    assert_eq!(
+        ask_label(ask.as_ref().unwrap()),
+        "Decrypt message attachment? (y/n): "
+    );
+    assert!(f.answer_key(ask, 'y').is_none());
+    let sent = fs::read_to_string(out.path().join("sent")).unwrap();
+    assert!(sent.contains("meet at the quarry"), "{sent}");
+
+    let (mut f, out) = forwarding_sealed(Some(rmut_core::config::Quad::AskYes), false);
+    let ask = f.send_draft();
+    assert!(f.answer_key(ask, 'n').is_none());
+    let sent = fs::read_to_string(out.path().join("sent")).unwrap();
+    assert!(sent.contains("BEGIN PGP MESSAGE"), "{sent}");
+
+    let (mut f, out) = forwarding_sealed(Some(rmut_core::config::Quad::AskYes), true);
+    let ask = f.send_draft();
+    let _ = f.answer_key(ask, 'x');
+    assert!(!out.path().join("sent").exists(), "not sent");
+    assert!(f.session.draft().is_some(), "the draft stays in hand");
+
+    // Nothing encrypted attached: nothing to ask.
+    let (mut f, out) = markdown_fixture(
+        {
+            let mut c = reply_config();
+            c.mail.forward_decrypt = Some(rmut_core::config::Quad::AskYes);
+            c
+        },
+        "",
+    );
+    assert!(f.send_draft().is_none());
+    assert!(out.path().join("sent").exists());
 }

@@ -165,6 +165,11 @@ impl KeyAsk {
                 Choice::new('n', "Leave them out", !default_yes),
                 Choice::cancel("Don't send"),
             ],
+            KeyAsk::ForwardDecrypt { default_yes } => vec![
+                Choice::new('y', "Decrypt it", *default_yes),
+                Choice::new('n', "Send it encrypted", !default_yes),
+                Choice::cancel("Don't send"),
+            ],
             KeyAsk::NoAttach => yes_no("Send anyway", "Back to the draft", false),
             KeyAsk::Unreadable => yes_no("Send anyway", "Back to the draft", false),
             KeyAsk::Security { opportunistic } => {
@@ -357,6 +362,11 @@ pub enum KeyAsk {
     /// mutt's $fcc_attach ask-yes / ask-no: keep the attachments in
     /// the sent copy? `default_yes` is what Enter takes.
     FccAttach {
+        default_yes: bool,
+    },
+    /// mutt's $forward_decrypt ask-yes / ask-no: send an encrypted
+    /// attached message decrypted? `default_yes` is what Enter takes.
+    ForwardDecrypt {
         default_yes: bool,
     },
     /// $abort_noattach = ask: the body mentions an attachment and
@@ -1431,6 +1441,20 @@ impl Session {
                     }
                 };
                 self.drafting.fcc_attach_answer = Some(keep);
+                self.send_draft()
+            }
+            KeyAsk::ForwardDecrypt { default_yes } => {
+                let decrypt = match key {
+                    Key::Char('y') => true,
+                    Key::Char('n') => false,
+                    Key::Enter => default_yes,
+                    _ => {
+                        self.note("not sent");
+                        self.requests.push_back(Request::ShowDraft);
+                        return None;
+                    }
+                };
+                self.drafting.forward_decrypt_answer = Some(decrypt);
                 self.send_draft()
             }
             KeyAsk::NoAttach => match key {

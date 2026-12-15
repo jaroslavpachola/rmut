@@ -1123,7 +1123,9 @@ impl State {
             }
             // mutt's older name for use_envelope_from is envelope_from.
             "envelope_from" => self.set("use_envelope_from", value, line),
-            "fcc_attach" | "forward_edit" => {
+            // mutt's older name for forward_decrypt is forw_decrypt.
+            "forw_decrypt" => self.set("forward_decrypt", value, line),
+            "fcc_attach" | "forward_edit" | "forward_decrypt" => {
                 let want = match v.trim().to_lowercase().as_str() {
                     "yes" => Quad::Yes,
                     "no" => Quad::No,
@@ -1133,6 +1135,7 @@ impl State {
                 };
                 match name {
                     "fcc_attach" => self.cfg.mail.fcc_attach = Some(want),
+                    "forward_decrypt" => self.cfg.mail.forward_decrypt = Some(want),
                     _ => self.cfg.mail.forward_edit = Some(want),
                 }
             }
@@ -2914,6 +2917,18 @@ mod tests {
             Some("no")
         );
         assert_eq!(mail.mime_forward_rest, Some(false));
+        // forward_decrypt, and forw_decrypt, its older name.
+        for line in [
+            "set forward_decrypt = ask-yes\n",
+            "set forw_decrypt = ask-yes\n",
+        ] {
+            let (cfg, toml) = to_config(line);
+            assert_eq!(
+                cfg.mail.forward_decrypt.map(crate::config::Quad::as_str),
+                Some("ask-yes"),
+                "{toml}"
+            );
+        }
         let import = import("set forward_edit = maybe\n", Path::new("/nonexistent"));
         assert!(
             import.toml.contains("a quadoption wants"),

@@ -117,7 +117,7 @@ pub fn send(config: &Config, out: &Outgoing) -> Result<String> {
         let flowed = config.mail.text_flowed;
         let entity = match attachments.is_empty() {
             true => compose::body_entity(body, flowed, markdown).into_bytes(),
-            false => compose::mixed_entity(body, &attachments, None, flowed, markdown)?,
+            false => compose::mixed_entity(body, &attachments, None, flowed, markdown, &|b| b)?,
         };
         // The same join the compose menu makes, MIME-Version included.
         let mut out = format!("{}\nMIME-Version: 1.0\n", head.trim_end()).into_bytes();

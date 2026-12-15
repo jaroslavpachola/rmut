@@ -23,6 +23,10 @@ A line in the message says what happened, for example
 - An encrypted message attached to another, as a forward as
   attachment carries one, is decrypted where it stands: the line says
   `attached message: decrypted`.
+- Forwarding an encrypted message as an attachment sends it
+  decrypted, so the people you forward it to can read it: encrypt the
+  forward to keep it private. {set:forward_decrypt} set to `no` sends
+  it as it is, readable only by those it was first encrypted to.
 - A subject the sender encrypted shows in place of the "..." outside
   once the message is opened. {set:save_protected_subject} keeps it
   in the header cache so the index shows it after a restart; it then

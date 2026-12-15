@@ -578,7 +578,7 @@ Settable at runtime: `index_format`, `date_format`, `sort`,
 `sidebar_width`, `pgp_sign_as`, `crypt_autosign`, `crypt_autoencrypt`,
 `use_envelope_from` (and its old name `envelope_from`),
 `envelope_from_address`, `dsn_notify`, `dsn_return`, `reply_self`,
-`fcc_attach`, `fcc_clear`, `forward_edit`, `mime_forward_rest`,
+`fcc_attach`, `fcc_clear`, `forward_edit`, `forward_decrypt`, `mime_forward_rest`,
 `hyperlinks`, `url_command`, `markdown`.
 An unknown option, a bad number, an unbindable key, or an unknown
 function reports on the bottom line in the error color and stops the
@@ -1132,6 +1132,9 @@ fcc_clear = false            # true: keep the copy of signed/encrypted
                              # mail in the clear
 forward_edit = "yes"         # "no": a forward skips the editor;
                              # ask-yes/ask-no ask first
+forward_decrypt = "yes"      # an encrypted message forwarded as an
+                             # attachment goes decrypted; "no" as it
+                             # is; ask-yes/ask-no ask at send time
 # display_filter = "fmt -w 72" # the pager body through a command first
 quit = "ask-yes"             # q and the window's close button ask first;
                              # "yes" leaves at once (mutt's default)
