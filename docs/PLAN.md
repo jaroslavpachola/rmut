@@ -4820,7 +4820,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R156: the window's copies reach the desktop (done, unreleased; found 2026-12-15)
+## R156: the window's copies reach the desktop (done, 2.49.4; found 2026-12-15)
 
 Goal: Copy body in the window did nothing on a GNOME/Wayland desktop.
 

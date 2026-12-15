@@ -5,6 +5,13 @@ use rmut. The window's help shows the latest of these as its "What's
 new" page. The roadmap, the rounds and their checklists live in
 `docs/PLAN.md`; releases before 2.1.0 are told there, round by round.
 
+## 2.49.4 (released 2026-12-15)
+
+- The window's copies reach other programs: Copy body, Ctrl+C on
+  selected text and copying a link went to a clipboard only rmut
+  could see, on Wayland and X11 alike, and pasting into rmut saw
+  only what rmut itself had copied.
+
 ## 2.49.3 (released 2026-12-13)
 
 - Purging into an IMAP trash no longer fails when every deleted
