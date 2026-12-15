@@ -418,7 +418,9 @@ check for new mail now
 list message parts (attachments); in that menu Enter views a text
 part the way the pager would (a [filters] entry overrides any text,
 mutt's auto_view; text/html goes through the built\-in renderer
-unless [pager] html is \(dqraw\(dq) \(em any other type falls
+unless [pager] html is \(dqraw\(dq), an attached message
+(message/rfc822) shows as a message, its header fields over its body
+\(em any other type falls
 through to its mailcap viewer, then to text, like mutt's
 view\-attach,
 .B m
@@ -1941,7 +1943,8 @@ The gpg executable (default gpg). Decrypt/verify happens
 automatically when a viewed message is PGP; signing and encrypting
 are chosen in the compose menu (p). A PGP/MIME part inside another
 multipart (a mailing list's footer appended) is decrypted in place,
-as is one Exchange rewrote as multipart/mixed, and inline armor is
+as is one Exchange rewrote as multipart/mixed or one inside an
+attached message (a forward as attachment), and inline armor is
 found after other text and read in the part's declared charset. A
 reply quotes the decrypted text and the attachment menu works on the
 parts inside the encryption. A subject the sender encrypted

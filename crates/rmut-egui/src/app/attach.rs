@@ -98,6 +98,16 @@ impl Gui {
         // An auto_view filter overrides even a text part (mutt's
         // "we can display any text, overridable by auto_view").
         let filter = self.session.display.filters.get(&mimetype).cloned();
+        // An attached message shows as a message (mutt_needs_mailcap
+        // says no for TYPEMESSAGE): its header fields over its body,
+        // decrypted when it was encrypted.
+        if mimetype == "message/rfc822" && filter.is_none() {
+            match self.session.part_message(&msg_path, index) {
+                Ok(view) => self.part_pager_view(view),
+                Err(err) => self.error(format!("cannot show the message: {err:#}")),
+            }
+            return;
+        }
         let body = if let Some(command) = filter {
             self.session
                 .filter_part(&msg_path, index, &command)
@@ -139,13 +149,19 @@ impl Gui {
     /// knows its way back to the attachment menu.
     pub(super) fn part_pager(&mut self, mimetype: String, body: String) {
         let headers = vec![("Content-Type".to_string(), mimetype)];
+        self.part_pager_view(rmut_core::message::MessageView {
+            brief: headers.clone(),
+            all: headers,
+            body,
+        });
+    }
+
+    /// `part_pager` over a view with header fields of its own: an
+    /// attached message's.
+    pub(super) fn part_pager_view(&mut self, view: rmut_core::message::MessageView) {
         let menu = std::mem::replace(&mut self.mode, Mode::Index);
         self.mode = Mode::Pager(Pager {
-            view: rmut_core::message::MessageView {
-                brief: headers.clone(),
-                all: headers,
-                body,
-            },
+            view,
             scroll: 0,
             full_headers: false,
             hide_quoted: false,

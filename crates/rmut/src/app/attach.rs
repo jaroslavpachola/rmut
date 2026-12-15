@@ -89,6 +89,16 @@ impl App {
             }
             return;
         }
+        // An attached message shows as a message (mutt_needs_mailcap
+        // says no for TYPEMESSAGE): its header fields over its body,
+        // decrypted when it was encrypted.
+        if mimetype == "message/rfc822" {
+            match self.session.part_message(&msg_path, index) {
+                Ok(view) => self.open_part_pager_view(view),
+                Err(err) => self.error(format!("cannot show the message: {err:#}")),
+            }
+            return;
+        }
         if !is_text {
             // mutt's view-attach on a type that needs mailcap goes
             // through it; with no entry, mutt says so and shows the
@@ -122,13 +132,19 @@ impl App {
     /// knows its way back to the attachment menu.
     pub(super) fn open_part_pager(&mut self, mimetype: String, body: String) {
         let headers = vec![("Content-Type".to_string(), mimetype)];
+        self.open_part_pager_view(message::MessageView {
+            brief: headers.clone(),
+            all: headers,
+            body,
+        });
+    }
+
+    /// `open_part_pager` over a view with header fields of its own:
+    /// an attached message's.
+    pub(super) fn open_part_pager_view(&mut self, view: message::MessageView) {
         let menu = std::mem::replace(&mut self.mode, Mode::Index);
         self.mode = Mode::Pager(Pager {
-            view: message::MessageView {
-                brief: headers.clone(),
-                all: headers,
-                body,
-            },
+            view,
             scroll: 0,
             full_headers: false,
             hide_quoted: false,

@@ -463,10 +463,128 @@ pub fn classify(raw: &[u8]) -> Crypto {
     Crypto::default()
 }
 
+/// How deep [`view`] opens messages attached inside attached
+/// messages. A base64 attached message hides its insides from
+/// message::parse's nesting count, so the walk bounds itself.
+const EMBEDDED_DEPTH: usize = 16;
+
 /// Inspect a raw message; Some when it is PGP-encrypted or signed in
 /// any of its shapes (PGP/MIME encrypted, at the top or further down,
 /// or signed; inline encrypted or clearsigned).
+///
+/// A message attached to it (message/rfc822) is looked into the same
+/// way, as mutt's message_handler hands one to mutt_body_handler: one
+/// that opens stands in its part decrypted, and the note says what
+/// became of it.
 pub fn view(cfg: &Pgp, raw: &[u8]) -> Option<View> {
+    view_at(cfg, raw, 0).map(|v| View {
+        opened: v.opened,
+        note: note(&v.note),
+    })
+}
+
+/// [`view`] at `depth` attached messages down, its note the bare
+/// phrases.
+fn view_at(cfg: &Pgp, raw: &[u8], depth: usize) -> Option<View> {
+    let own = view_own(cfg, raw);
+    let base = own
+        .as_ref()
+        .and_then(|v| v.opened.as_deref())
+        .unwrap_or(raw);
+    let attached = match depth < EMBEDDED_DEPTH {
+        true => view_attached(cfg, base, depth),
+        false => None,
+    };
+    match (own, attached) {
+        (own, None) => own,
+        (None, Some(attached)) => Some(attached),
+        (Some(own), Some(attached)) => Some(View {
+            opened: attached.opened.or(own.opened),
+            note: format!("{}; {}", own.note, attached.note),
+        }),
+    }
+}
+
+/// The messages attached to `raw` that [`view_at`] has something to
+/// say about: Some when any has, `raw` with each that opened standing
+/// in its part in the clear. The part keeps its own header fields but
+/// its encoding: the message inside goes in as it came out.
+fn view_attached(cfg: &Pgp, raw: &[u8], depth: usize) -> Option<View> {
+    let mail = parse(raw).ok()?;
+    let mut attached = Vec::new();
+    attached_messages(&mail, &mut attached);
+    let mut edits = Vec::new();
+    let mut phrases = Vec::new();
+    for part in attached {
+        let Ok(body) = part.get_body_raw() else {
+            continue;
+        };
+        let Some(inner) = view_at(cfg, &body, depth + 1) else {
+            continue;
+        };
+        phrases.push(format!("attached message: {}", inner.note));
+        if let Some(opened) = inner.opened {
+            let start = part.raw_bytes.as_ptr() as usize - raw.as_ptr() as usize;
+            let mut new = part_head_without_encoding(part.raw_bytes);
+            new.extend_from_slice(b"\r\n");
+            let opened = opened.strip_suffix(b"\n").unwrap_or(&opened);
+            new.extend_from_slice(opened.strip_suffix(b"\r").unwrap_or(opened));
+            edits.push((start..start + part.raw_bytes.len(), new));
+        }
+    }
+    if phrases.is_empty() {
+        return None;
+    }
+    let opened = (!edits.is_empty()).then(|| {
+        let mut out = raw.to_vec();
+        // Back to front, so the spans of the earlier parts stay valid.
+        for (span, new) in edits.into_iter().rev() {
+            out.splice(span, new);
+        }
+        out
+    });
+    Some(View {
+        opened,
+        note: phrases.join("; "),
+    })
+}
+
+/// The message/rfc822 parts of `mail`, in document order. mailparse
+/// leaves one a leaf: what is inside is a message of its own.
+fn attached_messages<'m, 'a>(mail: &'m ParsedMail<'a>, out: &mut Vec<&'m ParsedMail<'a>>) {
+    match mail.ctype.mimetype.as_str() {
+        "message/rfc822" => out.push(mail),
+        _ => mail
+            .subparts
+            .iter()
+            .for_each(|sub| attached_messages(sub, out)),
+    }
+}
+
+/// A part's header block, folded lines kept with their field, without
+/// its Content-Transfer-Encoding and the blank line after it.
+fn part_head_without_encoding(part: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut keep = true;
+    for line in part.split_inclusive(|&b| b == b'\n') {
+        if line == b"\n" || line == b"\r\n" {
+            break;
+        }
+        if !line.starts_with(b" ") && !line.starts_with(b"\t") {
+            let name = line.split(|&b| b == b':').next().unwrap_or_default();
+            keep = !String::from_utf8_lossy(name)
+                .trim()
+                .eq_ignore_ascii_case("content-transfer-encoding");
+        }
+        if keep {
+            out.extend_from_slice(line);
+        }
+    }
+    out
+}
+
+/// The PGP in `raw` itself, its attached messages left alone.
+fn view_own(cfg: &Pgp, raw: &[u8]) -> Option<View> {
     let mail = parse(raw).ok()?;
     let encrypted = encrypted_parts(&mail);
     if !encrypted.is_empty() {
@@ -578,7 +696,7 @@ fn view_encrypted(cfg: &Pgp, raw: &[u8], parts: &[Sealed]) -> View {
     phrases.reverse();
     View {
         opened: any.then_some(opened),
-        note: note(&phrases.join("; ")),
+        note: phrases.join("; "),
     }
 }
 
@@ -673,7 +791,7 @@ fn view_mime_signed(cfg: &Pgp, mail: &ParsedMail) -> View {
         Err(err) => {
             return View {
                 opened: None,
-                note: note(&format!("cannot read the signature part: {err}")),
+                note: format!("cannot read the signature part: {err}"),
             };
         }
     };
@@ -694,8 +812,8 @@ fn view_mime_signed(cfg: &Pgp, mail: &ParsedMail) -> View {
     View {
         opened: None,
         note: match verdict {
-            Ok(sig) => note(&sig_phrase(&sig)),
-            Err(err) => note(&format!("cannot verify signature: {err:#}")),
+            Ok(sig) => sig_phrase(&sig),
+            Err(err) => format!("cannot verify signature: {err:#}"),
         },
     }
 }
@@ -810,7 +928,7 @@ fn view_inline(cfg: &Pgp, raw: &[u8], leaf: &ParsedMail, text: &str, blocks: &[A
     });
     View {
         opened,
-        note: note(&phrases.join("; ")),
+        note: phrases.join("; "),
     }
 }
 
@@ -2038,6 +2156,126 @@ printf '\305\241\305\245astn\303\275'"#,
         );
         let v = view(&cfg, msg.replace("iso-8859-2", "us-ascii").as_bytes()).unwrap();
         assert_eq!(body_text(&v), "šťastný");
+    }
+
+    /// MIME_ENCRYPTED attached to a message of its own, the way a
+    /// forward as attachment carries a sent encrypted message.
+    fn embedded(encoding: &str, inner: &str) -> String {
+        embedded_in("o", encoding, inner)
+    }
+
+    fn embedded_in(b: &str, encoding: &str, inner: &str) -> String {
+        format!(
+            "From: me@x\r\n\
+             Subject: fwd\r\n\
+             Content-Type: multipart/mixed; boundary=\"{b}\"\r\n\
+             \r\n\
+             --{b}\r\n\
+             Content-Type: text/plain\r\n\
+             \r\n\
+             see attached\r\n\
+             --{b}\r\n\
+             Content-Type: message/rfc822\r\n\
+             Content-Disposition: attachment; filename=\"sealed.eml\"\r\n\
+             {encoding}\
+             \r\n\
+             {inner}\r\n\
+             --{b}--\r\n"
+        )
+    }
+
+    const OPENS: &str = r#"cat >/dev/null
+echo "[GNUPG:] BEGIN_DECRYPTION" >&3
+echo "[GNUPG:] DECRYPTION_OKAY" >&3
+printf 'Content-Type: text/plain\r\n\r\nthe secret plan\r\n'"#;
+
+    /// mutt's message_handler hands an attached message's body to
+    /// mutt_body_handler, which decrypts a multipart/encrypted there
+    /// as at the top: the attached message opens in place, its own
+    /// header fields and the part's kept.
+    #[test]
+    fn view_decrypts_an_attached_encrypted_message() {
+        let (_dir, cfg) = stub(OPENS);
+        let raw = embedded("", MIME_ENCRYPTED.trim_end());
+        let v = view(&cfg, raw.as_bytes()).expect("a view");
+        assert_eq!(v.note, "[-- PGP: attached message: decrypted --]");
+        let opened = v.opened.expect("opened");
+        let mail = parse_mail(&opened).unwrap();
+        assert_eq!(mail.headers.get_first_value("Subject").unwrap(), "fwd");
+        let part = &mail.subparts[1];
+        assert_eq!(part.ctype.mimetype, "message/rfc822");
+        assert_eq!(
+            part.headers.get_first_value("Content-Disposition").unwrap(),
+            "attachment; filename=\"sealed.eml\""
+        );
+        let body = part.get_body_raw().unwrap();
+        let inner = parse_mail(&body).unwrap();
+        assert_eq!(inner.headers.get_first_value("Subject").unwrap(), "sealed");
+        assert_eq!(inner.ctype.mimetype, "text/plain");
+        assert_eq!(inner.get_body().unwrap(), "the secret plan");
+        assert_eq!(mail.subparts[0].get_body().unwrap(), "see attached");
+    }
+
+    /// An attached message sent in base64 (against RFC 2046, which
+    /// mutt's message_handler decodes all the same) opens too: the
+    /// part comes back in the clear, its encoding field dropped.
+    #[test]
+    fn view_decrypts_an_attached_message_sent_in_base64() {
+        let (_dir, cfg) = stub(OPENS);
+        let b64 = crate::smtp::b64(MIME_ENCRYPTED.as_bytes());
+        let raw = embedded("Content-Transfer-Encoding: base64\r\n", &b64);
+        let v = view(&cfg, raw.as_bytes()).expect("a view");
+        let opened = v.opened.expect("opened");
+        let mail = parse_mail(&opened).unwrap();
+        let part = &mail.subparts[1];
+        assert!(
+            part.headers
+                .get_first_value("Content-Transfer-Encoding")
+                .is_none()
+        );
+        let body = part.get_body_raw().unwrap();
+        let inner = parse_mail(&body).unwrap();
+        assert_eq!(inner.get_body().unwrap(), "the secret plan");
+    }
+
+    /// One that does not decrypt says so and stays as it was.
+    #[test]
+    fn view_reports_an_attached_message_that_does_not_decrypt() {
+        let (_dir, cfg) = stub(
+            r#"cat >/dev/null
+echo "[GNUPG:] BEGIN_DECRYPTION" >&3
+echo "[GNUPG:] DECRYPTION_FAILED" >&3
+echo "gpg: decryption failed: No secret key" >&2
+exit 2"#,
+        );
+        let raw = embedded("", MIME_ENCRYPTED.trim_end());
+        let v = view(&cfg, raw.as_bytes()).expect("a view");
+        assert!(v.opened.is_none());
+        assert_eq!(
+            v.note,
+            "[-- PGP: attached message: decryption failed: No secret key --]"
+        );
+    }
+
+    /// Messages attached inside attached messages open down to a
+    /// bound: a base64 attached message hides its nesting from
+    /// message::parse's count, so the walk keeps one of its own.
+    #[test]
+    fn view_opens_nested_attached_messages_to_a_bound() {
+        let (_dir, cfg) = stub(OPENS);
+        let mut raw = MIME_ENCRYPTED.trim_end().to_string();
+        for level in 0..3 {
+            raw = embedded_in(&format!("o{level}x"), "", &raw);
+        }
+        let v = view(&cfg, raw.as_bytes()).expect("a view");
+        assert!(v.opened.is_some());
+        assert!(message::body_text_in(&v.opened.unwrap()).is_ok());
+        let mut raw = MIME_ENCRYPTED.trim_end().to_string();
+        for level in 0..EMBEDDED_DEPTH + 1 {
+            raw = embedded_in(&format!("o{level}x"), "", &raw);
+        }
+        let v = view(&cfg, raw.as_bytes());
+        assert!(v.is_none(), "{:?}", v.map(|v| v.note));
     }
 
     #[test]

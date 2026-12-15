@@ -5572,3 +5572,87 @@ fn a_purge_after_a_move_does_not_delete_the_moved_again() {
         f.session.backend = crate::Backend::Maildir;
     }
 }
+
+/// A forward as attachment of an encrypted message, as rot13_gpg
+/// opens it: the plaintext rot13'd between armor lines.
+fn forwarded_sealed() -> String {
+    let rot13: String = "Content-Type: text/plain\r\n\r\nmeet at the quarry\r\n"
+        .chars()
+        .map(|c| match c {
+            'a'..='z' => (((c as u8 - b'a' + 13) % 26) + b'a') as char,
+            'A'..='Z' => (((c as u8 - b'A' + 13) % 26) + b'A') as char,
+            c => c,
+        })
+        .collect();
+    format!(
+        "From: sam@example.com\r\n\
+         Subject: fwd: plans\r\n\
+         Content-Type: multipart/mixed; boundary=\"outer\"\r\n\
+         \r\n\
+         --outer\r\n\
+         Content-Type: text/plain\r\n\
+         \r\n\
+         see attached\r\n\
+         --outer\r\n\
+         Content-Type: message/rfc822\r\n\
+         \r\n\
+         From: sam@example.com\r\n\
+         To: jane@example.com\r\n\
+         Subject: sealed plans\r\n\
+         Content-Type: multipart/encrypted; boundary=\"inner\";\r\n\
+         \tprotocol=\"application/pgp-encrypted\"\r\n\
+         \r\n\
+         --inner\r\n\
+         Content-Type: application/pgp-encrypted\r\n\
+         \r\n\
+         Version: 1\r\n\
+         --inner\r\n\
+         Content-Type: application/octet-stream\r\n\
+         \r\n\
+         -----BEGIN PGP MESSAGE-----\r\n\
+         {rot13}\
+         -----END PGP MESSAGE-----\r\n\
+         --inner--\r\n\
+         --outer--\r\n"
+    )
+}
+
+/// An encrypted message attached to another opens where it stands,
+/// as in mutt's message_handler: the pager shows its text, and the
+/// attachment menu's Enter shows it as a message, its header fields
+/// over its body, rather than its source.
+#[test]
+fn an_attached_encrypted_message_opens_in_the_pager_and_the_attachment_menu() {
+    let gpg = tempfile::tempdir().unwrap();
+    let mut config = reply_config();
+    config.pgp.command = rot13_gpg(gpg.path());
+    let mut f = Fixture::with_config(&["one"], config);
+    let path = f.session.msgs[0].env.file.path.clone();
+    fs::write(&path, forwarded_sealed()).unwrap();
+    let view = f.session.load_view(&path).unwrap();
+    assert!(
+        view.body
+            .starts_with("[-- PGP: attached message: decrypted --]"),
+        "{}",
+        view.body
+    );
+    assert!(view.body.contains("Subject: sealed plans"), "{}", view.body);
+    assert!(view.body.contains("meet at the quarry"), "{}", view.body);
+    assert!(!view.body.contains("BEGIN PGP"), "{}", view.body);
+
+    let parts = f.session.parts(&path).unwrap();
+    let at = parts
+        .iter()
+        .position(|p| p.mimetype == "message/rfc822")
+        .expect("the attached message listed");
+    let shown = f.session.part_message(&path, at).unwrap();
+    assert!(
+        shown
+            .brief
+            .iter()
+            .any(|(name, value)| name == "Subject" && value == "sealed plans"),
+        "{:?}",
+        shown.brief
+    );
+    assert_eq!(shown.body.trim_end(), "meet at the quarry");
+}

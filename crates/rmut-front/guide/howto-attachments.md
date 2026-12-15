@@ -15,7 +15,7 @@ it. These keys work in the list:
 
 | Keys | What they do |
 |---|---|
-| {kbd:Enter} | View the part: text in the pager, other types through their viewer |
+| {kbd:Enter} | View the part: text in the pager, an attached message as a message, other types through their viewer |
 | {kbd:m} | View it through its mailcap viewer, whatever its type |
 | {kbd:T} | Show the decoded bytes as text, source and all |
 | {kbd:R} | Read it through the built-in HTML renderer |

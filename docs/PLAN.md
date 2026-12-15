@@ -4820,6 +4820,38 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R157: an encrypted message attached to another opens (done, unreleased; found 2026-12-15)
+
+Goal: an encrypted message sent a while ago, attached to another
+message, could not be opened.
+
+- [x] PGP looks inside attached messages
+      Done: `pgp::view` walked the outer message's parts for PGP/MIME,
+      and mailparse leaves a message/rfc822 part a leaf, so an
+      encrypted message forwarded as an attachment showed as its
+      encrypted parts' stubs. As mutt's message_handler hands the
+      attached message to mutt_body_handler, `view` now looks into
+      each attached message the same way (`view_attached`, down to
+      `EMBEDDED_DEPTH`, 16, since a base64 one hides its nesting from
+      `message::parse`'s count); one that opens stands in its part in
+      the clear, the part's own header fields kept but its encoding,
+      and the note says `attached message: decrypted` (or why not).
+      The view functions now return the bare phrase and `view` wraps
+      it once. Tests: core opens one in place, one sent in base64,
+      reports one that fails and stops at the bound (all four failing
+      on the old code); a session test and
+      `scenario_pgp_attached_message` see it in the pager.
+- [x] Enter on an attached message shows a message
+      Done: the attachment menu sent message/rfc822 to mailcap, and
+      with no entry showed its source ("no matching mailcap entry
+      found, viewing as text"); mutt's mutt_needs_mailcap says no for
+      TYPEMESSAGE and its pager shows the message. Both fronts now
+      show it through `Session::part_message`, its weeded header
+      fields over its rendered body, decrypted when it was encrypted;
+      an auto_view filter for message/rfc822 still comes first, as in
+      mutt. Tests: the session test, the scenario, and
+      a kittest (failing on the old code).
+
 ## R156: the window's copies reach the desktop (done, 2.49.4; found 2026-12-15)
 
 Goal: Copy body in the window did nothing on a GNOME/Wayland desktop.

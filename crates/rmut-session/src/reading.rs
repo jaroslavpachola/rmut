@@ -271,6 +271,16 @@ impl Session {
         message::part_text_in(&self.readable(path)?, index)
     }
 
+    /// An attached message (message/rfc822), as `parts` counts them,
+    /// the way the pager shows a message: its weeded header fields
+    /// over its rendered body, as mutt's view-attach shows one. Read
+    /// through `readable`, so one that was encrypted shows in the
+    /// clear.
+    pub fn part_message(&mut self, path: &Path, index: usize) -> Result<message::MessageView> {
+        let bytes = self.part_bytes(path, index)?;
+        message::load_bytes(&bytes, &self.display).context("parsing the attached message")
+    }
+
     /// One leaf through a filter command, as `parts` counts them.
     pub fn filter_part(&mut self, path: &Path, index: usize, command: &str) -> Result<String> {
         message::filter_part_in(&self.readable(path)?, index, command)

@@ -4948,3 +4948,45 @@ fn eframe_is_built_with_the_system_clipboard() {
         "{features:?}"
     );
 }
+
+/// Enter on an attached message (message/rfc822) shows it as a
+/// message, its header fields over its body, as mutt's view-attach
+/// does (mutt_needs_mailcap says no for TYPEMESSAGE): it went to
+/// mailcap, and with no entry showed the message's source.
+#[test]
+fn the_attachment_menu_shows_an_attached_message_as_a_message() {
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    let text = "From: jane@example.com\nTo: sam@example.com\nSubject: fwd: notes\n\
+         Date: Mon, 10 Mar 2024 10:00:00 +0000\nMessage-ID: <f1@example.com>\n\
+         MIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=\"b\"\n\n\
+         --b\nContent-Type: text/plain\n\nsee attached\n\
+         --b\nContent-Type: message/rfc822\n\n\
+         From: sam@example.com\nSubject: the notes\n\
+         Content-Type: text/plain\nX-Trace: weeded\n\nthe attached words\n--b--\n";
+    fs::write(dir.path().join("cur").join("0001.x:2,S"), text).unwrap();
+    let (session, warnings) = open_here(dir.path(), Config::default()).unwrap();
+    assert_eq!(warnings, Vec::<String>::new());
+    let mut gui = Gui::new(session, Vec::new(), false);
+    press(&mut gui, "v");
+    press(&mut gui, "j");
+    key(&mut gui, KeyCode::Enter);
+    let Mode::Pager(pager) = &gui.mode else {
+        panic!("Enter views the attached message")
+    };
+    assert!(pager.back.is_some(), "it knows its way back to the menu");
+    assert!(
+        pager
+            .view
+            .brief
+            .iter()
+            .any(|(name, value)| name == "Subject" && value == "the notes"),
+        "{:?}",
+        pager.view.brief
+    );
+    assert_eq!(pager.view.body.trim_end(), "the attached words");
+    press(&mut gui, "q");
+    assert!(matches!(gui.mode, Mode::Attach { .. }));
+}

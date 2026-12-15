@@ -20,6 +20,9 @@ A line in the message says what happened, for example
 
 - A reply quotes the decrypted text, and the attachment menu works on
   the parts inside the encryption.
+- An encrypted message attached to another, as a forward as
+  attachment carries one, is decrypted where it stands: the line says
+  `attached message: decrypted`.
 - A subject the sender encrypted shows in place of the "..." outside
   once the message is opened. {set:save_protected_subject} keeps it
   in the header cache so the index shows it after a restart; it then

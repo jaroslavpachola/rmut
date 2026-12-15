@@ -239,6 +239,62 @@ def scenario_pgp_nested(tmp):
     r.close()
 
 
+def scenario_pgp_attached_message(tmp):
+    """2.50.0: an encrypted message forwarded as an attachment (a
+    message/rfc822 part) is decrypted where it stands, as mutt's
+    message_handler does, and Enter on it in the attachment menu
+    shows it as a message, not its source."""
+    md = make_maildir(tmp, "md")
+    write_msgs(md, ["jane"])
+    with open(os.path.join(md, "cur", "1751900000.7.host:2,S"), "w") as f:
+        f.write(
+            "From: Sam Roe <sam@example.com>\r\nTo: jane@example.com\r\n"
+            "Subject: fwd: sealed\r\nDate: Tue, 7 Jul 2026 12:00:00 +0200\r\n"
+            "Message-ID: <fwd@example.com>\r\nMIME-Version: 1.0\r\n"
+            'Content-Type: multipart/mixed; boundary="o"\r\n\r\n'
+            "--o\r\nContent-Type: text/plain\r\n\r\nsee attached\r\n"
+            "--o\r\nContent-Type: message/rfc822\r\n\r\n"
+            "From: Sam Roe <sam@example.com>\r\nTo: alex@example.com\r\n"
+            "Subject: the sealed original\r\n"
+            'Content-Type: multipart/encrypted; boundary="b";\r\n'
+            '\tprotocol="application/pgp-encrypted"\r\n\r\n'
+            "--b\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n"
+            "--b\r\nContent-Type: application/octet-stream\r\n\r\n"
+            "-----BEGIN PGP MESSAGE-----\r\nZZZ\r\n-----END PGP MESSAGE-----\r\n"
+            "--b--\r\n"
+            "--o--\r\n"
+        )
+    gpg = os.path.join(tmp, "gpg.sh")
+    with open(gpg, "w") as f:
+        f.write(
+            '#!/bin/sh\n' + GPG_STATUS + 'case "$*" in\n'
+            "*--decrypt*)\n"
+            "  cat >/dev/null\n"
+            '  echo "[GNUPG:] BEGIN_DECRYPTION" >&3\n'
+            '  echo "[GNUPG:] DECRYPTION_OKAY" >&3\n'
+            "  printf 'Content-Type: text/plain\\r\\n\\r\\nthe forwarded secret\\r\\n' ;;\n"
+            "esac\nexit 0\n"
+        )
+    os.chmod(gpg, 0o755)
+    config = os.path.join(tmp, "config.toml")
+    with open(config, "w") as f:
+        f.write(f'[pgp]\ncommand = "{gpg}"\n')
+    r = Rmut(md, base_env(tmp, {"RMUT_CONFIG": config}))
+    r.expect("Msgs:2", "fwd: sealed")
+    r.keys(b"\r")
+    r.expect("PGP: attached message: decrypted", "see attached",
+             "Subject: the sealed original", "the forwarded secret")
+    r.keys(b"v")
+    r.expect("message/rfc822")
+    r.keys(b"j\r")
+    r.expect("Subject: the sealed original", "the forwarded secret",
+             absent=("BEGIN PGP", "no matching mailcap entry"))
+    r.keys(b"q")
+    r.keys(b"q")
+    r.keys(b"q")
+    r.close()
+
+
 def scenario_pgp_opened_everywhere(tmp):
     """2.16.7: the attachment menu and a reply's quote read encrypted
     mail decrypted, as the pager shows it, not the ciphertext."""
