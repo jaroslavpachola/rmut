@@ -3,6 +3,7 @@ in processes of their own, the report."""
 
 import importlib
 import pkgutil
+import traceback
 
 from .paths import *  # noqa: F401,F403
 from .terminal import Rmut
@@ -52,13 +53,24 @@ def run_one(scenario):
         scenario(tmp)
         return True, f"PASS {scenario.__name__}"
     except Exception as exc:  # noqa: BLE001 - report and continue
-        return False, f"FAIL {scenario.__name__}: {exc}"
+        return False, f"FAIL {scenario.__name__}: {exc}{where(exc)}"
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, old)
         while Rmut.live:
             Rmut.live.pop().close()
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def where(exc):
+    """The scenario line an exception came from, ' (compose.py:143)':
+    a bare assert says nothing of itself, and a flake seen once in CI
+    is found by its line or not at all."""
+    frames = [f for f in traceback.extract_tb(exc.__traceback__)
+              if os.sep + "scenarios" + os.sep in f.filename]
+    if not frames:
+        return ""
+    return f" ({os.path.basename(frames[-1].filename)}:{frames[-1].lineno})"
 
 
 # A scenario that has not finished in this long is stuck, not slow:

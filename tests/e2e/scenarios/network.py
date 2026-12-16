@@ -898,6 +898,9 @@ imap_tls = false
     wait_for(lambda: os.path.exists(sent_file)
              and "Subject: held past a fetch" in open(sent_file).read(),
              timeout=10, desc="the held message sent with the fetch out")
+    # sendmail has read it, but "message sent" comes once it exits, and
+    # would then cover the abort's line: wait for it first
+    r.expect("message sent")
     r.keys(b"\x07")
     r.expect("aborted: fetching the message")
     imap.body_delay = 0

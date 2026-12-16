@@ -139,7 +139,10 @@ def scenario_compose_send_postpone(tmp):
     r.keys(b"y")
     wait_for(lambda: "Subject: draft-one" in open(sent_file).read(),
              desc="picked draft sent")
-    assert len(os.listdir(postponed_cur)) == 1
+    # the recalled draft is removed once sendmail is done, after it has
+    # read the message: wait, as for the first recall above
+    wait_for(lambda: len(os.listdir(postponed_cur)) == 1,
+             desc="the picked draft removed, the other kept")
     r.keys(b"q")
     r.close()
 
@@ -1136,8 +1139,10 @@ def scenario_reply_text(tmp):
     assert "Cc: cc@example.com" in text, text
 
     # R105: the sent reply marks the original replied, and $ writes
-    # the mark to the file as mutt's R flag.
-    r.expect("Msgs:1")
+    # the mark to the file as mutt's R flag. The mark is set once
+    # sendmail exits, after it has read the reply: a $ before that
+    # has nothing to write.
+    r.expect("message sent", "Msgs:1")
     r.keys(b"$")
 
     def replied_on_disk():

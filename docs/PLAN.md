@@ -4926,6 +4926,18 @@ again on 2.52.0.
       Still without a rendered test: the folder browser's clicks and
       create, the attachment menu beyond `y`, the palette by typing,
       About and the close button's quit question, drag and drop
+- [x] The e2e flakes the release CI met (2026-12-16): `hooks` on the
+      2.52.1 commit, `compose_send_postpone` on the next, and
+      `held_send_does_not_wait_for_a_fetch` before them, all one race:
+      a scenario went on the moment its fake sendmail had read the
+      message, while rmut does what follows a send (the Fcc copy, the
+      recalled draft's removal, "message sent", the replied mark) only
+      once sendmail exits
+      Done: each waits for that now, and with every fake sendmail made
+      to sleep a second after reading, the whole suite passes; that
+      run also found `reply_text` pressing `$` before the replied mark
+      was set. The runner names the scenario line a failure came from,
+      since a bare `assert` said nothing in CI
 
 ## R159: forward_decrypt (done, 2.52.0; found 2026-12-15)
 
@@ -6326,11 +6338,6 @@ Easy to lose under a (done, x.y) heading:
   the attachment menu beyond `y`, the palette by typing, About and the
   close button's quit question, drag and drop), behind bugs from
   daily use
-- R160: the e2e `held_send_does_not_wait_for_a_fetch` timed out once
-  in a full run at -j 8 (2026-12-16, waiting for "aborted: fetching
-  the message" while the screen already said "message sent"), and
-  passed alone three times and in the next full run: a race to look
-  at when it comes back
 - R151: the end-to-end suite's Python is not checked by `just lint`:
   a syntax error in a scenario module fails the e2e run, but nothing
   catches a name typo in a branch no scenario takes. `python3 -m
