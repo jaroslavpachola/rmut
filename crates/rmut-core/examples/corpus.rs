@@ -60,7 +60,9 @@ fn main() {
     let panics: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&panics);
     panic::set_hook(Box::new(move |info| {
-        sink.lock().unwrap().push(info.to_string());
+        sink.lock()
+            .expect("the lock is never held across a panic")
+            .push(info.to_string());
     }));
 
     let mut total = Report::default();
@@ -340,7 +342,7 @@ fn check_rendering(
 fn took(panics: &Arc<Mutex<Vec<String>>>) -> String {
     panics
         .lock()
-        .unwrap()
+        .expect("the lock is never held across a panic")
         .pop()
         .unwrap_or_else(|| "no panic message".into())
 }

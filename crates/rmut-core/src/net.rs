@@ -265,7 +265,9 @@ struct Trust {
 /// connection. Only ever adds anchors to the Mozilla baseline; it
 /// cannot take the default roots away.
 pub fn set_trust(system: bool, certificate_file: Option<PathBuf>) {
-    let mut trust = TRUST.lock().unwrap();
+    let mut trust = TRUST
+        .lock()
+        .expect("no thread panics holding the trust settings");
     // The session hands these over again after every `:set`; the
     // config built from them stands unless they moved.
     if trust.system != system || trust.extra_pem != certificate_file {
@@ -279,7 +281,9 @@ pub fn set_trust(system: bool, certificate_file: Option<PathBuf>) {
 /// certificate file read then) rather than on every connection. A
 /// failure is not kept: the next connection tries again.
 fn tls_config() -> Result<Arc<rustls::ClientConfig>> {
-    let mut trust = TRUST.lock().unwrap();
+    let mut trust = TRUST
+        .lock()
+        .expect("no thread panics holding the trust settings");
     if let Some(config) = &trust.config {
         return Ok(Arc::clone(config));
     }

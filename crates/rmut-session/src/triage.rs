@@ -403,7 +403,11 @@ impl Session {
         let Some(run) = self.triage_run.take() else {
             return;
         };
-        end_group(&run.child.lock().unwrap());
+        end_group(
+            &run.child
+                .lock()
+                .expect("no thread panics holding the triage command"),
+        );
         // The waiter sees the end on its next look and goes, the pipes
         // closed with everything the command had started.
         let _ = run.waiter.join();
@@ -581,7 +585,9 @@ fn end_group(child: &Child) {
 /// [`Session::abort_triage`] to end; the wait looks in on it rather
 /// than blocking, so the lock is free for that.
 fn run_command(command: &str, input: &str, slot: &Mutex<Child>) -> anyhow::Result<String> {
-    let mut child = slot.lock().unwrap();
+    let mut child = slot
+        .lock()
+        .expect("no thread panics holding the triage command");
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -609,7 +615,9 @@ fn run_command(command: &str, input: &str, slot: &Mutex<Child>) -> anyhow::Resul
     let stdout = drain(stdout.map(|p| Box::new(p) as _));
     let stderr = drain(stderr.map(|p| Box::new(p) as _));
     let status = loop {
-        let mut child = slot.lock().unwrap();
+        let mut child = slot
+            .lock()
+            .expect("no thread panics holding the triage command");
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) => {}

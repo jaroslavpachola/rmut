@@ -56,7 +56,11 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   UIDPLUS, MOVE) done (2.49.0); R153 (a big folder does not stop
   the window) done (2.49.1); R154 (a big folder's first open on a
   spinning disk) done (2.49.2); R155 (what a review of R150 to R154
-  found) done (2.49.3). No round is queued:
+  found) done (2.49.3); R156 to R159 (the window's copies reach the
+  desktop, encrypted messages attached to others) done (2.49.4 to
+  2.52.0); R160 (what a review of an outside agent playbook found:
+  the unwrap lint, the code guide checked again, an audit of the
+  window's rendered tests) done, unreleased. No round is queued:
   bugs and paper cuts from daily use come first, then whatever the
   plan's "Still open" list holds.
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or
@@ -152,4 +156,13 @@ a clean checkout of the version's tag.
 - Input from outside (servers, messages, files) is hostile: no fixed
   byte slices of network strings, bounded allocations, checked
   arithmetic on sizes.
+- A panic outside tests is an `.expect("..")` that names the invariant
+  it relies on, never a bare `.unwrap()` (clippy's `unwrap_used`;
+  tests may unwrap, see `clippy.toml`). Input from outside never
+  reaches one.
+- A function in a front end that dispatches an enum from another crate
+  (`FrontOp`, `PagerAction`) carries
+  `#[deny(clippy::wildcard_enum_match_arm)]`, as `run_front_op` and
+  `run_pager_action` do in both: a new variant then fails the build
+  until that front end says what it does with it.
 - `match b { true => .., false => .. }` is house style; leave it.

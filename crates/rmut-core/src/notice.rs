@@ -133,14 +133,14 @@ pub struct Log(std::sync::Arc<std::sync::Mutex<Vec<Notice>>>);
 impl Log {
     /// Everything said since the last `clear`, oldest first.
     pub fn notices(&self) -> Vec<Notice> {
-        self.0.lock().unwrap().clone()
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// The prose of the last thing said, empty when nothing was.
     pub fn last_text(&self) -> String {
         self.0
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .last()
             .map(Notice::text)
             .unwrap_or_default()
@@ -150,7 +150,7 @@ impl Log {
     pub fn said(&self, needle: &str) -> bool {
         self.0
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .iter()
             .any(|n| n.text().contains(needle))
     }
@@ -158,15 +158,22 @@ impl Log {
 
 impl NoticeSink for Log {
     fn notice(&mut self, notice: Notice) {
-        self.0.lock().unwrap().push(notice);
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(notice);
     }
 
     fn latest(&self) -> Option<Notice> {
-        self.0.lock().unwrap().last().cloned()
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .last()
+            .cloned()
     }
 
     fn clear(&mut self) {
-        self.0.lock().unwrap().clear();
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 }
 

@@ -23,7 +23,10 @@ mod nvim;
 mod paint;
 mod prefs_view;
 mod rows;
-#[cfg(all(test, target_os = "linux"))]
+// Two attributes, not `cfg(all(test, ..))`: clippy reads only a plain
+// `cfg(test)` as test code, where unwrapping is allowed.
+#[cfg(test)]
+#[cfg(target_os = "linux")]
 mod testbus;
 #[cfg(test)]
 mod tests;

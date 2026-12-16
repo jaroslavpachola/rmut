@@ -1654,7 +1654,9 @@ impl Gui {
         if !self.hosted && (now - self.last_zoom).abs() > f32::EPSILON {
             self.last_zoom = now;
             if let Some(path) = zoom_path() {
-                let _ = std::fs::create_dir_all(path.parent().unwrap());
+                let _ = std::fs::create_dir_all(
+                    path.parent().expect("zoom_path ends in rmut/gui-zoom"),
+                );
                 let _ = std::fs::write(&path, format!("{now}\n"));
             }
         }

@@ -1905,7 +1905,9 @@ fn account_password_saying(account: &Account, say: &mut dyn FnMut(&str)) -> Resu
         return account.secret();
     }
     static CACHE: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
-    let mut cache = CACHE.lock().unwrap();
+    let mut cache = CACHE
+        .lock()
+        .expect("no thread panics holding the password cache");
     let map = cache.get_or_insert_with(HashMap::new);
     if let Some(password) = map.get(&account.name) {
         return Ok(password.clone());

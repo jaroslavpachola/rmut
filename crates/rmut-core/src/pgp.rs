@@ -1204,7 +1204,7 @@ pub fn protect_headers(head: &str, entity: &[u8], placeholder: &str) -> (String,
         if in_type && type_ends && !marked {
             new_head
                 .last_mut()
-                .unwrap()
+                .expect("the line was pushed just above")
                 .push_str("; protected-headers=\"v1\"");
             marked = true;
         }

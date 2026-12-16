@@ -24,6 +24,9 @@ undocumented_unsafe_blocks = "warn"
 # `s += &format!(..)` builds a String only to copy it: `write!(s, ..)`
 # (with `std::fmt::Write`) writes into `s` itself.
 format_push_string = "warn"
+# A panic outside tests names the invariant it relies on: `.expect("..")`
+# rather than a bare `.unwrap()`; tests may unwrap (`clippy.toml`).
+unwrap_used = "warn"
 
 [workspace.dependencies]
 rmut-core = { path = "crates/rmut-core", version = "2.52.0" }
