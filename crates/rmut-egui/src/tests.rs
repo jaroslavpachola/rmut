@@ -1048,6 +1048,221 @@ fn a_frame_lays_out_without_a_display() {
     assert!(matches!(harness.state().mode, Mode::Pager(_)));
 }
 
+/// R160: every screen that only had tests driving its keys gets a
+/// frame of its own, in both looks, so a change to the painting (the
+/// planned split of `paint.rs` first) cannot break one unseen: each
+/// lays out, stays the screen it was, and shows what it is about.
+#[test]
+fn every_screen_lays_out_in_both_looks() {
+    use egui_kittest::kittest::Queryable as _;
+    type Reach = fn(&Path) -> Gui;
+    type Is = fn(&Mode) -> bool;
+    let screens: [(&str, Reach, Is, &str); 6] = [
+        (
+            "help",
+            |dir| {
+                let mut gui = gui_in(dir, "");
+                press(&mut gui, "?");
+                gui
+            },
+            |m| matches!(m, Mode::Help { .. }),
+            "Help",
+        ),
+        (
+            "image",
+            |dir| {
+                picture_message(dir);
+                let mut gui = gui_in(dir, "");
+                key(&mut gui, KeyCode::Enter);
+                press(&mut gui, "v");
+                let Mode::Attach { parts, sel, .. } = &mut gui.mode else {
+                    panic!("v lists the parts");
+                };
+                *sel = parts
+                    .iter()
+                    .position(|p| p.mimetype == "image/png")
+                    .expect("the png is listed");
+                key(&mut gui, KeyCode::Enter);
+                gui
+            },
+            |m| matches!(m, Mode::Image { .. }),
+            // The picture has no name to find; the screen's key hint does.
+            "Back",
+        ),
+        (
+            "recall list",
+            |dir| {
+                let drafts = dir.join("Drafts");
+                for sub in ["cur", "new", "tmp"] {
+                    fs::create_dir_all(drafts.join(sub)).unwrap();
+                }
+                for i in 0..2 {
+                    fs::write(
+                        drafts.join(format!("cur/{i}.x:2,D")),
+                        format!("To: jane@example.com\nSubject: draft {i}\n\nbody\n"),
+                    )
+                    .unwrap();
+                }
+                let mut gui = gui_in(dir, "");
+                gui.open_postponed();
+                // One marked, so its deleted look is drawn too.
+                press(&mut gui, "d");
+                gui
+            },
+            |m| matches!(m, Mode::Postponed { .. }),
+            "draft 1",
+        ),
+        (
+            "query menu",
+            |dir| {
+                let mut gui = gui_in(dir, "");
+                let now = rmut_core::addresses::now();
+                let mut history = rmut_core::addresses::History::default();
+                history.record("Sam", "sam@example.com", now);
+                history
+                    .save(&gui.session.config.address_history_path().unwrap(), now)
+                    .unwrap();
+                gui.mode = Mode::Query {
+                    book: rmut_front::book::Book::open(&gui.session, "sam").unwrap(),
+                };
+                gui
+            },
+            |m| matches!(m, Mode::Query { .. }),
+            "sam@example.com",
+        ),
+        (
+            "built-in editor",
+            |dir| {
+                let mut gui = gui_in(dir, "[gui]\neditor = \"builtin\"\n");
+                press(&mut gui, "m");
+                press(&mut gui, "jane@example.com");
+                key(&mut gui, KeyCode::Enter);
+                press(&mut gui, "hello");
+                key(&mut gui, KeyCode::Enter);
+                gui
+            },
+            |m| matches!(m, Mode::Edit { .. }),
+            // The text box has no label to find; its way out does.
+            "Abandon",
+        ),
+        (
+            "file browser",
+            |dir| {
+                let pick = dir.join("pick");
+                fs::create_dir(&pick).unwrap();
+                for name in ["notes.txt", "report.pdf"] {
+                    fs::write(pick.join(name), name).unwrap();
+                }
+                let mut gui = compose_menu(dir);
+                // Tab grows "pi" to the directory; a second Tab on the
+                // unchanged line browses it.
+                press(&mut gui, "a");
+                press(&mut gui, &format!("{}/pi", dir.display()));
+                key(&mut gui, KeyCode::Tab);
+                key(&mut gui, KeyCode::Tab);
+                gui
+            },
+            |m| matches!(m, Mode::Files { .. }),
+            "notes.txt",
+        ),
+    ];
+    for (name, reach, is, shows) in screens {
+        for look in ["modern", "classic"] {
+            let dir = tempfile::tempdir().unwrap();
+            for sub in ["cur", "new", "tmp"] {
+                fs::create_dir_all(dir.path().join(sub)).unwrap();
+            }
+            let mut gui = reach(dir.path());
+            gui.session.config.gui.look = Some(look.into());
+            assert!(is(&gui.mode), "{name}: the keys reach it");
+            // As main.rs does, before the first frame: the image
+            // viewer decodes through egui_extras' loaders.
+            let mut harness = egui_kittest::Harness::new_ui_state(
+                |ui, gui: &mut Gui| {
+                    egui_extras::install_image_loaders(ui.ctx());
+                    gui.frame(ui);
+                },
+                gui,
+            );
+            harness.set_size(eframe::egui::Vec2::new(900.0, 600.0));
+            harness.run_steps(3);
+            assert!(
+                is(&harness.state().mode),
+                "{name}, {look}: still the same screen after a frame"
+            );
+            assert!(
+                harness.query_all_by_label_contains(shows).next().is_some(),
+                "{name}, {look}: shows {shows:?}"
+            );
+        }
+    }
+}
+
+/// A 1x1 PNG, base64 as a message carries it.
+const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/// A message whose second part is `PNG`, as pic.png.
+fn picture_message(dir: &Path) {
+    let text = format!(
+        "From: jane@example.com\nTo: sam@example.com\nSubject: picture\n\
+         Date: Mon, 10 Mar 2024 10:00:00 +0000\nMessage-ID: <i1@example.com>\n\
+         MIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=\"b\"\n\n\
+         --b\nContent-Type: text/plain\n\nsee the picture\n\
+         --b\nContent-Type: image/png; name=\"pic.png\"\n\
+         Content-Disposition: attachment; filename=\"pic.png\"\n\
+         Content-Transfer-Encoding: base64\n\n{PNG}\n--b--\n"
+    );
+    fs::write(dir.join("cur").join("0001.x:2,S"), text).unwrap();
+}
+
+/// R160: an image part reaches the screen. Its bytes were kept under
+/// `bytes://<message>#<index>`, which egui_extras reads as an
+/// animated image's frame and looks up without the `#<index>`: the
+/// lookup failed, and the image view and the pager's inline images
+/// drew egui's error mark instead of the picture.
+#[test]
+fn an_image_part_loads_through_eguis_loaders() {
+    use eframe::egui;
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    picture_message(dir.path());
+    let mut gui = gui_in(dir.path(), "");
+    key(&mut gui, KeyCode::Enter);
+    let (uri, bytes) = gui.pager_image(0).expect("the png leaf decodes");
+    let ctx = egui::Context::default();
+    egui_extras::install_image_loaders(&ctx);
+    // egui_extras decodes on a thread of its own: frames until the
+    // texture is ready or refused, never a fixed count.
+    let mut loaded = None;
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(10) {
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            let image =
+                egui::Image::from_bytes(uri.clone(), egui::load::Bytes::Shared(bytes.clone()));
+            loaded = Some(
+                image
+                    .load_for_size(ui.ctx(), egui::Vec2::splat(64.0))
+                    .map(|poll| matches!(poll, egui::load::TexturePoll::Ready { .. })),
+            );
+        });
+        output.textures_delta.clear();
+        if !matches!(loaded, Some(Ok(false))) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(matches!(loaded, Some(Ok(true))), "{uri}: {loaded:?}");
+}
+
+/// A window over the maildir at `dir`, with `config` read as TOML.
+fn gui_in(dir: &Path, config: &str) -> Gui {
+    let config: Config = toml::from_str(config).unwrap();
+    let (session, _) = open_here(dir, config).unwrap();
+    Gui::new(session, Vec::new(), false)
+}
+
 #[test]
 fn gui_config_parses_size_and_font() {
     let config: Config =
@@ -1186,7 +1401,7 @@ fn pager_decodes_image_parts_for_inlining() {
     // The first image marker maps to the decoded png leaf; there is
     // no second image.
     let (uri, bytes) = gui.pager_image(0).expect("the png leaf decodes");
-    assert!(uri.contains("#1"), "{uri}");
+    assert!(uri.ends_with("#part1"), "{uri}");
     assert_eq!(&bytes[..], &[0u8, 1, 2], "decoded base64 bytes");
     assert!(gui.pager_image(1).is_none());
     // The frame lays out with the image row on screen, and the

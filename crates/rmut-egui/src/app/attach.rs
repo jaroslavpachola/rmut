@@ -3,6 +3,14 @@
 
 use super::*;
 
+/// The name egui keeps a part's decoded bytes under. Not `#<index>`:
+/// egui_extras reads a trailing `#<number>` as an animated image's
+/// frame and looks the bytes up without it, so such a part never
+/// loaded and the window drew its error mark instead of the picture.
+pub(crate) fn part_uri(msg_path: &std::path::Path, index: usize) -> String {
+    format!("bytes://{}#part{index}", msg_path.display())
+}
+
 impl Gui {
     pub(super) fn handle_attach_key(&mut self, key: KeyEvent) {
         let Mode::Attach {
@@ -83,7 +91,7 @@ impl Gui {
         if mimetype.starts_with("image/") {
             match self.session.part_bytes(&msg_path, index) {
                 Ok(bytes) => {
-                    let uri = format!("bytes://{}#{index}", msg_path.display());
+                    let uri = part_uri(&msg_path, index);
                     let back = std::mem::replace(&mut self.mode, Mode::Index);
                     self.mode = Mode::Image {
                         uri,

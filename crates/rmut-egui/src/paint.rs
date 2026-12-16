@@ -1077,8 +1077,15 @@ fn draw_builtin_editor(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, size: f32)
                 edit = edit.frame(egui::Frame::NONE);
             }
             let mut response = ui.add(edit);
-            if let Some(id) = title {
-                response = response.labelled_by(id);
+            match title {
+                Some(id) => response = response.labelled_by(id),
+                // The classic look has no title on screen; the text
+                // box still says what it is to assistive tech.
+                None => {
+                    ui.ctx().accesskit_node_builder(response.id, |node| {
+                        node.set_label("Writing the draft");
+                    });
+                }
             }
             if ui.memory(|m| m.focused().is_none()) {
                 response.request_focus();

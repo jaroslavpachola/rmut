@@ -4898,6 +4898,34 @@ again on 2.52.0.
         the compose menu
       The tests for these wait behind bugs from daily use (in "Still
       open" below)
+- [x] A rendered smoke test for each screen above that had none, so
+      the planned split of `paint.rs` cannot break one unseen (asked
+      for 2026-12-16, after the audit)
+      Done: `every_screen_lays_out_in_both_looks` reaches the key list,
+      the image viewer, the recall list (a draft marked), the query
+      menu, the built-in editor and the file browser by their keys,
+      draws each in both looks, and checks it is still that screen
+      and shows what it is about. It found two bugs on the way, both
+      fixed with it:
+      - An image part never reached the screen: the image view and
+        the pager's inline images kept a part's bytes under
+        `bytes://<message>#<index>`, and egui_extras reads a trailing
+        `#<number>` as an animated image's frame and looks the bytes
+        up without it, so the lookup failed and egui drew its error
+        mark instead of the picture. Now
+        `attach::part_uri`, `#part<index>`, for both;
+        `an_image_part_loads_through_eguis_loaders` loads one the way
+        the window draws it, failing on the old name. The window
+        tests that had images (R126's decoders, the pager's marker
+        pairing) decoded the bytes and never loaded them through
+        egui, so none saw it
+      - The built-in editor's text box had no accessible name in the
+        classic look (the modern one names it by its title): kittest's
+        accessibility check refused it. Its node is labelled "Writing
+        the draft" there now
+      Still without a rendered test: the folder browser's clicks and
+      create, the attachment menu beyond `y`, the palette by typing,
+      About and the close button's quit question, drag and drop
 
 ## R159: forward_decrypt (done, 2.52.0; found 2026-12-15)
 
@@ -6293,8 +6321,16 @@ Easy to lose under a (done, x.y) heading:
   (measured in the terminal on the 82,000-message copy), only 21
   mirrored messages were written that day, and the shader cache is
   5 MB. Watch /proc/<pid>/io of a long-running window
-- R160: a rendered window test for each screen its audit found
-  without one (the list is there), behind bugs from daily use
+- R160: a rendered window test for the flows its audit left without
+  one after the smoke test (the folder browser's clicks and create,
+  the attachment menu beyond `y`, the palette by typing, About and the
+  close button's quit question, drag and drop), behind bugs from
+  daily use
+- R160: the e2e `held_send_does_not_wait_for_a_fetch` timed out once
+  in a full run at -j 8 (2026-12-16, waiting for "aborted: fetching
+  the message" while the screen already said "message sent"), and
+  passed alone three times and in the next full run: a race to look
+  at when it comes back
 - R151: the end-to-end suite's Python is not checked by `just lint`:
   a syntax error in a scenario module fails the e2e run, but nothing
   catches a name typo in a branch no scenario takes. `python3 -m

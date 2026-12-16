@@ -42,7 +42,7 @@ impl Gui {
                 for (i, part) in parts.iter().enumerate() {
                     if part.mimetype.starts_with("image/") {
                         list.push(self.session.part_bytes(&path, i).ok().map(|bytes| {
-                            let uri = format!("bytes://{}#{i}", path.display());
+                            let uri = super::attach::part_uri(&path, i);
                             (uri, std::sync::Arc::from(bytes))
                         }));
                     }
