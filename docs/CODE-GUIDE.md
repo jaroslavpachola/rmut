@@ -1,10 +1,10 @@
 # rmut code guide: Rust through a real mail client
 
-Written against rmut 2.23.0 (tag `v2.23.0`); R108 to R118 have since fixed most of what it lists. Each shortcoming below now says whether it is **fixed** (and where to look) or **open**; the teaching text and its line numbers are left as they were, so search for the quoted code. `docs/PLAN.md` (Code health, R108 to R118) has the detail.
+Written against rmut 2.23.0 (tag `v2.23.0`); later rounds have fixed most of what it lists. Each shortcoming below says whether it is **fixed** (and where to look) or **open**, as checked against the code at 2.52.0 (R160); the teaching text and its line numbers are left as they were, so search for the quoted code. `docs/PLAN.md` (Code health, R108 to R118, and R160) has the detail.
 
 ## How to read this guide
 
-This guide teaches Rust by walking through rmut: about 57,000 lines of edition-2024 Rust that ship as five crates on crates.io. Each section takes one language topic, shows where rmut does it well (with `file:line` references you can open), and then says where it falls short. The last sections collect the code smells and give you exercises.
+This guide teaches Rust by walking through rmut: about 82,000 lines of edition-2024 Rust (57,000 at 2.23.0) that ship as five crates on crates.io. Each section takes one language topic, shows where rmut does it well (with `file:line` references you can open), and then says where it falls short. The last sections collect the code smells and give you exercises.
 
 It is written for someone who knows another language and has read the first half of *The Rust Programming Language*. You do not need to know mail. The few mail terms that matter are a **maildir** (one file per message), an **mbox** (one file holding many), **IMAP** (mail on a server), and **MIME parts** (the body and attachments inside a message).
 
@@ -14,13 +14,13 @@ Read the guide with the repo open. Line numbers are as of release 2.23.0 (tag `v
 
 rmut is a Cargo workspace. The root `Cargo.toml` holds the shared version, the edition and every dependency version in `[workspace.dependencies]`, and each crate inherits them with `anyhow = { workspace = true }`. Dependencies point one way only, from the bottom of this table to the top:
 
-| Crate | Lines | Role | Depends on |
+| Crate | Lines (2.52.0) | Role | Depends on |
 | --- | --- | --- | --- |
-| `rmut-core` | 24,045 | Mail as data: parsing messages, maildir, mbox, IMAP, SMTP, threading, search patterns, the muttrc and TOML config. It has no UI and no notion of a cursor. | mailparse, rustls, chrono, serde |
-| `rmut-session` | 16,563 | An open mailbox and everything you can do to it: selection, marks, sync, compose, prompts. Works without a screen. | rmut-core |
-| `rmut-front` | 6,837 | What every front end needs and no toolkit provides: the key vocabulary, the keymap, pager layout, status lines. "Nothing in here draws." | rmut-core, rmut-session |
-| `rmut` | 4,360 | The terminal front end, built on ratatui and crossterm. | the three above |
-| `rmut-egui` | 13,715 | The window front end, built on eframe/egui 0.38, with an embedded Neovim, a portal file chooser and a look of its own. | the three above |
+| `rmut-core` | 27,159 | Mail as data: parsing messages, maildir, mbox, IMAP, SMTP, threading, search patterns, the muttrc and TOML config. It has no UI and no notion of a cursor. | mailparse, rustls, chrono, serde |
+| `rmut-session` | 18,929 | An open mailbox and everything you can do to it: selection, marks, sync, compose, prompts. Works without a screen. | rmut-core |
+| `rmut-front` | 11,739 | What every front end needs and no toolkit provides: the key vocabulary, the keymap, pager layout, status lines. "Nothing in here draws." | rmut-core, rmut-session |
+| `rmut` | 4,471 | The terminal front end, built on ratatui and crossterm. | the three above |
+| `rmut-egui` | 19,914 | The window front end, built on eframe/egui 0.38, with an embedded Neovim, a portal file chooser and a look of its own. | the three above |
 
 ```text
      rmut (terminal)                 rmut-egui (window)
@@ -151,11 +151,11 @@ for spec in config.mail.mailboxes.iter_mut()
 
 ### Where it falls short
 
-- **506 `.clone()` calls in non-test code**, 181 of them in `rmut-session`. Many are cheap or necessary, but some are only there to satisfy the borrow checker:
-  - `self.config.mail.mailboxes.clone()` (`lib.rs:1753`) clones a whole `Vec<String>` just to loop over it while `self` is borrowed. Collect the few values you need, or restructure so the loop borrows `self.config` alone.
-  - `Session::open(&imap.facts.cache.clone(), ..)` (`lib.rs:1000`) clones a value only to borrow it. `&imap.facts.cache` is enough.
-- **Allocation inside a sort comparator.** `apply_sort` calls `to_lowercase()` on *both* sides of every comparison (`lib.rs:2123`). That is about 2·n·log n allocations. The same file already shows the fix at `lib.rs:6056`: `sort_by_cached_key(|m| m.env.from.to_lowercase())` computes each key once.
-- **`Vec::remove(0)` as a queue.** `take_request` (`crates/rmut-session/src/ask.rs:1302`), the undo stack (`lib.rs:1907`) and the outbox (`lib.rs:4604`) pop from the front of a `Vec`, which shifts every remaining element. `VecDeque::pop_front` is O(1), and the session already uses `VecDeque` for `deferred`.
+- **506 `.clone()` calls in non-test code**, 181 of them in `rmut-session`. Many are cheap or necessary, but some are only there to satisfy the borrow checker (**open**: about 580 now, 197 in `rmut-session`):
+  - `self.config.mail.mailboxes.clone()` (`lib.rs:1753`) clones a whole `Vec<String>` just to loop over it while `self` is borrowed. Collect the few values you need, or restructure so the loop borrows `self.config` alone. (Open: now `crates/rmut-session/src/network.rs:522`.)
+  - `Session::open(&imap.facts.cache.clone(), ..)` (`lib.rs:1000`) clones a value only to borrow it. `&imap.facts.cache` is enough. (Fixed for IMAP: `Remote::locally` hands the cache in. Open for mbox: `open_mbox` still does `let cache = mbox.cache.clone();` before `Session::open(&cache, ..)`.)
+- **Allocation inside a sort comparator.** `apply_sort` calls `to_lowercase()` on *both* sides of every comparison (`lib.rs:2123`). That is about 2·n·log n allocations. The same file already shows the fix at `lib.rs:6056`: `sort_by_cached_key(|m| m.env.from.to_lowercase())` computes each key once. (Fixed: `apply_sort` sorts by cached keys, `crates/rmut-session/src/index.rs`.)
+- **`Vec::remove(0)` as a queue.** `take_request` (`crates/rmut-session/src/ask.rs:1302`), the undo stack (`lib.rs:1907`) and the outbox (`lib.rs:4604`) pop from the front of a `Vec`, which shifts every remaining element. `VecDeque::pop_front` is O(1), and the session already uses `VecDeque` for `deferred`. (Fixed: none of the three pops from the front of a `Vec` any more.)
 
 ## Types that carry meaning
 
@@ -246,11 +246,11 @@ The argument for it is that two symmetric branches that each produce a value lin
 
 "Make illegal states unrepresentable" is the most useful design rule Rust's type system offers. These spots break it:
 
-- **Two `Option`s that must not both be `Some`.** `Session` has `imap: Option<Imap>` and `mbox: Option<Mbox>` (`crates/rmut-session/src/lib.rs:450`). Code has to check `self.imap.is_none() && self.mbox.is_none()` to mean "a maildir". Better: `enum Backend { Maildir, Mbox(Mbox), Imap { imap, idle, backfill } }`. The window has the same shape with `editing: Option<(Child, PendingEdit)>` next to `nvim: Option<(Embedded, PendingEdit)>`. Make that an `enum Editor { Terminal(Child), Nvim(Embedded) }`.
-- **Six parallel vectors.** `thread_depth`, `thread_root`, `thread_pseudo`, `thread_parent`, `thread_children` and `thread_members` (`lib.rs:467`) must all stay the same length as `msgs`. One `Vec<ThreadInfo>` makes that automatic.
-- **Anonymous tuples.** `opened: Option<(String, u64, Option<SystemTime>, Vec<u8>)>` (`lib.rs:551`). Nobody can tell what the `u64` is at a use site. A named struct costs four lines.
-- **Strings where an enum belongs.** mutt's "quad options" (`yes`, `no`, `ask-yes`, `ask-no`) are kept as `Option<String>` and compared by hand at more than eight sites. Some test `quad != "ask-no"` (`crates/rmut-session/src/ask.rs:595`) and others test `== "ask-yes"` (`ask.rs:529`), so an unknown value behaves differently depending on where it is read. A `#[derive(Deserialize)] #[serde(rename_all = "kebab-case")] enum Quad { Yes, No, AskYes, AskNo }` would reject typos when the config loads.
-- **Meaning hidden in text.** An expired or revoked signing key comes back as `Sig::Good(format!("{} (revoked key)", uid()))` (`crates/rmut-core/src/pgp.rs:106`). A caller cannot tell a revoked key from a good one without searching the string. `Sig::Good { uid, caveat: Option<KeyState> }` puts it in the type.
+- **Two `Option`s that must not both be `Some`.** `Session` has `imap: Option<Imap>` and `mbox: Option<Mbox>` (`crates/rmut-session/src/lib.rs:450`). Code has to check `self.imap.is_none() && self.mbox.is_none()` to mean "a maildir". Better: `enum Backend { Maildir, Mbox(Mbox), Imap { imap, idle, backfill } }`. The window has the same shape with `editing: Option<(Child, PendingEdit)>` next to `nvim: Option<(Embedded, PendingEdit)>`. Make that an `enum Editor { Terminal(Child), Nvim(Embedded) }`. (Fixed: `enum Backend` in `crates/rmut-session/src/lib.rs`, `enum Editor` in `crates/rmut-egui/src/app.rs`.)
+- **Six parallel vectors.** `thread_depth`, `thread_root`, `thread_pseudo`, `thread_parent`, `thread_children` and `thread_members` (`lib.rs:467`) must all stay the same length as `msgs`. One `Vec<ThreadInfo>` makes that automatic. (Fixed: `pub thread: Vec<ThreadInfo>` on `Session`.)
+- **Anonymous tuples.** `opened: Option<(String, u64, Option<SystemTime>, Vec<u8>)>` (`lib.rs:551`). Nobody can tell what the `u64` is at a use site. A named struct costs four lines. (Fixed: `opened: Option<Decrypted>`.)
+- **Strings where an enum belongs.** mutt's "quad options" (`yes`, `no`, `ask-yes`, `ask-no`) are kept as `Option<String>` and compared by hand at more than eight sites. Some test `quad != "ask-no"` (`crates/rmut-session/src/ask.rs:595`) and others test `== "ask-yes"` (`ask.rs:529`), so an unknown value behaves differently depending on where it is read. A `#[derive(Deserialize)] #[serde(rename_all = "kebab-case")] enum Quad { Yes, No, AskYes, AskNo }` would reject typos when the config loads. (Fixed: `enum Quad` in the config, matched at every site.)
+- **Meaning hidden in text.** An expired or revoked signing key comes back as `Sig::Good(format!("{} (revoked key)", uid()))` (`crates/rmut-core/src/pgp.rs:106`). A caller cannot tell a revoked key from a good one without searching the string. `Sig::Good { uid, caveat: Option<KeyState> }` puts it in the type. (Fixed: `Sig::Good { uid, key: KeyState }`.)
 - **A wildcard where exhaustiveness was promised.** `answer` ends with `_ => None` (`ask.rs:1294`), so a new `AskKind` that no arm handles is silently ignored. Splitting it into `AskKind::Line(..)` and `AskKind::Key(..)`, each matched exhaustively, would let the compiler catch it. (Done in R112: `LineAsk` and `KeyAsk`, described above.)
 - **Bare `bool` arguments.** `step_message(true, true)` and `thread_mark(true, ThreadOp::Delete)` cannot be read at the call site. Two-variant enums (`Direction::Forward`, `Skip::Deleted`) cost nothing at runtime and make the call self-describing. (Done in R112 for these and for save/copy: `step_message(Direction::Next, Landing::Undeleted)`, `thread_mark(ThreadScope::Subthread, ..)`, `ask_copy(CopyOp::Save, ..)`.)
 - **Lists kept in sync by hand.** `PagerAction::name()`, `describe()` and `all()` each list 53 variants (`crates/rmut-front/src/keymap.rs:182`, `:241`, `:300`). A variant missing from `all()` still compiles. A small `macro_rules!` that generates the enum and its tables from one list removes the risk. (Done in R113: `rmut_core::named_enum!`.)
@@ -303,11 +303,11 @@ fn guarded<T>(f: impl FnOnce() -> Result<T>) -> Result<T, String> {
 
 `catch_unwind` is not exception handling. It is a firewall at a boundary you choose. Note the `downcast_ref::<&str>()` then `downcast_ref::<String>()`: `panic!("literal")` and `panic!("{x}")` produce payloads of different types.
 
-Apart from that boundary, panics are rare. There are 19 `.unwrap()` and 18 `.expect(..)` in non-test code across 57,000 lines, mostly on invariants or `Mutex::lock()`. Unwrapping a lock is defensible, because a poisoned mutex means another thread already panicked.
+Apart from that boundary, panics are rare. There are 19 `.unwrap()` and 18 `.expect(..)` in non-test code across 57,000 lines, mostly on invariants or `Mutex::lock()`. Unwrapping a lock is defensible, because a poisoned mutex means another thread already panicked. (Since R160 there are no bare `.unwrap()`s outside tests: clippy's `unwrap_used` is in the workspace lints, `clippy.toml` allows it in tests, and the 25 `.expect(..)`s left in library and binary code each name the invariant they rely on.)
 
 ### Where it falls short
 
-- **A server can crash the SMTP client.** `crates/rmut-core/src/smtp.rs:177`:
+- **A server can crash the SMTP client.** (Fixed in R108: `line.get(..3)`.) `crates/rmut-core/src/smtp.rs:177`:
 
 ```rust
 ensure!(line.len() >= 3, "short SMTP reply: {line}");
@@ -316,10 +316,10 @@ let code: u16 = line[..3].parse()?;
 
 `line.len()` counts *bytes*, and `line[..3]` panics if byte 3 falls inside a multi-byte character. A reply such as `"2€0 ok"` is long enough but panics on the slice. Use `line.get(..3)`, which returns `None` instead of panicking, or parse from `line.as_bytes()`. Never slice a `String` that came from the network at a fixed byte offset.
 
-- **Overflow on user input.** The `~z` size pattern does `.map(|n| n * scale)` (`crates/rmut-core/src/pattern.rs:693`). `~z 20000000000G` panics in a debug build and silently wraps in release. `n.checked_mul(scale).ok_or_else(err)` turns it into a normal error.
-- **Deciding by error text.** `is_connection_error` (`net.rs:136`) checks `c.to_string().contains("server closed the connection")`. That works only as long as the `bail!` at `net.rs:322` keeps the same wording. Return `io::Error::new(ErrorKind::UnexpectedEof, ..)` there instead, and the existing `downcast_ref::<io::Error>()` catches it by type.
-- **Errors reported as side effects.** `deliver(&mut self, held)` returns `()` and reports failure through the notice sink, so `flush_on_exit` later reads the error back off the message line (`take_error`, `crates/rmut-session/src/lib.rs:4639`). `deny_readonly()` is a predicate that also posts an error. This is why nearly every session method needs `&mut self`, even ones that only read. A cleaner split: core operations return `Result`, and only the `run_function`/`answer` boundary turns errors into notices.
-- **`String` on both sides.** `create_folder` returns `Result<String, String>` (`lib.rs:3152`), where both arms are display text. Inside, one closure formats with `{e:#}` and the next with `{e}` (`lib.rs:3157` and `:3171`), so one shows the full cause and the other drops it. Returning `anyhow::Result<FolderId>` and letting the caller word the message would remove both problems.
+- **Overflow on user input.** The `~z` size pattern does `.map(|n| n * scale)` (`crates/rmut-core/src/pattern.rs:693`). `~z 20000000000G` panics in a debug build and silently wraps in release. `n.checked_mul(scale).ok_or_else(err)` turns it into a normal error. (Fixed in R108.)
+- **Deciding by error text.** `is_connection_error` (`net.rs:136`) checks `c.to_string().contains("server closed the connection")`. That works only as long as the `bail!` at `net.rs:322` keeps the same wording. Return `io::Error::new(ErrorKind::UnexpectedEof, ..)` there instead, and the existing `downcast_ref::<io::Error>()` catches it by type. (Fixed in R115: a typed `NetError`.)
+- **Errors reported as side effects.** `deliver(&mut self, held)` returns `()` and reports failure through the notice sink, so `flush_on_exit` later reads the error back off the message line (`take_error`, `crates/rmut-session/src/lib.rs:4639`). `deny_readonly()` is a predicate that also posts an error. This is why nearly every session method needs `&mut self`, even ones that only read. A cleaner split: core operations return `Result`, and only the `run_function`/`answer` boundary turns errors into notices. (Fixed in R115: `deliver` returns `anyhow::Result<()>`, and `Session::writable()` is the query beside `deny_readonly`.)
+- **`String` on both sides.** `create_folder` returns `Result<String, String>` (`lib.rs:3152`), where both arms are display text. Inside, one closure formats with `{e:#}` and the next with `{e}` (`lib.rs:3157` and `:3171`), so one shows the full cause and the other drops it. Returning `anyhow::Result<FolderId>` and letting the caller word the message would remove both problems. (Fixed in R115: the folder operations return `anyhow::Result<String>`, and the front end words the note with `{err:#}`.)
 
 ### A note on `anyhow` in a library
 
@@ -422,10 +422,10 @@ let mut lit = Vec::with_capacity(n.min(1 << 20));
 
 ### Where it falls short
 
-- **`s += &format!(..)`, 179 times.** It is most common in `muttrc.rs`, which writes TOML by hand. Each call builds a temporary `String` and then copies it. `use std::fmt::Write;` then `write!(s, "..", ..)` writes straight into the buffer.
-- **Hand-rolled TOML quoting is incomplete.** `quote` (`crates/rmut-core/src/muttrc.rs:2535`) escapes only `\\` and `"`, but TOML also requires control characters to be escaped. A muttrc value with a tab or an escape character produces an invalid `config.toml`. Since the `toml` crate is already a dependency, `toml::Value::String(v.into()).to_string()` quotes correctly.
-- **A line reader written twice.** `imap::read_line` (`imap.rs:421`) re-implements `Conn::read_text_line` (`crates/rmut-core/src/net.rs:333`), including the CR stripping and its own `1 << 20` limit. One `read_raw_line() -> Vec<u8>` and a named `MAX_LINE` constant would serve both.
-- **The same check spelled three ways.** `["to", "cc", "bcc"].contains(&x.to_lowercase().as_str())` appears three times in `crates/rmut-core/src/compose.rs` (`:323`, `:983`, `:1102`), next to an existing `ADDRESS_HEADERS` constant in `rfc2047.rs:228`. Each one also allocates a lowercase copy where `eq_ignore_ascii_case` would not.
+- **`s += &format!(..)`, 179 times.** It is most common in `muttrc.rs`, which writes TOML by hand. Each call builds a temporary `String` and then copies it. `use std::fmt::Write;` then `write!(s, "..", ..)` writes straight into the buffer. (Fixed: the hand-written TOML went in R113, and `format_push_string` is in the workspace lints.)
+- **Hand-rolled TOML quoting is incomplete.** `quote` (`crates/rmut-core/src/muttrc.rs:2535`) escapes only `\\` and `"`, but TOML also requires control characters to be escaped. A muttrc value with a tab or an escape character produces an invalid `config.toml`. Since the `toml` crate is already a dependency, `toml::Value::String(v.into()).to_string()` quotes correctly. (Fixed: the `toml` crate writes the config.)
+- **A line reader written twice.** `imap::read_line` (`imap.rs:421`) re-implements `Conn::read_text_line` (`crates/rmut-core/src/net.rs:333`), including the CR stripping and its own `1 << 20` limit. One `read_raw_line() -> Vec<u8>` and a named `MAX_LINE` constant would serve both. (Fixed: `Conn::read_line_bytes` and `net::MAX_LINE`, which IMAP uses too.)
+- **The same check spelled three ways.** `["to", "cc", "bcc"].contains(&x.to_lowercase().as_str())` appears three times in `crates/rmut-core/src/compose.rs` (`:323`, `:983`, `:1102`), next to an existing `ADDRESS_HEADERS` constant in `rfc2047.rs:228`. Each one also allocates a lowercase copy where `eq_ignore_ascii_case` would not. (Mostly fixed: `compose.rs` has `RECIPIENT_HEADERS`; one inline copy is left in `crates/rmut-session/src/postponed.rs:273`.)
 
 ## Concurrency and I/O
 
@@ -517,9 +517,9 @@ Two other pieces are worth reading:
 - **`Imap::drop` joins without cutting the socket.** If a job is still running when you switch mailboxes, the UI thread blocks until the network times out. The cancel switch exists (`cutoff.cut()`, used by Ctrl+G), so `drop` should call it before `join`. (Done in R108: switching away from a slow fetch cuts the socket, then joins.)
 - **Detached threads with no way to stop them.** `open_in_background` (`lib.rs:1047`), the triage command (`triage.rs:291`) and `Boot::open` drop their `JoinHandle`. A hung `triage_command` stays "still running" for the rest of the session. Keep the handle, and check `is_finished()` or set a cancel flag. (Done in R114 another way: Ctrl+G kills a hung triage command's whole process group, and cuts a background open's socket through its `Cutoff`, so neither thread is left waiting.)
 - **Blocking calls still on the UI thread.** `imap.blocking(..)` is still used at `lib.rs:2004`, `2922`, `3273` and `4009`. `worker.rs:241` itself calls the move to background jobs "a migration in progress". In the window, `terminal_program` runs up to nine `sh -c 'command -v ..'` probes every time it is called (`crates/rmut-egui/src/app.rs:1306`), and the result should be cached. (Done: the probe is cached in R114; in R116 reply, list-action, urls, copy-body, resend, edit, the folder commands and `$trash` fetch on the worker and carry on when the answer lands, and `blocking` is left to `rmut --export` and one fallback.)
-- **A process-global lock held across a subprocess.** The password cache, `static CACHE: Mutex<Option<HashMap<..>>>` (`lib.rs:6007`), stays locked while `password_command` runs. Wrap it in `LazyLock<Mutex<HashMap<..>>>` and release the lock before calling out.
-- **A zombie per desktop notification.** `notify-send` is spawned and its `Child` dropped (`crates/rmut-egui/src/app.rs:3697`). In Rust, dropping a `Child` neither waits for nor kills the process, so each one lingers as a zombie until rmut exits.
-- **Hidden terminal I/O in the screen-less crate.** `notify` writes a BEL byte straight to stdout (`lib.rs:5926`), even under the egui window. That contradicts the crate's own promise that "everything here works without a screen". It should be a `Request::Bell` that the front end performs.
+- **A process-global lock held across a subprocess.** The password cache, `static CACHE: Mutex<Option<HashMap<..>>>` (`lib.rs:6007`), stays locked while `password_command` runs. Wrap it in `LazyLock<Mutex<HashMap<..>>>` and release the lock before calling out. (Open: now `account_password_saying`, `crates/rmut-session/src/lib.rs:1907`.)
+- **A zombie per desktop notification.** `notify-send` is spawned and its `Child` dropped (`crates/rmut-egui/src/app.rs:3697`). In Rust, dropping a `Child` neither waits for nor kills the process, so each one lingers as a zombie until rmut exits. (Fixed in R108: the child is reaped on a thread.)
+- **Hidden terminal I/O in the screen-less crate.** `notify` writes a BEL byte straight to stdout (`lib.rs:5926`), even under the egui window. That contradicts the crate's own promise that "everything here works without a screen". It should be a `Request::Bell` that the front end performs. (Fixed in R108: `NoticeSink::bell`; the terminal writes the BEL itself, `crates/rmut/src/app.rs`.)
 
 ## Two front ends over one session
 
@@ -628,26 +628,26 @@ Signals are handled with atomics only (`crates/rmut-front/src/signals.rs:12`). T
 
 ### Where the two front ends drift
 
-The terminal `App` and the window `Gui` are each about 4,000 lines. They share types but not behaviour, and the copies have started to differ:
+At 2.23.0 the terminal `App` and the window `Gui` were each about 4,000 lines. They shared types but not behaviour, and the copies had started to differ (all four items below are fixed):
 
 - **A missing guard (a likely bug).** In the terminal, `d` in an attachment's text view is refused with "Not available in this menu." (`crates/rmut/src/app.rs:1683`). The window's `Delete` arm (`crates/rmut-egui/src/app.rs:3398`) has no such check, so it would act on the message underneath. No test covers it.
 - **Scroll clamps differ.** Down is `.min(max_scroll.max(pager.scroll))` in the terminal (`app.rs:1957`) but `.min(max_scroll)` in egui (`:3301`). HalfDown is `(page / 2).max(1)` in one and `page / 2` in the other, so a one-row page never moves.
-- **Copied blocks.** `view_compose_entry_with` is 114 lines in each crate with about six lines different. `file_tab_complete` and `compose_header_lines` are identical apart from import paths. The `$VISUAL`/`$EDITOR`/`vi` lookup is written four times.
+- **Copied blocks.** `view_compose_entry_with` is 114 lines in each crate with about six lines different. `file_tab_complete` and `compose_header_lines` are identical apart from import paths. The `$VISUAL`/`$EDITOR`/`vi` lookup is written four times. (Done in R111: each is a short wrapper over shared code, `compose::view_entry`, `compose::header_lines`, `files::tab` and `Mail::editor_command`.)
 - **Uneven exhaustiveness.** The window's `run_pager_action` has `#[deny(clippy::wildcard_enum_match_arm)]`. The terminal's version ends both of its matches in `_ => {}` (`app.rs:1903`, `:2013`). So a new `PagerAction` fails the window's build but silently does nothing in the terminal: the opposite of what the lint is for. (Done in R109: both carry the lint.)
 
 The fix follows the pattern the code already uses for the index. Move the message-state half of each pager action into `rmut-front` or the session, as something like `fn apply(session, action, in_part_view) -> PagerEffect`, and leave each front end only the drawing. `copy.rs` and `triage.rs` are already shared this way. Once the logic lives there, it can be unit-tested, which matters because the terminal crate has exactly one `#[test]`. (Done: `pager::apply` makes the moves and marks; after 2.27.1, `PagerAction::function()` hands the 27 actions the index also has to `run_function`, so each front end's pager keeps only its motion, search and layout.)
 
 ## Testing
 
-rmut has 682 `#[test]` functions and 115 end-to-end scenarios (591 and 101 at 2.23.0), and it tests at every layer except one. The layering from section 1 pays off here: the more logic sits below the UI, the more of it plain unit tests can reach.
+rmut has 897 `#[test]` functions and 124 end-to-end scenarios (591 and 101 at 2.23.0), and it tests at every layer except one. The layering from section 1 pays off here: the more logic sits below the UI, the more of it plain unit tests can reach.
 
 | Crate | `#[test]`s | Style |
 | --- | --- | --- |
-| `rmut-core` | 384 | Unit tests in each file, scripted fake IMAP and SMTP servers |
-| `rmut-session` | 156 | A temp-maildir fixture with a recording notice sink |
-| `rmut-egui` | 74 | `egui_kittest`: a headless window driven by simulated input |
-| `rmut-front` | 66 | Unit tests over a shared temp-maildir session (`testing.rs`) |
-| `rmut` (terminal) | 2 | Almost entirely covered by the Python e2e suite |
+| `rmut-core` | 424 | Unit tests in each file, scripted fake IMAP and SMTP servers |
+| `rmut-session` | 184 | A temp-maildir fixture with a recording notice sink |
+| `rmut-egui` | 160 | A headless window driven by simulated input in `tests.rs` (49 `egui_kittest` harnesses, and frames run through a bare `egui::Context`); plain unit tests in the other files |
+| `rmut-front` | 127 | Unit tests over a shared temp-maildir session (`testing.rs`) |
+| `rmut` (terminal) | 2 | The argument parser and `--learn-addresses`; the rest by the Python e2e suite |
 
 ### Make time and places injectable
 
@@ -709,7 +709,7 @@ All fixtures use generic data (`jane@example.com`, `sam@example.com`). That is a
 
 ### Where it falls short
 
-- **Open. The terminal crate has two unit tests,** and `crates/rmut/src/app.rs:3885` holds an empty `mod tests {}`. Its logic is checked only end to end, which is slow and tells you *that* something broke, not *where*. `parse_args` takes `impl Iterator<Item = String>`, which was clearly designed to be fed a test vector, yet no test does so.
+- **Fixed in R111. The terminal crate had two unit tests,** and `crates/rmut/src/app.rs:3885` holds an empty `mod tests {}`. Its logic is checked only end to end, which is slow and tells you *that* something broke, not *where*. `parse_args` takes `impl Iterator<Item = String>`, which was clearly designed to be fed a test vector, yet no test does so. (Now `the_command_line_parses_as_mutt_reads_it` in `crates/rmut/src/main.rs` feeds it a table of argument vectors, and the empty `mod tests {}` is gone; the rest of the terminal is still checked end to end.)
 - **Fixed: environment variables changed in parallel tests.** The chooser test now hands the private bus's address to zbus, and `remote.rs` no longer sets the environment. What was wrong: `crates/rmut-egui/src/chooser.rs:201` calls `unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", ..) }`. Cargo runs tests on several threads, and other tests read the environment at the same time, which is a data race in glibc. That is exactly why edition 2024 made `set_var` `unsafe`. Pass the address to the zbus builder instead. `crates/rmut-core/src/remote.rs:944` has the same pattern behind a lock that covers only some readers.
 - **Fixed: no cleanup on failure.** `chooser.rs`'s `Daemon` guard kills and reaps the daemon. What was wrong: If an assertion fails in the chooser test, the `dbus-daemon` it started keeps running. Wrap the child in a guard struct whose `Drop` kills it, the same way `TempDir` cleans up.
 - **Fixed: a behaviour drift with no test.** `rmut_front::pager::apply` makes the message actions for both front ends, and its test refuses each one in a part view. What was wrong: The window's missing attachment-view check from section 7 would have been caught by one test per front end for "`d` in a part view is refused". Shared behaviour moved into `rmut-front` needs that test only once.
@@ -757,7 +757,7 @@ Running `cargo clippy -- -W clippy::pedantic` gives 1,489 warnings from 56 lints
 | `cast_*` (five lints) | \~107 | `as` silently truncates or wraps. Prefer `u16::try_from(n)` or `n.min(u16::MAX as usize) as u16`, and say why. |
 | `too_many_lines` | 33 | Functions over 100 lines. See section 10. |
 
-**Fixed since:** the root `Cargo.toml` now has a `[workspace.lints]` table, `rust-version = "1.95"` and `resolver = "3"`, and the `deny` sits on four dispatch functions. What the guide said at 2.23.0: there was no `[workspace.lints]` table, no `clippy.toml` and no `rust-version`. The surgical `deny`s are good, but a workspace table would make the policy visible in one place:
+**Fixed since:** the root `Cargo.toml` now has a `[workspace.lints]` table, `rust-version = "1.95"` and `resolver = "3"`, and the `deny` sits on four dispatch functions. R160 added `unwrap_used` to the table and a `clippy.toml` with `allow-unwrap-in-tests = true`. What the guide said at 2.23.0: there was no `[workspace.lints]` table, no `clippy.toml` and no `rust-version`. The surgical `deny`s are good, but a workspace table would make the policy visible in one place:
 
 ```toml
 [workspace.lints.clippy]
@@ -811,10 +811,10 @@ rmut is careful at its edges and well commented, but its debt is **size by accre
 | `crates/rmut-core/src/muttrc.rs` | 3,940 lines (3,269 now) | The muttrc importer: one `State` struct with about 150 fields |
 | `crates/rmut/src/app.rs` | 3,886 lines (1,197 now, split under `app/`) | One `impl App`, plus an empty `mod tests {}` |
 | `State::set`, `muttrc.rs:691` | 743 lines (437 now: the two-way flags are the `FLAGS` table) | One `match name` arm per mutt option |
-| `paint::draw`, `crates/rmut-egui/src/paint.rs:137` | 700 lines | The preferences dialog, About box, bars, sidebar and an inline renderer for 12 modes |
+| `paint::draw`, `crates/rmut-egui/src/paint.rs:137` | 700 lines (386 now) | The preferences dialog, About box, bars, sidebar and an inline renderer for 12 modes |
 | `State::to_toml`, `muttrc.rs:1720` | 689 lines (fixed: the `Config` is serialized by `toml`) | TOML written by hand with `out += &format!(..)` |
-| `answer`, `crates/rmut-session/src/ask.rs:842` | 455 lines (open) | Every prompt's answer handler |
-| `run_pager_action`, `crates/rmut/src/app.rs:1635` | 381 lines | The terminal pager's dispatch, ending in two wildcard arms |
+| `answer`, `crates/rmut-session/src/ask.rs:842` | 455 lines (open: split by R112 into `answer_line`, 228, and `answer_key`, 279) | Every prompt's answer handler |
+| `run_pager_action`, `crates/rmut/src/app.rs:1635` | 381 lines (209 now, in `app/pager.rs`) | The terminal pager's dispatch, ending in two wildcard arms |
 
 The median function in the workspace is 12 lines long, so these are outliers, not the norm. Splitting the files costs nothing in Rust: a type can have any number of `impl` blocks in any child module, and child modules see the parent's private fields. `rmut-session` already does this for `ask.rs`, `drafts.rs` and `function.rs`, so finishing the job (`network.rs`, `sync.rs`, `folders.rs`, `outbox.rs`, `attach.rs`) requires no API change. Long `match`-as-table functions such as `run_function` are defensible. `State::set` plus `to_toml` are not, as the next point shows.
 
@@ -834,7 +834,7 @@ That is shotgun surgery. The idiomatic fix is to derive `Serialize` on `Config` 
 
 ### Structs that know too much
 
-**Open** (R118 keeps it): `Session` has 66 fields at 2.28, and front ends still write some of them directly.
+**Open, by decision** (R118): `Session` has 58 fields at 2.52, 26 of them `pub`. Outside tests the front ends write two of those: `config` (binding a key in both, the window's preferences) and, through `rmut-front`'s pager and its shared delete and flag rules, `msgs`; the other 24 are only read. R118 split off `Drafting` and `Network` and kept the rest readable: an accessor at every read in five crates buys no behaviour.
 
 `Session` has 69 fields, 32 of them `pub`, and `rmut-session` exports 221 `pub fn`s. `Gui` has 45 fields. Public fields mean that every front end and every test can reach in and change anything, so the struct's invariants are only as strong as its least careful caller. Group related fields into sub-structs (`DraftState`, `ThreadIndex`, `Backend`) with methods, and expose read-only accessors. Section 3 lists the specific `Option`/`bool` groups that should be enums.
 
@@ -842,7 +842,7 @@ That is shotgun surgery. The idiomatic fix is to derive `Serialize` on `Config` 
 
 - **Open, halved:** `Net::default()` now takes its defaults from `net.rs`'s constants, so the copies cannot drift; the atomics stay. `crates/rmut-core/src/net.rs:18` keeps the connect and I/O timeouts in process-wide atomics. It repeats the defaults that `Net::default()` also sets (`config.rs:635`), so the two copies can drift. The comment explains why (threads carry an account, not a config), which makes it a conscious trade-off, but an `Arc<NetSettings>` passed to each connection would remove it.
 - **Fixed (removed):** the terminal's `TUI_ACTIVE` and `PROGRESS_DIRTY` statics (`crates/rmut/src/app.rs:3841`) let a progress callback write to the screen behind ratatui's back. The callback is already a boxed closure, so it could capture an `Arc<AtomicBool>` instead.
-- **Open:** the window's `thread_local! CANVAS` (`crates/rmut-egui/src/paint.rs:52`) is set at the start of every frame and read deep inside the style helpers. That is an implicit parameter. Pass a small paint context instead.
+- **Open, renamed:** the window's `thread_local! CANVAS` (`crates/rmut-egui/src/paint.rs:52`) is set at the start of every frame and read deep inside the style helpers. That is an implicit parameter. Pass a small paint context instead. (Since the window's modernization, R120 to R123, the thread-local is `LOOK`, the frame's whole `Look`, in `crates/rmut-egui/src/paint.rs`; the same shape, see "Where the two looks fall short".)
 - **Fixed:** the TLS root store was rebuilt from the OS on every connection (`net.rs:225`). Cache an `Arc<ClientConfig>` in a `OnceLock`.
 
 ### `unsafe` without a `SAFETY:` comment
@@ -871,7 +871,7 @@ To be fair, some things look like smells and are deliberate:
 - **Hand-written parsers** (IMAP, RFC 2047, patterns, HTML to text, CLI flags). They keep the dependency count low and match mutt's behaviour exactly, and they are heavily tested.
 - **Threads instead of async.** For one connection, threads and channels are simpler to read and debug.
 - **`Result<_, String>` in user-facing parsers.** The string *is* the product: it goes straight to the status line.
-- **`Mutex::lock().unwrap()`.** Panicking on a poisoned lock is the standard choice.
+- **Panicking on a poisoned lock.** It is the standard choice. Since R160 rmut spells it `.lock().expect("..")` with the invariant (no thread panics while holding it), or takes the value anyway with `unwrap_or_else(|e| e.into_inner())` where a half-written value is still good, as the message line does.
 
 ## Reading path and exercises
 

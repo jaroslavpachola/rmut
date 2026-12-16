@@ -4820,6 +4820,85 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R160: what the playbook review found (done, unreleased; asked for 2026-12-16)
+
+Goal: a playbook of rules and refactoring tasks for coding agents,
+written outside the project, was reviewed twice and not adopted: its
+invariants are already `CLAUDE.md`'s, its `Session` split was R118,
+its front-end drift was R109 to R111, and its file ceiling and unwrap
+ban contradict the code. Both reviews agreed on what to take from it,
+and both had been misled by the code guide's stale "Open" markers.
+The reviews read a checkout left at 2.38.2; what is below was done
+again on 2.52.0.
+
+- [x] Clippy's `unwrap_used` in the workspace lints, tests allowed by
+      `allow-unwrap-in-tests` in a new `clippy.toml`
+      Done: it found 18 bare unwraps. Ten became `.expect`s naming
+      their invariant (the trust, password-cache and triage locks, the
+      line pgp's protected headers just pushed, the zoom file's
+      parent, corpus's panic-hook lock); the six in `notice::Log`, a
+      test sink built outside `cfg(test)` so other crates' tests can
+      use it, take a poisoned lock as `MessageLine` beside it does.
+      Found: clippy reads only a plain `#[cfg(test)]` as test code,
+      not `cfg(all(test, ..))`, so the last two, in the window's
+      `testbus`, went once it sat under two attributes
+- [x] `CLAUDE.md` says both: a panic outside tests is an `.expect`
+      naming its invariant, and a front end's dispatch of another
+      crate's enum carries `#[deny(clippy::wildcard_enum_match_arm)]`
+      (the four that exist do)
+- [x] `docs/CODE-GUIDE.md` checked against the code: its "Open"
+      markers (`Session`'s fields, the copied compose blocks, the
+      terminal's unit tests), its line, field and test counts
+      Done: every shortcoming checked at 2.52.0 and marked; the crate
+      table (82,212 lines), the test table (897 tests, 124
+      scenarios), `Session` (58 fields, 26 pub; the fronts write
+      `config`, and `msgs` through rmut-front's pager), the panic
+      count and the lints. Found: R118's sweep had left whole lists
+      unmarked (the clones, the parallel vectors, the error side
+      effects, the line reader, the password lock), most of them long
+      fixed; and the guide's "no test feeds `parse_args`" had been
+      copied into R150's open list below, though
+      `the_command_line_parses_as_mutt_reads_it` has fed it since R111
+      (that entry is gone). Still open: two clones (`network.rs`'s
+      mailbox list, `open_mbox`'s header cache), the password cache's
+      lock held across `password_command`, one inline
+      `["to", "cc", "bcc"]` in `postponed.rs`, `ask`'s two long answer
+      functions, the net timeouts' atomics and the window's `LOOK`
+      thread-local
+- [x] An audit of the window's flows with no rendered test (kittest
+      `Harness` or a frame run through `egui::Context`)
+      Done: of the window's 160 tests, 57 in `tests.rs` render a
+      frame; 68 there change and read `Gui` without one, and the 35
+      in other files are plain unit tests. Rendered today: the index
+      (both looks, clicks, tagging, the row menu, the quick filter, a
+      try button), the pager (scrollbar, selection, its menu, inline
+      images, the split layout), the link list, the prompt (paste,
+      copy, cut, a selection, suggestions and their arrows, Alt+a),
+      the Edit menu, the compose form's rows, the external editor's
+      hand-back, the embedded Neovim, Preferences, the help viewer
+      (F1, its pages, Back) and the start card, a key question as a
+      dialog (the quit question from q among them), the triage
+      review, the palette's click, the sidebar and split dividers, the
+      menus. Without a rendered test, each only driven by keys and
+      read back:
+      - the key list on `?` (`Mode::Help`)
+      - the image viewer (`Mode::Image`), with no test at all
+      - the recall list (`Mode::Postponed`), its marked drafts'
+        struck-through look included
+      - the query menu (`Mode::Query`)
+      - the built-in editor (`Mode::Edit`)
+      - the file browser (`Mode::Files`)
+      - the folder browser beyond scrolling: its clicks and create
+      - the attachment menu beyond `y`: view, save, mailcap, an
+        attached message's parts
+      - the palette found and run by typing
+      - the About overlay, and the quit question from the window's
+        close button
+      - drag and drop: a message onto a sidebar mailbox, files onto
+        the compose menu
+      The tests for these wait behind bugs from daily use (in "Still
+      open" below)
+
 ## R159: forward_decrypt (done, 2.52.0; found 2026-12-15)
 
 Goal: an encrypted message forwarded as an attachment went to the
@@ -6199,9 +6278,6 @@ Easy to lose under a (done, x.y) heading:
     code guide says. Split `paint.rs` into child modules and pass
     `&Look` down as `chrome.rs` and `lists.rs` do, as the first step
     of the next window round (T3 before all), not on its own
-  - The terminal crate has 2 unit tests: the command line's
-    `parse_args` takes an iterator and has none, so its cases fall to
-    the slower e2e suite
   - The release workflow builds an x86_64 Linux tarball only: no
     aarch64 Linux, no macOS (the icon and AppStream are T9's)
 - R153: a big folder's rescan as files land still runs on the UI
@@ -6217,6 +6293,8 @@ Easy to lose under a (done, x.y) heading:
   (measured in the terminal on the 82,000-message copy), only 21
   mirrored messages were written that day, and the shader cache is
   5 MB. Watch /proc/<pid>/io of a long-running window
+- R160: a rendered window test for each screen its audit found
+  without one (the list is there), behind bugs from daily use
 - R151: the end-to-end suite's Python is not checked by `just lint`:
   a syntax error in a scenario module fails the e2e run, but nothing
   catches a name typo in a branch no scenario takes. `python3 -m
