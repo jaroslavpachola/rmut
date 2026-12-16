@@ -368,8 +368,11 @@ def scenario_hooks(tmp):
     # not in the [mail] sent maildir the reply's copy went to
     os.truncate(sent_file, 0)
     default_cur = os.path.join(default_sent, "cur")
-    before = len(os.listdir(default_cur))
-    assert before == 1, "the reply's copy went to [mail] sent"
+    # the copy is written once sendmail is done, after it has read the
+    # message: wait for it rather than count it the moment the reply lands
+    wait_for(lambda: len(os.listdir(default_cur)) == 1,
+             desc="the reply's copy went to [mail] sent")
+    before = 1
     r.keys(b"m")
     r.expect("To:")
     r.keys(b"someone@external.example.com\r")
