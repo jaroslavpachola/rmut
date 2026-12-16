@@ -4820,7 +4820,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R160: what the playbook review found (done, unreleased; asked for 2026-12-16)
+## R160: what the playbook review found (done, 2.52.1; asked for 2026-12-16)
 
 Goal: a playbook of rules and refactoring tasks for coding agents,
 written outside the project, was reviewed twice and not adopted: its

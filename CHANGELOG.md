@@ -5,6 +5,14 @@ use rmut. The window's help shows the latest of these as its "What's
 new" page. The roadmap, the rounds and their checklists live in
 `docs/PLAN.md`; releases before 2.1.0 are told there, round by round.
 
+## 2.52.1 (released 2026-12-16)
+
+- The window shows pictures again. An image attachment opened with
+  `v` and the pictures shown inline in a message drew an error mark
+  instead of the image.
+- In the classic look, the built-in editor's text box now has a name
+  that screen readers announce.
+
 ## 2.52.0 (released 2026-12-15)
 
 - Forwarding an encrypted message as an attachment now sends it

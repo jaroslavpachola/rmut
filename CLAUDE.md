@@ -60,7 +60,7 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   desktop, encrypted messages attached to others) done (2.49.4 to
   2.52.0); R160 (what a review of an outside agent playbook found:
   the unwrap lint, the code guide checked again, an audit of the
-  window's rendered tests) done, unreleased. No round is queued:
+  window's rendered tests) done (2.52.1). No round is queued:
   bugs and paper cuts from daily use come first, then whatever the
   plan's "Still open" list holds.
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or
