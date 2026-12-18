@@ -60,6 +60,8 @@ pub struct Pager {
     /// Select page (the right-click menu): the scroll the visible
     /// rows were selected at. Scrolling, a key or a click drops it.
     pub page_selected: Option<usize>,
+    /// What the mouse selected in the text, for the menus' Copy.
+    pub picked: crate::copying::Picked,
     /// Where the right-click menu is open, if it is.
     pub menu: Option<eframe::egui::Pos2>,
 }
@@ -692,6 +694,7 @@ impl Gui {
                         back: None,
                         rows: Default::default(),
                         page_selected: None,
+                        picked: Default::default(),
                         menu: None,
                     });
                 }
@@ -971,8 +974,8 @@ impl Gui {
     }
 
     /// R144: what the Edit menu can do now: cut from a line with the
-    /// keyboard (or the embedded nvim), copy from one (or the pager's
-    /// page), paste into one.
+    /// keyboard (or the embedded nvim), copy from one (or what is
+    /// selected in the pager), paste into one.
     pub(crate) fn edit_targets(&self) -> (bool, bool, bool) {
         let nvim = matches!(
             (&self.mode, &self.editor),
@@ -981,7 +984,10 @@ impl Gui {
         let line = self.palette_has_keys()
             || self.bar_has_keys()
             || matches!(self.prompt, Some(Prompt::Line { .. }));
-        let pager = matches!(self.mode, Mode::Pager(_));
+        let pager = match &self.mode {
+            Mode::Pager(pager) => pager.page_selected.is_some() || pager.picked.text.is_some(),
+            _ => false,
+        };
         (line || nvim, line || nvim || pager, line || nvim)
     }
 
@@ -995,6 +1001,19 @@ impl Gui {
                     ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
                 }
             }
+            // The keys' Ctrl+C is egui's own copy of a mouse selection;
+            // the menu item has to make it (R161).
+            crate::input::Input::Copy if self.line_edit().is_none() => match &self.mode {
+                Mode::Pager(Pager {
+                    page_selected: None,
+                    picked:
+                        crate::copying::Picked {
+                            text: Some(text), ..
+                        },
+                    ..
+                }) => self.copy_text(text.clone()),
+                _ => self.clipboard(item),
+            },
             other => self.clipboard(other),
         }
     }
@@ -1584,6 +1603,7 @@ impl Gui {
         // Embedded nvim: apply whatever it drew, and when it quits
         // (:wq, :q!) the flow continues as an editor exit does.
         self.ctx = Some(ctx.clone());
+        crate::copying::install(&ctx);
         // The terminal child ($EDITOR, `!`): when it closes, its flow
         // continues; while it runs, this window only waits.
         let exited = match &mut self.editor {

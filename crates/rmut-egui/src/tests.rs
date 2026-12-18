@@ -3662,6 +3662,169 @@ fn a_drag_over_pager_text_copies_with_ctrl_c() {
     assert!(copied[0].contains("Sam,"), "{copied:?}");
 }
 
+/// The pager open on one message with `body`, in a harness.
+fn pager_on(body: &str, layout: &str) -> (tempfile::TempDir, PagerHarness) {
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    let text = format!(
+        "From: jane@example.com\nTo: sam@example.com\nSubject: plan\n\
+         Date: Mon, 10 Mar 2024 10:00:00 +0000\nMessage-ID: <c1@example.com>\n\n{body}"
+    );
+    fs::write(dir.path().join("cur").join("0001.x:2,S"), text).unwrap();
+    let (session, _) = open_here(dir.path(), Config::default()).unwrap();
+    let mut gui = Gui::new(session, Vec::new(), false);
+    gui.session.config.gui.layout = Some(layout.into());
+    gui.session.config.gui.look = Some(layout.into());
+    let mut harness = egui_kittest::Harness::new_ui_state(
+        Box::new(|ui: &mut eframe::egui::Ui, gui: &mut Gui| gui.frame(ui)) as PagerFrame,
+        gui,
+    );
+    harness.run();
+    harness
+        .state_mut()
+        .handle_keys(vec![KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)]);
+    harness.run();
+    (dir, harness)
+}
+
+type PagerFrame = Box<dyn FnMut(&mut eframe::egui::Ui, &mut Gui)>;
+type PagerHarness = egui_kittest::Harness<'static, Gui>;
+
+fn pointer(
+    harness: &mut PagerHarness,
+    at: eframe::egui::Pos2,
+    button: eframe::egui::PointerButton,
+    pressed: bool,
+) {
+    harness.event(eframe::egui::Event::PointerMoved(at));
+    harness.event(eframe::egui::Event::PointerButton {
+        pos: at,
+        button,
+        pressed,
+        modifiers: Default::default(),
+    });
+    harness.step();
+}
+
+fn drag(harness: &mut PagerHarness, from: eframe::egui::Pos2, to: eframe::egui::Pos2) {
+    use eframe::egui::{Event, PointerButton::Primary};
+    pointer(harness, from, Primary, true);
+    for step in 1..=4 {
+        harness.event(Event::PointerMoved(
+            from + (to - from) * (step as f32 / 4.0),
+        ));
+        harness.step();
+    }
+    pointer(harness, to, Primary, false);
+    harness.run();
+}
+
+/// What the next few frames put on the clipboard.
+fn copied_next(harness: &mut PagerHarness) -> Vec<String> {
+    let mut out = Vec::new();
+    for _ in 0..4 {
+        harness.step();
+        let commands = &harness.output().platform_output.commands;
+        out.extend(commands.iter().filter_map(|c| match c {
+            eframe::egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        }));
+    }
+    out
+}
+
+/// The menu item of this name, its shortcut aside.
+fn copy_item<'a>(harness: &'a PagerHarness) -> egui_kittest::Node<'a> {
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    harness
+        .query_all_by_label_contains("Copy")
+        .find(|n| {
+            let label = n.accesskit_node().label();
+            label.is_some_and(|l| l == "Copy" || l.to_lowercase().starts_with("copy ctrl"))
+        })
+        .expect("a Copy item")
+}
+
+/// R161: both menus' Copy takes what the mouse selected, which stays
+/// selected while the menu is open and after, and is off with nothing
+/// selected; other rows on screen end the selection.
+#[test]
+fn the_menus_copy_a_dragged_selection() {
+    use eframe::egui::{Event, PointerButton::Secondary, vec2};
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    for layout in ["classic", "modern"] {
+        let body = format!("Hi Sam, all is well.\n{}", "more\n".repeat(200));
+        let (_dir, mut harness) = pager_on(&body, layout);
+        harness.get_by_label("Edit").click();
+        harness.run();
+        assert!(
+            copy_item(&harness).accesskit_node().is_disabled(),
+            "{layout}: nothing selected"
+        );
+        harness.get_by_label("Edit").click();
+        harness.run();
+
+        let rect = harness.get_by_label_contains("Hi Sam,").rect();
+        let from = rect.left_top() + vec2(1.0, 4.0);
+        let to = from + vec2(60.0, 60.0);
+        drag(&mut harness, from, to);
+        harness.event(Event::Copy);
+        let by_key = copied_next(&mut harness);
+        assert_eq!(by_key.len(), 1, "{layout}: {by_key:?}");
+
+        pointer(&mut harness, from + vec2(20.0, 0.0), Secondary, true);
+        pointer(&mut harness, from + vec2(20.0, 0.0), Secondary, false);
+        harness.run();
+        copy_item(&harness).click();
+        assert_eq!(copied_next(&mut harness), by_key, "{layout}: right-click");
+
+        harness.get_by_label("Edit").click();
+        harness.run();
+        copy_item(&harness).click();
+        assert_eq!(copied_next(&mut harness), by_key, "{layout}: Edit");
+        harness.event(Event::Copy);
+        assert_eq!(copied_next(&mut harness), by_key, "{layout}: still there");
+
+        harness
+            .state_mut()
+            .handle_keys(vec![KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)]);
+        harness.run();
+        harness.event(Event::Copy);
+        assert!(copied_next(&mut harness).is_empty(), "{layout}: scrolled");
+    }
+}
+
+/// R161: a mouse selection is copied as the message's lines: a wrapped
+/// one is whole, with neither the break, nor $markers' `+`, nor the
+/// spaces egui puts around a link.
+#[test]
+fn a_dragged_selection_copies_lines_not_rows() {
+    use eframe::egui::{Event, vec2};
+    use egui_kittest::kittest::Queryable as _;
+    let words = (1..60).map(|n| format!("word{n}")).collect::<Vec<_>>();
+    let long = format!(
+        "Start {} see <https://example.com/{}> for more",
+        words.join(" "),
+        "path/".repeat(50)
+    );
+    for layout in ["classic", "modern"] {
+        let (_dir, mut harness) = pager_on(&format!("{long}\nlast line\n"), layout);
+        let from = harness.get_by_label_contains("Start word1").rect();
+        let to = harness.get_by_label_contains("last line").rect();
+        let end = eframe::egui::pos2(to.right() - 1.0, to.bottom() - 1.0);
+        drag(&mut harness, from.left_top() + vec2(1.0, 4.0), end);
+        harness.event(Event::Copy);
+        let copied = copied_next(&mut harness);
+        assert_eq!(copied.len(), 1, "{layout}: {copied:?}");
+        // The classic look draws the header in the same label.
+        let line = copied[0].lines().find(|l| l.starts_with("Start"));
+        assert_eq!(line, Some(long.as_str()), "{layout}");
+        assert!(copied[0].contains("\nlast line"), "{layout}: {copied:?}");
+    }
+}
+
 /// R144: under an open prompt a row's right-click menu is greyed out
 /// as the menu bar is, saying why, where its items were refused with
 /// a note only once clicked.

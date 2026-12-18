@@ -4820,6 +4820,35 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R161: copy what the mouse selected (done, unreleased; asked for 2026-12-18)
+
+Goal: text dragged over in the window's pager could be copied only with
+Ctrl+C. The right-click menu's Copy took a page picked with Select page
+and nothing else, and Edit's Copy was on and did nothing.
+
+- [x] Both menus' Copy takes the mouse selection
+      Done: egui tells the selected text only in the commands it sends
+      the desktop, so a plugin (`copying.rs`) reads it there and the
+      pager keeps it (`Pager::picked`). A right click on the text goes
+      to the pager and not to egui, which would have collapsed the
+      selection, and a press outside the text (a menu) leaves it be.
+      With nothing selected both items are off, Edit's saying why.
+      Found on the way: a click on Edit dropped Select page's page
+      too, so Edit's Copy never took that either, as the man page said
+      it did; and egui's selection outlived a scroll over whatever
+      rows came in its place, so other rows now end it.
+      `the_menus_copy_a_dragged_selection` fails on the old code
+- [x] A dragged selection is copied as lines, not rows
+      Done: the rows carry marks of no width (Unicode's deprecated
+      format characters, dropped from a message's own text) where a
+      wrap broke them and beside links, and the plugin joins the text
+      by them for Ctrl+C, the menus and the primary selection alike:
+      no `+`, no break, no space egui puts around a link.
+      `a_dragged_selection_copies_lines_not_rows` fails on the old code
+- [ ] A selection longer than the screen (a drag at the edge scrolling
+      on) needs a selection of the pager's own in place of egui's;
+      Copy body is the way until then
+
 ## R160: what the playbook review found (done, 2.52.1; asked for 2026-12-16)
 
 Goal: a playbook of rules and refactoring tasks for coding agents,
@@ -6333,6 +6362,8 @@ Easy to lose under a (done, x.y) heading:
   (measured in the terminal on the 82,000-message copy), only 21
   mirrored messages were written that day, and the shader cache is
   5 MB. Watch /proc/<pid>/io of a long-running window
+- R161: a mouse selection in the window's pager reaches no further
+  than the screen, and a scroll ends it
 - R160: a rendered window test for the flows its audit left without
   one after the smoke test (the folder browser's clicks and create,
   the attachment menu beyond `y`, the palette by typing, About and the

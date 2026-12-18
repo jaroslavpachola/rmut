@@ -9,6 +9,7 @@ use rmut_front::style::{Color, Style};
 use rmut_session::{Function as F, SortKey};
 
 use crate::app::{Act, Gui, Mode, Prompt};
+use crate::copying::{beside_links, marked};
 
 /// A named color as the window paints it: in the modern look, a
 /// palette tuned to its surfaces; in the classic one, xterm's shades.
@@ -2191,7 +2192,11 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
                     crate::input::Input::Paste(String::new()),
                 ),
             ] {
-                if menu_item_in(ui, label, keys, ItemState::unless(!on, no_line)) {
+                let why = match (label, &gui.mode) {
+                    ("Copy", Mode::Pager(_)) => "nothing selected: drag over the text first",
+                    _ => no_line,
+                };
+                if menu_item_in(ui, label, keys, ItemState::unless(!on, why)) {
                     edit = Some(input);
                 }
             }
@@ -2394,6 +2399,9 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
     let (scroll, is_part) = (pager.scroll, pager.back.is_some());
     let full_headers = pager.full_headers;
     let (selected, menu) = (pager.page_selected == Some(scroll), pager.menu);
+    if let Mode::Pager(pager) = &mut gui.mode {
+        pager.picked.begin(ui, area, (scroll, wrap, all.len()));
+    }
     // The k-th image Type marker pairs with the k-th image/* leaf;
     // only the message pager carries markers (a part pager's body is
     // the part itself), and only visible rows decode.
@@ -2519,12 +2527,18 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
                             0.0,
                             format_in(weak, size, true),
                         );
-                        header_job.append(value, 0.0, format_in(value_style, size, false));
+                        header_job.append(
+                            &marked(value, None),
+                            0.0,
+                            format_in(value_style, size, false),
+                        );
                         header_job.append("\n", 0.0, format(Style::new(), size));
                     }
                     _ => {
+                        let text = format!("{:>8}  {}", "", row.text.trim_start());
+                        let wrap = row.wrap.map(|w| rmut_front::pager::Wrap { skip: 10, ..w });
                         header_job.append(
-                            &format!("{:>8}  {}", "", row.text.trim_start()),
+                            &marked(&text, wrap),
                             0.0,
                             format_in(Style::new(), size, false),
                         );
@@ -2540,15 +2554,15 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
         match row.kind {
             // A wrapped header's continuation row is all value.
             RowKind::Header if row.text.starts_with(' ') => {
-                mono_line(&mut job, &row.text, Style::new(), size)
+                mono_line(&mut job, &marked(&row.text, row.wrap), Style::new(), size)
             }
             RowKind::Header => match row.text.split_once(": ") {
                 Some((name, value)) => {
                     job.append(&format!("{name}: "), 0.0, format(header_style, size));
-                    job.append(value, 0.0, format(Style::new(), size));
+                    job.append(&marked(value, None), 0.0, format(Style::new(), size));
                     job.append("\n", 0.0, format(Style::new(), size));
                 }
-                None => mono_line(&mut job, &row.text, header_style, size),
+                None => mono_line(&mut job, &marked(&row.text, None), header_style, size),
             },
             // A marker's continuation the chip above already holds.
             RowKind::Marker if look.modern && row.wrap.is_some() && i > scroll => {}
@@ -2603,7 +2617,7 @@ fn draw_pager(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
                 }
             }
             RowKind::Marker => {
-                mono_line(&mut job, &row.text, header_style, size);
+                mono_line(&mut job, &marked(&row.text, row.wrap), header_style, size);
                 // The image itself, under its announcement, capped
                 // at half the pager so text stays in reach.
                 if let Some((uri, bytes)) = images.get(&i) {
@@ -2784,9 +2798,8 @@ struct PageGeom<'a> {
 }
 
 /// The pager's own selection, a page at a time, and the right-click
-/// menu that makes it. A mouse selection is egui's (drag, Ctrl+C);
-/// a right-click resets that one to a caret, which is why the menu
-/// copies a page or the body rather than whatever was dragged over.
+/// menu that makes it. A mouse selection is egui's (drag, Ctrl+C),
+/// its text kept in `Pager::picked` for the menu's Copy.
 fn pager_selection(
     gui: &mut Gui,
     ui: &egui::Ui,
@@ -2808,15 +2821,19 @@ fn pager_selection(
             gui.copy_text(rmut_front::pager::rows_text(page));
         }
     }
+    let asked = crate::copying::menu_asked(ui.ctx(), area);
+    let picked = match &gui.mode {
+        Mode::Pager(pager) => pager.picked.text.clone(),
+        _ => None,
+    };
     let (primary, secondary, pointer) = ui.input(|i| {
         (
             i.pointer.primary_pressed(),
-            i.pointer.secondary_pressed(),
+            i.pointer.secondary_pressed() || asked.is_some(),
             i.pointer.interact_pos(),
         )
     });
     let (mut copy, mut body, mut select, mut close) = (false, false, false, false);
-    let mut on_menu = false;
     if let Some(at) = menu {
         let shown = egui::Area::new(ui.scope_id().with("pager-menu"))
             .order(egui::Order::Foreground)
@@ -2826,7 +2843,8 @@ fn pager_selection(
                     .show(ui, |ui| {
                         let copy_item = egui::Button::new("Copy").shortcut_text("Ctrl+C");
                         (
-                            ui.add_enabled(selected, copy_item).clicked(),
+                            ui.add_enabled(selected || picked.is_some(), copy_item)
+                                .clicked(),
                             ui.button("Copy body").clicked(),
                             ui.button("Select page").clicked(),
                         )
@@ -2834,29 +2852,33 @@ fn pager_selection(
                     .inner
             });
         (copy, body, select) = shown.inner;
-        on_menu = pointer.is_some_and(|p| shown.response.rect.contains(p));
+        let on_menu = pointer.is_some_and(|p| shown.response.rect.contains(p));
         close = copy || body || select || ((primary || secondary) && !on_menu);
     }
-    // A press on the page (not in the menu) ends the selection, as a
+    // A press on the page (not in a menu) ends the selection, as a
     // click does in any text; a right-click there opens the menu.
-    let on_page = pointer.is_some_and(|p| area.contains(p)) && !on_menu;
+    let pressed = primary && crate::copying::pressed_on(ui, area);
     let Mode::Pager(pager) = &mut gui.mode else {
         return;
     };
-    if pager.page_selected.is_some_and(|at| at != scroll) || (primary && !on_menu) {
+    if pager.page_selected.is_some_and(|at| at != scroll) || pressed {
         pager.page_selected = None;
     }
     if close {
         pager.menu = None;
     }
-    if secondary && on_page && gui.prompt.is_none() {
-        pager.menu = pointer;
+    if asked.is_some() && gui.prompt.is_none() {
+        pager.menu = asked;
     }
     if select {
         pager.page_selected = Some(scroll);
+        pager.picked.clear(ui.ctx());
     }
     if copy {
-        gui.copy_text(rmut_front::pager::rows_text(page));
+        gui.copy_text(match picked {
+            Some(text) if !selected => text,
+            _ => rmut_front::pager::rows_text(page),
+        });
     } else if body {
         let copied = rmut_front::copy::body(&pager.view);
         gui.copy_or_say(copied);
@@ -2887,7 +2909,7 @@ fn body_row(
     let TextLook { size, mono } = look;
     let text = row.text.as_str();
     if row.links.is_empty() {
-        body_line(gui, job, text, base, look);
+        body_line(gui, job, row, base, look);
         return;
     }
     let chars: Vec<char> = text.chars().collect();
@@ -2895,14 +2917,19 @@ fn body_row(
     let mut spans = Vec::new();
     let mut at = 0;
     for link in &row.links {
-        if link.start > at {
-            spans.push((piece(at, link.start), None));
+        // The label before a link; a wrapped row that starts with one
+        // has an empty label, for its marks.
+        let wrap = row.wrap.filter(|_| at == 0);
+        if link.start > at || wrap.is_some() {
+            let text = beside_links(&piece(at, link.start), wrap, at > 0, true);
+            spans.push((text, None));
         }
         spans.push((piece(link.start, link.end), Some(link.url.clone())));
         at = link.end;
     }
     if at < chars.len() {
-        spans.push((piece(at, chars.len()), None));
+        let text = beside_links(&piece(at, chars.len()), None, true, false);
+        spans.push((text, None));
     }
     flush(ui, job);
     ui.horizontal(|ui| {
@@ -2935,8 +2962,15 @@ fn body_row(
 }
 
 /// [[color_body]] spans laid over the line, the TUI's `body_line`.
-fn body_line(gui: &Gui, job: &mut LayoutJob, text: &str, base: Style, look: TextLook) {
+fn body_line(
+    gui: &Gui,
+    job: &mut LayoutJob,
+    row: &rmut_front::pager::Row,
+    base: Style,
+    look: TextLook,
+) {
     let TextLook { size, mono } = look;
+    let text = row.text.as_str();
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     if chars.is_empty() {
         job.append("\n", 0.0, format_in(base, size, mono));
@@ -2970,7 +3004,8 @@ fn body_line(gui: &Gui, job: &mut LayoutJob, text: &str, base: Style, look: Text
             cur.clear();
             cur_style = styles[i];
         }
-        cur.push(*c);
+        // The patterns above saw the row without its marks.
+        crate::copying::push_marked(&mut cur, i, *c, row.wrap);
     }
     cur.push('\n');
     job.append(&cur, 0.0, format_in(cur_style, size, mono));

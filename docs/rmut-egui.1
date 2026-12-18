@@ -92,7 +92,9 @@ the mini-index above it switches messages the same way. A URL in a
 message opens with a click
 .RB ( "[ui] url_command" ).
 The scroll wheel scrolls, and the pager's scrollbar drags. A drag
-over the message text selects it, and Ctrl+C copies the selection.
+over the message text selects it, and Ctrl+C copies the selection as
+the lines of the message: a line wrapped on screen is copied whole.
+Other rows on screen (a scroll, another message) end the selection.
 In the
 file browser a click selects and a double click enters a directory or
 picks a file.
@@ -107,7 +109,7 @@ messages, and is greyed out with nothing to undo; its Search\&... is
 the index's / (in the pager, a search of the message's text). Edit's Cut,
 Copy and Paste work on the line with the keyboard (a prompt, the quick
 filter, the palette, the embedded nvim), as Ctrl+X, Ctrl+C and Ctrl+V
-do, and Copy also takes the pager's selected page; they stay on while
+do, and Copy also takes what is selected in the pager; they stay on while
 a prompt is open, since they work on it. An item shows
 the keys bound to its function now and runs that function: a
 .B bind
@@ -115,9 +117,8 @@ that moves it moves the item along, and an item whose function has
 no key left runs it by name, as the command palette does. A right click
 on the message text in the pager offers Copy body (y there), Select
 page, which highlights the rows on screen until a key, a click or a
-scroll, and Copy (Ctrl+C), which copies the selected page as the
-lines it shows. The right click resets a mouse selection, so a
-dragged selection is copied with Ctrl+C rather than from the menu.
+scroll, and Copy (Ctrl+C), which copies the text selected with the
+mouse, or the selected page as the lines it shows.
 In the attachment menu y copies a text part. The window copies to
 its own clipboard, not through OSC 52. An item for a key that toggles
 says which way it goes (Tag or Untag, Flag or Unflag, Collapse or

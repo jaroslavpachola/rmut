@@ -176,6 +176,7 @@ impl Gui {
             back: Some(Box::new(menu)),
             rows: Default::default(),
             page_selected: None,
+            picked: Default::default(),
             menu: None,
         });
     }

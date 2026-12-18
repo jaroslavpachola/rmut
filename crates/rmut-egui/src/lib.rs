@@ -13,6 +13,7 @@ pub mod boot;
 pub mod chooser;
 mod chrome;
 mod compose_view;
+mod copying;
 pub mod geometry;
 mod guide_view;
 mod input;

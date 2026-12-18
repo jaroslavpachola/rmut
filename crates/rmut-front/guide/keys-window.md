@@ -16,8 +16,8 @@ screen have pages of their own: [the index](keys-index),
 | Right click a message | A menu of what applies to it |
 | Drag a message onto a mailbox in the sidebar | It is saved there, as {key:save} would |
 | Click a link in a message | It opens in your browser |
-| Drag over the text of a message | Selects it; {kbd:Ctrl+C} copies it |
-| Right click the text of a message | Copy body, Select page, Copy |
+| Drag over the text of a message | Selects it; {kbd:Ctrl+C}, or Copy in the Edit or right-click menu, copies it |
+| Right click the text of a message | Copy (the selection), Copy body, Select page |
 | The wheel | Scrolls the list or the message |
 | Drag the sidebar's edge | Makes it wider or narrower |
 | The middle button at a prompt | Pastes the selection |
@@ -27,7 +27,8 @@ screen have pages of their own: [the index](keys-index),
 The menu bar (Mailbox, Edit, Message, Tagged, Thread, Sort, Help)
 offers the common functions by name, each with its keys beside it.
 Edit's Cut, Copy and Paste work on the line you are typing in, as
-{kbd:Ctrl+X}, {kbd:Ctrl+C} and {kbd:Ctrl+V} do. Its Undo takes back the
+{kbd:Ctrl+X}, {kbd:Ctrl+C} and {kbd:Ctrl+V} do; Copy also takes the
+text selected in a message. Its Undo takes back the
 last change to your messages and says which (Undo delete, Undo flag),
 as mutt's undo does ([Undo](howto-undo)); its Search… finds the next
 message matching a pattern, or words in an open message. An item that
