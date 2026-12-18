@@ -5,6 +5,18 @@ use rmut. The window's help shows the latest of these as its "What's
 new" page. The roadmap, the rounds and their checklists live in
 `docs/PLAN.md`; releases before 2.1.0 are told there, round by round.
 
+## 2.52.2 (released 2026-12-18)
+
+- Copy in the window's Edit menu and in the right-click menu on a
+  message now copies the text you selected with the mouse. Before,
+  only Ctrl+C did: the right-click item was greyed out and lost the
+  selection, and Edit's did nothing.
+- Text selected with the mouse is copied as the lines of the message.
+  A paragraph wrapped on the screen pastes as one line, without the
+  `+` signs, and a link keeps no stray spaces around it.
+- Scrolling, or opening another message, ends a selection. It used to
+  move onto whatever text came in its place.
+
 ## 2.52.1 (released 2026-12-16)
 
 - The window shows pictures again. An image attachment opened with

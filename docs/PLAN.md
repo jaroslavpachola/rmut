@@ -4820,7 +4820,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R161: copy what the mouse selected (done, unreleased; asked for 2026-12-18)
+## R161: copy what the mouse selected (done, 2.52.2; asked for 2026-12-18)
 
 Goal: text dragged over in the window's pager could be copied only with
 Ctrl+C. The right-click menu's Copy took a page picked with Select page
