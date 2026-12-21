@@ -61,7 +61,9 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   2.52.0); R160 (what a review of an outside agent playbook found:
   the unwrap lint, the code guide checked again, an audit of the
   window's rendered tests) done (2.52.1); R161 (the menus copy what
-  the mouse selected, as lines) done (2.52.2). No round is queued:
+  the mouse selected, as lines) done (2.52.2); R162 (a Sent folder
+  names who the mail went to, mutt's `make_from`) done (2.52.3). No
+  round is queued:
   bugs and paper cuts from daily use come first, then whatever the
   plan's "Still open" list holds.
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or

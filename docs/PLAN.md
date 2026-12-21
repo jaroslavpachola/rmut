@@ -4820,7 +4820,7 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
-## R162: a Sent folder names who the mail went to (done, unreleased; found 2026-12-21)
+## R162: a Sent folder names who the mail went to (done, 2.52.3; found 2026-12-21)
 
 Goal: in a Sent folder every row showed my own name where the sender
 goes. mutt's `make_from` (`hdrline.c`), which both `%F` and `%L`

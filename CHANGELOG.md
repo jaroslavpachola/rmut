@@ -5,6 +5,19 @@ use rmut. The window's help shows the latest of these as its "What's
 new" page. The roadmap, the rounds and their checklists live in
 `docs/PLAN.md`; releases before 2.1.0 are told there, round by round.
 
+## 2.52.3 (released 2026-12-21)
+
+- In the index, mail you wrote now shows "To" and the recipient's name
+  where the sender would be, as mutt does, so your Sent folder lists
+  who each message went to rather than your own name on every row.
+  With no To it names the Cc, then the Bcc. This works in the
+  terminal and in both of the window's looks, with the default index
+  line and with any `index_format` using `%F` or `%L`. Mail from an
+  address you no longer use counts as yours once `alternates` names
+  it.
+- The first open of each folder after updating takes a little longer:
+  rmut rebuilds its header cache once, to keep the recipients.
+
 ## 2.52.2 (released 2026-12-18)
 
 - Copy in the window's Edit menu and in the right-click menu on a
