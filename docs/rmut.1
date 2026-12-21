@@ -2052,9 +2052,10 @@ for a tagged message),
 .B %d
 date,
 .B %F
-from,
+from ("To <recipient>" for mail you sent, so a Sent folder names who
+each message went to, as mutt does),
 .B %L
-list-aware from ("To <list>" for List-Id mail),
+list-aware from ("To <list>" for List-Id mail, else as %F),
 .B %c
 size,
 .B %l

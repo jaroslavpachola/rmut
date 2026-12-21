@@ -65,6 +65,16 @@ pub fn recipient_mark(session: &Session, env: &message::Envelope) -> char {
     }
 }
 
+/// Who the mail went to (`To Sam`) when I wrote it, for the author
+/// column: mutt's `make_from` with `me` set. None for anyone else's
+/// mail, and for mine with no recipient.
+pub fn sent_to<'a>(session: &Session, env: &'a message::Envelope) -> Option<&'a str> {
+    match session.me().wrote(&env.from_full) {
+        true => env.addressee.as_deref(),
+        false => None,
+    }
+}
+
 /// What a recipient mark means, in words, for a front end that shows
 /// it as a picture: None for ' '.
 pub fn recipient_meaning(mark: char) -> Option<&'static str> {
@@ -146,6 +156,7 @@ pub fn row(
             size: &humanize_size(env.file.size),
             lines: env.lines,
             list: env.list.as_deref(),
+            addressee: sent_to(session, env),
             label: env.label.as_deref(),
             hidden,
             subject: &subject,
@@ -264,6 +275,27 @@ mod tests {
         assert_eq!(mark(&s), 'F', "sent by me first");
         s.msgs[0].env.tagged = true;
         assert_eq!(mark(&s), '*', "a tag before all");
+    }
+
+    /// Mail I wrote shows who it went to where the author would be,
+    /// so a Sent folder is not a column of my own name (R162).
+    #[test]
+    fn my_mail_names_its_recipient() {
+        let mut config = rmut_core::config::Config::default();
+        config.ui.theme = None;
+        config.identity.email = Some("sam@example.com".into());
+        config.index.format = Some("%F|%L|%s".into());
+        let (_dir, mut s) = session_with(1, config);
+        s.msgs[0].env.addressee = Some("To Pat Doe".into());
+        let text = |s: &Session| row(s, &theme(), &[], &HashMap::new(), 0, 0).0;
+        let author = s.msgs[0].env.from.clone();
+        assert!(text(&s).starts_with(&format!("{author}|{author}|")));
+        s.msgs[0].env.from_full = "Sam <sam@example.com>".into();
+        assert!(
+            text(&s).starts_with("To Pat Doe|To Pat Doe|"),
+            "{}",
+            text(&s)
+        );
     }
 
     /// New mail is bold, a deleted message wears the theme's color,

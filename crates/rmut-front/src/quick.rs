@@ -226,6 +226,7 @@ mod tests {
             tagged: false,
             to: vec![],
             cc: vec![],
+            addressee: None,
             lines: None,
             list: None,
             label: None,

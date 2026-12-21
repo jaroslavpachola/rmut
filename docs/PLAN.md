@@ -4820,6 +4820,28 @@ Decisions, proposed with it (to confirm when H0 is picked up):
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
 
+## R162: a Sent folder names who the mail went to (done, unreleased; found 2026-12-21)
+
+Goal: in a Sent folder every row showed my own name where the sender
+goes. mutt's `make_from` (`hdrline.c`), which both `%F` and `%L`
+call, shows `To <first To>` (else `Cc`, else `Bcc`) by name for mail
+from me, after a list for `%L` or for my mail (`do_lists || me`).
+
+- [x] `%F` and `%L` show my mail's recipient, in both front ends
+      Done: the envelope keeps the recipient as mutt shows it
+      (`Envelope::addressee`, read from To, Cc and Bcc, kept in the
+      header cache, whose layout went to 2 so an old cache is
+      rebuilt once); `index::sent_to` gives it for mail I wrote (my
+      addresses and `alternates`, as the `F` mark), the format puts
+      it in both columns, a List-Id list first, and the window's
+      modern sender column takes it too. `my_mail_shows_its_recipient`,
+      `my_mail_names_its_recipient` and
+      `my_mail_names_its_recipient_in_both_looks` fail on the old code
+- [ ] Found on the way: mutt's `%?F?` is set only for mail from me
+      and `%?L?` only for list mail; rmut sets both whenever the
+      column has text, so a format branching on them always takes
+      the first branch
+
 ## R161: copy what the mouse selected (done, 2.52.2; asked for 2026-12-18)
 
 Goal: text dragged over in the window's pager could be copied only with

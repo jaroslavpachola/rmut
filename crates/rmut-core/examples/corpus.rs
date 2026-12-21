@@ -314,6 +314,7 @@ fn check_rendering(
             size: &size,
             lines: env.lines,
             list: env.list.as_deref(),
+            addressee: None,
             hidden: None,
             label: env.label.as_deref(),
             subject: &env.subject,

@@ -76,6 +76,11 @@ for this message; an empty Fcc keeps no copy.
 The compose menu's {kbd:w} writes the draft to a folder without
 sending it.
 
+In the index, mail you wrote shows "To <recipient>" where the sender
+would be, as mutt does, so the Sent folder names who each message
+went to rather than you. "You" is your address, your identities'
+and {set:alternates}.
+
 ## Creating folders {#creating}
 
 Open the folder browser with {key:folders}. There {kbd:C} creates a

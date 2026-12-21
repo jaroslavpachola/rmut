@@ -1,6 +1,7 @@
 //! Mutt-like index format strings: `%[-][min][.max]X` where X is
-//! `C` number, `Z` status/flag/mark chars, `d` date, `F` from, `L`
-//! its list-aware variant (`To <list>` for List-Id mail), `c` size,
+//! `C` number, `Z` status/flag/mark chars, `d` date, `F` from (`To
+//! <recipient>` for mail I wrote), `L` its list-aware variant (`To
+//! <list>` for List-Id mail), `c` size,
 //! `l` body lines, `y` X-Label, `s` subject, `%` a literal percent. `-`
 //! left-aligns, `min` pads, `.max` truncates (all in characters).
 //! Mutt conditionals work too: `%?X?then&else?` renders `then` when
@@ -35,6 +36,10 @@ pub struct IndexFields<'a> {
     /// Mailing-list name (List-Id); `%L` shows `To <name>` instead of
     /// the author when set.
     pub list: Option<&'a str>,
+    /// Who the mail went to (`To Sam`), set only when I wrote it: then
+    /// `%F` and `%L` show it in place of the author, as mutt's
+    /// `make_from` does.
+    pub addressee: Option<&'a str>,
     /// Messages hidden under this collapsed thread root (`%M`).
     pub hidden: Option<usize>,
     /// mutt's X-Label, for `%y`.
@@ -49,10 +54,13 @@ fn value_of(spec: char, f: &IndexFields) -> String {
         'C' => f.number.to_string(),
         'Z' => format!("{}{}{}", f.status, f.flag, f.mark),
         'd' => f.date.to_string(),
-        'F' => f.from.to_string(),
-        'L' => match f.list {
-            Some(list) => format!("To {list}"),
-            None => f.from.to_string(),
+        // mutt's make_from: lists first for %L, or for mail I wrote
+        // (`do_lists || me`), then my mail's recipient, then the
+        // author.
+        'F' | 'L' => match (f.list, f.addressee) {
+            (Some(list), _) if spec == 'L' || f.addressee.is_some() => format!("To {list}"),
+            (_, Some(addressee)) => addressee.to_string(),
+            _ => f.from.to_string(),
         },
         'c' => f.size.to_string(),
         'l' => f.lines.map(|n| n.to_string()).unwrap_or_default(),
@@ -192,10 +200,29 @@ mod tests {
             size: "1.2K",
             lines: None,
             list: None,
+            addressee: None,
             label: None,
             hidden: None,
             subject: "Lunch",
         }
+    }
+
+    /// Mail I wrote names who it went to in both author columns, a
+    /// list before the person as in mutt's make_from (R162).
+    #[test]
+    fn my_mail_shows_its_recipient() {
+        let mine = IndexFields {
+            addressee: Some("To Sam Roe"),
+            ..fields()
+        };
+        assert_eq!(render("%-12.12F|", &mine), "To Sam Roe  |");
+        assert_eq!(render("%L", &mine), "To Sam Roe");
+        let to_list = IndexFields {
+            list: Some("dev"),
+            ..mine
+        };
+        assert_eq!(render("%F", &to_list), "To dev");
+        assert_eq!(render("%L", &to_list), "To dev");
     }
 
     /// A width from the config is capped: `%100000000C` would pad

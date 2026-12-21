@@ -959,6 +959,7 @@ pub fn draft_envelope(text: &str, path: &Path) -> crate::message::Envelope {
         addresses(field).iter().map(|a| a.to_lowercase()).collect()
     };
     let from_full = header("From");
+    let (to, cc, bcc) = (header("To"), header("Cc"), header("Bcc"));
     crate::message::Envelope {
         file: crate::maildir::MailFile {
             path: path.to_path_buf(),
@@ -976,11 +977,9 @@ pub fn draft_envelope(text: &str, path: &Path) -> crate::message::Envelope {
         msg_id: None,
         references: Vec::new(),
         tagged: false,
-        to: bare(&header("To")),
-        cc: [header("Cc"), header("Bcc")]
-            .iter()
-            .flat_map(|f| bare(f))
-            .collect(),
+        to: bare(&to),
+        cc: [&cc, &bcc].iter().flat_map(|f| bare(f)).collect(),
+        addressee: crate::message::addressee(&to, &cc, &bcc),
         lines: Some(body.lines().count()),
         list: None,
         label: None,

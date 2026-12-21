@@ -31,6 +31,11 @@ pub struct Envelope {
     /// index mark.
     pub to: Vec<String>,
     pub cc: Vec<String>,
+    /// Who the mail went to, as mutt's index names it in place of the
+    /// author when I wrote it: `To <first To>`, else `Cc ...`, else
+    /// `Bcc ...`, each by name when it has one (`addressee`). None with
+    /// no recipient at all.
+    pub addressee: Option<String>,
     /// Body line count for `%l`; None for header-only IMAP cache
     /// files, whose `%?l?…&…?` else branch shows until the body is
     /// fetched.
@@ -202,8 +207,12 @@ pub fn envelope(file: MailFile) -> Result<Envelope> {
     let msg_id = headers
         .get_first_value("Message-ID")
         .and_then(|v| parse_msg_ids(&v).into_iter().next());
-    let to = field_addresses(&rfc2047::all(headers, "To").join(", "));
-    let cc = field_addresses(&rfc2047::all(headers, "Cc").join(", "));
+    let to_field = rfc2047::all(headers, "To").join(", ");
+    let cc_field = rfc2047::all(headers, "Cc").join(", ");
+    let bcc_field = rfc2047::all(headers, "Bcc").join(", ");
+    let addressee = addressee(&to_field, &cc_field, &bcc_field);
+    let to = field_addresses(&to_field);
+    let cc = field_addresses(&cc_field);
     let mut references = headers
         .get_first_value("References")
         .map(|v| parse_msg_ids(&v))
@@ -248,12 +257,23 @@ pub fn envelope(file: MailFile) -> Result<Envelope> {
         tagged: false,
         to,
         cc,
+        addressee,
         lines,
         list,
         label,
         broken,
         attachments,
     })
+}
+
+/// mutt's `make_from` for mail I wrote: the first To by name (or
+/// address), prefixed `To `, else the first Cc, else the first Bcc.
+/// None when all three are empty.
+pub fn addressee(to: &str, cc: &str, bcc: &str) -> Option<String> {
+    [("To", to), ("Cc", cc), ("Bcc", bcc)]
+        .into_iter()
+        .find(|(_, field)| !field.trim().is_empty())
+        .map(|(prefix, field)| one_line(&format!("{prefix} {}", short_from(field))))
 }
 
 /// Whether a message of top-level type `mimetype` carries files: a
@@ -1535,6 +1555,45 @@ mod tests {
         "JVBERg==\r\n",
         "--b--\r\n",
     );
+
+    /// What mutt's index shows for mail I wrote: the first To by
+    /// name, else the first Cc, else the first Bcc, read from the
+    /// message's headers (R162).
+    #[test]
+    fn the_addressee_is_the_first_recipient_by_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let env = |head: &str| {
+            let raw = format!("From: Jane <jane@example.com>\r\n{head}Subject: s\r\n\r\nbody\r\n");
+            let path = tmp.path().join("msg");
+            std::fs::write(&path, &raw).unwrap();
+            envelope(crate::maildir::MailFile {
+                path,
+                is_new: false,
+                flags: Default::default(),
+                size: raw.len() as u64,
+            })
+            .unwrap()
+            .addressee
+        };
+        assert_eq!(
+            env("To: Sam Roe <sam@example.com>, pat@example.com\r\nCc: alex@example.com\r\n")
+                .as_deref(),
+            Some("To Sam Roe")
+        );
+        assert_eq!(
+            env("To: pat@example.com\r\n").as_deref(),
+            Some("To pat@example.com")
+        );
+        assert_eq!(
+            env("Cc: =?UTF-8?Q?Ji=C5=99=C3=AD?= <jiri@example.com>\r\n").as_deref(),
+            Some("Cc Jiří")
+        );
+        assert_eq!(
+            env("Bcc: alex@example.com\r\n").as_deref(),
+            Some("Bcc alex@example.com")
+        );
+        assert_eq!(env(""), None);
+    }
 
     #[test]
     fn control_characters_never_reach_a_one_line_field() {

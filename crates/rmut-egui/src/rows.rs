@@ -55,7 +55,10 @@ fn data(gui: &Gui, mi: usize, now: i64) -> RowData {
         flagged: flags.flagged,
         answered: flags.answered,
         tagged: env.tagged,
-        sender: env.from.clone(),
+        // Mail I wrote names who it went to, as the index does.
+        sender: rmut_front::index::sent_to(session, env)
+            .unwrap_or(&env.from)
+            .to_string(),
         subject: match session.subject_hidden(mi) {
             true => String::new(),
             false => env.subject.clone(),

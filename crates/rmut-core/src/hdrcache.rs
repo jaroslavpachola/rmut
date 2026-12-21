@@ -30,6 +30,7 @@ struct Entry {
     references: Vec<String>,
     to: Vec<String>,
     cc: Vec<String>,
+    addressee: Option<String>,
     lines: Option<usize>,
     list: Option<String>,
     label: Option<String>,
@@ -48,7 +49,8 @@ const DECODER: u32 = 2;
 
 /// The first bytes of a cache file: what it is, and in its last byte
 /// the layout's version, so a layout that changes reads as no cache.
-const MAGIC: &[u8; 8] = b"rmuthdr\x01";
+/// 2: the envelope's `addressee` (R162), after `cc`.
+const MAGIC: &[u8; 8] = b"rmuthdr\x02";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct CacheFile {
@@ -71,6 +73,7 @@ impl Entry {
             references: env.references.clone(),
             to: env.to.clone(),
             cc: env.cc.clone(),
+            addressee: env.addressee.clone(),
             lines: env.lines,
             list: env.list.clone(),
             label: env.label.clone(),
@@ -97,6 +100,7 @@ impl Entry {
             tagged: false,
             to: self.to,
             cc: self.cc,
+            addressee: self.addressee.as_deref().map(message::one_line),
             lines: self.lines,
             list: self.list.as_deref().map(message::one_line),
             label: self.label.as_deref().map(message::one_line),
@@ -113,9 +117,9 @@ impl Entry {
 // little-endian; a string is its length (u32) and its UTF-8 bytes; an
 // optional value is a byte, 0 or 1, and the value after a 1; a list is
 // its count (u32) and its strings. An entry is its key, from,
-// from_full, subject, date (i64), msg_id, references, to, cc, lines
-// (an optional u64), list, label, and a byte of flags: 1 broken, 2
-// attachments.
+// from_full, subject, date (i64), msg_id, references, to, cc,
+// addressee (optional), lines (an optional u64), list, label, and a
+// byte of flags: 1 broken, 2 attachments.
 
 fn put_u32(out: &mut Vec<u8>, n: u32) {
     out.extend_from_slice(&n.to_le_bytes());
@@ -165,6 +169,7 @@ fn encode_entry(out: &mut Vec<u8>, e: &Entry) -> Option<()> {
     put_strs(out, &e.references)?;
     put_strs(out, &e.to)?;
     put_strs(out, &e.cc)?;
+    put_opt(out, e.addressee.as_deref())?;
     match e.lines {
         Some(lines) => {
             out.push(1);
@@ -272,6 +277,7 @@ impl<'a> Reader<'a> {
             references: self.strs()?,
             to: self.strs()?,
             cc: self.strs()?,
+            addressee: self.opt()?,
             lines: match self.present()? {
                 true => Some(usize::try_from(self.u64()?).ok()?),
                 false => None,
@@ -880,6 +886,7 @@ mod tests {
             references: vec!["<r1@example.com>".into(), "<r2@example.com>".into()],
             to: vec!["sam@example.com".into()],
             cc: vec!["alex@example.com".into(), String::new()],
+            addressee: Some("To Sam Roe".into()),
             lines: Some(42),
             list: Some("dev.example.com".into()),
             label: Some("work".into()),
@@ -896,6 +903,7 @@ mod tests {
             references: Vec::new(),
             to: Vec::new(),
             cc: Vec::new(),
+            addressee: None,
             lines: None,
             list: None,
             label: None,

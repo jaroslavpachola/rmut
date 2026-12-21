@@ -464,6 +464,44 @@ fn the_modern_index_rows_say_who_it_is_for_and_that_files_ride_along() {
     );
 }
 
+/// Mail I wrote names who it went to where the sender would be, so a
+/// Sent folder is not a column of my own name: the modern look's
+/// sender column and the classic look's `%L` alike (R162).
+#[test]
+fn my_mail_names_its_recipient_in_both_looks() {
+    use egui_kittest::kittest::Queryable as _;
+    for look in ["modern", "classic"] {
+        let (dir, _) = fixture(&[]);
+        fs::write(
+            dir.path().join("cur/0001.rmut:2,S"),
+            "From: Jane <jane@example.com>\n\
+             To: Sam Roe <sam@example.com>\n\
+             Subject: the report\n\
+             Date: Mon, 11 Mar 2024 10:00:00 +0000\n\
+             Message-ID: <s1@example.com>\n\
+             \n\
+             here it is\n",
+        )
+        .unwrap();
+        let (mut session, _) = open_here(dir.path(), Config::default()).unwrap();
+        session.my_addresses = vec!["jane@example.com".into()];
+        session.config.gui.look = Some(look.into());
+        let gui = Gui::new(session, Vec::new(), false);
+        let mut harness =
+            egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+        harness.set_size(eframe::egui::Vec2::new(900.0, 400.0));
+        harness.run();
+        assert!(
+            harness.query_by_label_contains("To Sam Roe").is_some(),
+            "{look}: the row names the recipient"
+        );
+        assert!(
+            harness.query_by_label_contains("Jane").is_none(),
+            "{look}: the row does not name me"
+        );
+    }
+}
+
 /// A part marker too long for the message pane wraps, and the modern
 /// look draws it as one chip whose text wraps, not a chip per row with
 /// $markers' `+` in front of the continuations.
