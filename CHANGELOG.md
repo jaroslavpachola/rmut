@@ -5,6 +5,15 @@ use rmut. The window's help shows the latest of these as its "What's
 new" page. The roadmap, the rounds and their checklists live in
 `docs/PLAN.md`; releases before 2.1.0 are told there, round by round.
 
+## 2.54.0 (released 2026-12-28)
+
+- A rule can tag. `action = "tag"` in `rules.toml`, or "Tag" among the
+  actions when you make a rule, sets the tag that `t` sets on every
+  message the rule matches. It is for mail you want to finish
+  yourself: the rule picks the messages, and the tag prefix `;` then
+  acts on them all with whatever key you choose. Tags last as long as
+  the mailbox is open.
+
 ## 2.53.0 (released 2026-12-28)
 
 - New: saved rules. A rule is a pattern and what to do with the mail

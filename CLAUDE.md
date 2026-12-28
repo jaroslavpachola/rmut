@@ -68,7 +68,8 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   marks on a given message and a move that waits for the sync,
   `rules.toml` and `run-rules` with a review grouped by rule,
   `create-rule` (one form for both front ends, a dialog in the
-  window) and `rules`, the list they are changed in. F4 (rules on
+  window) and `rules`, the list they are changed in; R167 (a rule
+  that tags) done (2.54.0). F4 (rules on
   arrival) and F5 (rules without the interface) are open. No round
   is queued:
   bugs and paper cuts from daily use come first, then whatever the

@@ -4907,7 +4907,7 @@ Decisions, proposed going in:
 - Order, if all are wanted: F0, F1, then F2 (the part asked for
   most, and of no use before F1), F3, F4, F5
 
-## R167: a rule that tags (done, unreleased; asked for 2026-12-28)
+## R167: a rule that tags (done, 2.54.0; asked for 2026-12-28)
 
 Goal: a rule could move, delete, flag, mark read or label, and not
 tag: the mark `t` sets, for the tag prefix to act on. Triage could
