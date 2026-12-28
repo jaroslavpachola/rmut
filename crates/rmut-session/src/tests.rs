@@ -6416,3 +6416,100 @@ fn rules_on_imap_ask_the_server_about_the_body() {
     );
     f.session.backend = crate::Backend::Maildir;
 }
+
+/// The rules' ground for making one: a pattern from the selected
+/// message with its text escaped, which matches that message; what
+/// may be saved and what cannot; a count that leaves the view alone;
+/// and an edit that goes to the file.
+#[test]
+fn a_rule_is_made_from_a_message_checked_and_saved() {
+    use crate::{RuleBy, RuleSeed};
+    use rmut_core::rules::{Action, Rule};
+    let mut f = Fixture::new(&["Re: re: weekly [digest]", "other"]);
+    write_message(
+        &f.session.dir,
+        7,
+        "list mail",
+        Some("List-Id: Dev talk <dev.lists.example.com>"),
+    );
+    touch_dirs(&f.session.dir);
+    f.session.rescan();
+    f.select("Re: re: weekly [digest]");
+    assert_eq!(
+        f.session.rule_seed(RuleBy::Sender),
+        Some(RuleSeed {
+            pattern: r#"~f "s0@example\.com""#.into(),
+            words: "From s0@example.com".into(),
+        })
+    );
+    assert_eq!(
+        f.session.rule_seed(RuleBy::Recipient).unwrap().pattern,
+        r#"~C "me@example\.com""#
+    );
+    let subject = f.session.rule_seed(RuleBy::Subject).unwrap();
+    assert_eq!(subject.pattern, r#"~s "weekly \[digest\]""#);
+    assert_eq!(subject.words, "Subject weekly [digest]");
+    assert_eq!(f.session.rule_seed(RuleBy::List), None, "no List-Id");
+    // Each pattern matches the message it was made from, and only
+    // what it says: the brackets are brackets, not a character class.
+    assert_eq!(f.session.rule_matches(&subject.pattern), Ok(1));
+    assert_eq!(f.session.rule_matches(r#"~f "s0@example\.com""#), Ok(1));
+    assert_eq!(f.session.rule_matches("~A"), Ok(3));
+    assert_eq!(f.subjects().len(), 3, "the view is as it was");
+    assert!(f.session.rule_matches("~s \"[ci\"").is_err());
+    assert!(f.session.rule_matches(" ").is_err());
+    f.select("list mail");
+    let list = f.session.rule_seed(RuleBy::List).unwrap();
+    assert_eq!(list.pattern, r#"~h "List-Id:.*dev\.lists\.example\.com""#);
+    assert_eq!(list.words, "List dev.lists.example.com");
+    assert_eq!(f.session.rule_matches(&list.pattern), Ok(1));
+    // What may be saved.
+    let rule = |pattern: &str, action: Action| Rule {
+        name: "News".into(),
+        pattern: pattern.into(),
+        action,
+        on: true,
+    };
+    let good = rule(&subject.pattern, Action::Move("imap:work/News".into()));
+    assert_eq!(f.session.check_rule(&good), Ok(()));
+    assert!(
+        f.session.rule_runs_here(&good).is_err(),
+        "saved all the same: it is for another mailbox"
+    );
+    assert!(
+        f.session
+            .check_rule(&rule("~s \"[ci\"", Action::Flag))
+            .is_err()
+    );
+    assert!(f.session.check_rule(&rule(" ", Action::Flag)).is_err());
+    assert!(
+        f.session
+            .check_rule(&rule("~A", Action::Move(" ".into())))
+            .is_err()
+    );
+    assert!(
+        f.session
+            .check_rule(&rule("~A", Action::Label("two words".into())))
+            .is_err()
+    );
+    assert!(
+        f.session
+            .check_rule(&Rule {
+                name: " ".into(),
+                ..good.clone()
+            })
+            .is_err()
+    );
+    // Saved, it is in the file and comes back.
+    let path = f.session.dir.join("rules.toml");
+    f.session.config.mail.rules_file = Some(path.display().to_string());
+    let saved = f
+        .session
+        .edit_rules(|rules| {
+            rules.push(good.clone());
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(saved, std::slice::from_ref(&good));
+    assert_eq!(f.session.rules().unwrap().rules, [good]);
+}

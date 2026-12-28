@@ -134,24 +134,10 @@ impl QuickFilter {
     }
 }
 
-/// A word as a pattern argument that matches itself: the regex
-/// characters escaped, and quotes spelled as their hex codes, since a
-/// quoted argument has no escape of its own.
+/// A word as a pattern argument that matches itself
+/// ([`rmut_core::pattern::literal`]).
 pub fn literal(word: &str) -> String {
-    let mut out = String::from("\"");
-    for c in word.chars() {
-        match c {
-            '"' => out.push_str("\\x22"),
-            '\'' => out.push_str("\\x27"),
-            c if r"\.+*?()|[]{}^$#&-~".contains(c) => {
-                out.push('\\');
-                out.push(c);
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
+    rmut_core::pattern::literal(word)
 }
 
 #[cfg(test)]

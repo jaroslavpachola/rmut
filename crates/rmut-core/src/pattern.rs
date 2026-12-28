@@ -827,6 +827,27 @@ pub fn body_terms(patterns: &[Pattern]) -> Vec<String> {
     out
 }
 
+/// Text as a pattern argument that matches itself: quoted, the regex
+/// characters escaped, and quotes spelled as their hex codes, since a
+/// quoted argument has no escape of its own. For a pattern made from
+/// what a message says (its sender, its subject) rather than typed.
+pub fn literal(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\x22"),
+            '\'' => out.push_str("\\x27"),
+            c if r"\.+*?()|[]{}^$#&-~".contains(c) => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// The first string argument that is not a regular expression, if
 /// any: such a term still matches, as plain text, which a search
 /// typed at a prompt can live with and a saved rule should not.

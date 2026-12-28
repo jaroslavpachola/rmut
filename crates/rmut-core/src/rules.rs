@@ -21,6 +21,7 @@
 //! pattern is the session's to compile, against the mailbox it runs
 //! over. The order of the file is the order the rules run in.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
@@ -173,6 +174,89 @@ pub fn load(path: &Path) -> Result<Rules> {
     parse(&text).with_context(|| path.display().to_string())
 }
 
+/// The file's text for these rules, as rmut writes it: a table a
+/// rule, in order, every string quoted the way TOML wants it.
+pub fn render(rules: &[Rule]) -> String {
+    let quoted = |text: &str| toml::Value::String(text.to_string()).to_string();
+    let mut out = String::from(
+        "# rmut's saved rules, in the order they run. rmut rewrites this file\n\
+         # when a rule is made or changed in it: comments are not kept (the\n\
+         # text it replaced the first time is in rules.toml.bak).\n",
+    );
+    for rule in rules {
+        out.push_str("\n[[rules]]\n");
+        let _ = writeln!(out, "name = {}", quoted(&rule.name));
+        let _ = writeln!(out, "pattern = {}", quoted(&rule.pattern));
+        let (action, extra) = match &rule.action {
+            Action::Move(to) => ("move", Some(("to", to))),
+            Action::Delete => ("delete", None),
+            Action::Flag => ("flag", None),
+            Action::Read => ("read", None),
+            Action::Label(word) => ("label", Some(("label", word))),
+        };
+        let _ = writeln!(out, "action = {}", quoted(action));
+        if let Some((key, value)) = extra {
+            let _ = writeln!(out, "{key} = {}", quoted(value));
+        }
+        if !rule.on {
+            out.push_str("on = false\n");
+        }
+    }
+    out
+}
+
+/// Change the rules in the file at `path`: read as they are now (two
+/// rmuts may be open, and the file may have been edited by hand),
+/// handed to `change`, and written back whole, readable by the user
+/// alone. The rules as written come back.
+///
+/// Nothing is written over a file rmut cannot read whole: one that
+/// is not TOML, or that holds a rule it does not understand, would
+/// lose what a person wrote, so the error says what to fix by hand.
+/// A file whose text is not rmut's own (written by hand, comments
+/// and all) is kept beside it as `rules.toml.bak` before the first
+/// rewrite. `change` may refuse with its own reason.
+pub fn edit(
+    path: &Path,
+    change: impl FnOnce(&mut Vec<Rule>) -> std::result::Result<(), String>,
+) -> Result<Vec<Rule>> {
+    let before = match std::fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => {
+            return Err(anyhow::Error::new(err).context(format!("cannot read {}", path.display())));
+        }
+    };
+    let loaded = match &before {
+        Some(text) => parse(text).with_context(|| path.display().to_string())?,
+        None => Rules::default(),
+    };
+    if let Some(problem) = loaded.problems.first() {
+        anyhow::bail!(
+            "{} holds a rule rmut cannot keep ({problem}): fix or remove it by hand first",
+            path.display()
+        );
+    }
+    // rmut's own text is what it would write for the rules read.
+    let own = render(&loaded.rules);
+    let mut rules = loaded.rules;
+    change(&mut rules).map_err(|why| anyhow::anyhow!("{why}"))?;
+    let text = render(&rules);
+    if let Some(before) = before.filter(|before| *before != own) {
+        let backup = path.with_extension("toml.bak");
+        crate::scratch::save_private(&backup, before.as_bytes())
+            .with_context(|| format!("keeping {}", backup.display()))?;
+    }
+    crate::scratch::save_private(path, text.as_bytes())?;
+    Ok(rules)
+}
+
+/// A name for a rule nobody has named: what it matches by, then what
+/// it does, e.g. "From jane@example.com: move to =News".
+pub fn name_for(matches: &str, action: &Action) -> String {
+    format!("{}: {}", matches.trim(), action.describe())
+}
+
 /// The rules file: what the config names (`[mail] rules_file`, a
 /// leading `~` the home directory), else `rules.toml` beside the
 /// config file.
@@ -323,6 +407,107 @@ action = "flag"
         assert_eq!(
             path_for(Some("/etc/rmut/rules.toml")),
             Some(PathBuf::from("/etc/rmut/rules.toml"))
+        );
+    }
+
+    fn rule(name: &str, pattern: &str, action: Action) -> Rule {
+        Rule {
+            name: name.into(),
+            pattern: pattern.into(),
+            action,
+            on: true,
+        }
+    }
+
+    #[test]
+    fn what_is_written_reads_back_the_same() {
+        let rules = vec![
+            rule(
+                "News \"weekly\"",
+                r#"~f "news@example\.com" ~s '^\[ci\]'"#,
+                Action::Move("=News".into()),
+            ),
+            Rule {
+                on: false,
+                ..rule("Old", "~d >1y", Action::Delete)
+            },
+            rule("Tag", "~f sam@example.com", Action::Label("friends".into())),
+            rule("Boss", "~f jane@example.com", Action::Flag),
+            rule("Seen", "~l", Action::Read),
+        ];
+        let text = render(&rules);
+        let back = parse(&text).unwrap();
+        assert_eq!(back.problems, Vec::<String>::new());
+        assert_eq!(back.rules, rules);
+        assert_eq!(
+            text.matches("\non = ").count(),
+            1,
+            "only a rule that is off says so"
+        );
+    }
+
+    #[test]
+    fn an_edit_reads_the_file_again_and_keeps_what_a_person_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rules.toml");
+        // No file yet: the first rule makes it.
+        let now = edit(&path, |rules| {
+            rules.push(rule("One", "~F", Action::Read));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(now.len(), 1);
+        assert!(
+            !dir.path().join("rules.toml.bak").exists(),
+            "rmut's own text"
+        );
+        // Written by hand since, with a comment: the edit starts from
+        // that, and the hand-written text is kept beside it.
+        let by_hand =
+            "# my rules\n[[rules]]\nname = \"Hand\"\npattern = \"~N\"\naction = \"flag\"\n";
+        std::fs::write(&path, by_hand).unwrap();
+        let now = edit(&path, |rules| {
+            rules.push(rule("Two", "~F", Action::Delete));
+            Ok(())
+        })
+        .unwrap();
+        let names: Vec<&str> = now.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["Hand", "Two"]);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("rules.toml.bak")).unwrap(),
+            by_hand
+        );
+        assert_eq!(load(&path).unwrap().rules, now);
+        // A change that refuses writes nothing.
+        let err = edit(&path, |_| Err("no such rule".into())).unwrap_err();
+        assert_eq!(format!("{err:#}"), "no such rule");
+        assert_eq!(load(&path).unwrap().rules, now);
+    }
+
+    #[test]
+    fn a_file_rmut_cannot_read_whole_is_not_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rules.toml");
+        let add = |rules: &mut Vec<Rule>| {
+            rules.push(rule("New", "~F", Action::Read));
+            Ok(())
+        };
+        let broken = "[[rules]]\nname = \n";
+        std::fs::write(&path, broken).unwrap();
+        assert!(edit(&path, add).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+        let half = "[[rules]]\nname = \"Shred\"\npattern = \"~A\"\naction = \"shred\"\n";
+        std::fs::write(&path, half).unwrap();
+        let err = format!("{:#}", edit(&path, add).unwrap_err());
+        assert!(err.contains("Shred") && err.contains("by hand"), "{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), half);
+    }
+
+    #[test]
+    fn a_rule_gets_a_name_from_what_it_does() {
+        assert_eq!(
+            name_for("From jane@example.com", &Action::Move("=News".into())),
+            "From jane@example.com: move to =News"
         );
     }
 }

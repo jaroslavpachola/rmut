@@ -71,6 +71,47 @@ pub struct RuleRun {
     pub problems: Vec<String>,
 }
 
+/// What a rule made from a message matches by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuleBy {
+    /// The mailing list it came through (its List-Id).
+    List,
+    /// Who it is from.
+    Sender,
+    /// Who it was sent to (the first To address).
+    Recipient,
+    Subject,
+}
+
+impl RuleBy {
+    /// Every way, in the order a choice lists them.
+    pub const ALL: [RuleBy; 4] = [
+        RuleBy::List,
+        RuleBy::Sender,
+        RuleBy::Recipient,
+        RuleBy::Subject,
+    ];
+
+    /// The word a choice shows.
+    pub fn label(self) -> &'static str {
+        match self {
+            RuleBy::List => "list",
+            RuleBy::Sender => "sender",
+            RuleBy::Recipient => "recipient",
+            RuleBy::Subject => "subject",
+        }
+    }
+}
+
+/// A pattern made from a message, and what it matches in words, for
+/// the rule's name: `~f "jane@example\.com"` and "From
+/// jane@example.com".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuleSeed {
+    pub pattern: String,
+    pub words: String,
+}
+
 /// A rule as it runs here: compiled, and its move resolved.
 struct Ready {
     name: String,
@@ -83,6 +124,146 @@ impl Session {
     /// The file the rules are read from, if a place for it is known.
     pub fn rules_path(&self) -> Option<PathBuf> {
         rules::path_for(self.config.mail.rules_file.as_deref())
+    }
+
+    /// The saved rules as the file has them now, with what is wrong
+    /// with the ones it could not read.
+    pub fn rules(&self) -> anyhow::Result<rules::Rules> {
+        match self.rules_path() {
+            Some(path) => rules::load(&path),
+            None => anyhow::bail!("no place for a rules file: set rules_file in [mail]"),
+        }
+    }
+
+    /// Change the saved rules ([`rules::edit`]): read again, changed,
+    /// written back whole. The rules as written come back.
+    pub fn edit_rules(
+        &self,
+        change: impl FnOnce(&mut Vec<rules::Rule>) -> Result<(), String>,
+    ) -> anyhow::Result<Vec<rules::Rule>> {
+        match self.rules_path() {
+            Some(path) => rules::edit(&path, change),
+            None => anyhow::bail!("no place for a rules file: set rules_file in [mail]"),
+        }
+    }
+
+    /// Whether `rule` may be saved, or why not: a name, a pattern that
+    /// parses and whose strings are regular expressions, a mailbox
+    /// for a move and one word for a label. What a rule needs to run
+    /// in this mailbox is [`Session::rule_runs_here`]'s to say: the
+    /// rules are for every mailbox, and one made for another account
+    /// is not wrong.
+    pub fn check_rule(&self, rule: &rules::Rule) -> Result<(), String> {
+        if rule.name.trim().is_empty() {
+            return Err("a rule needs a name".into());
+        }
+        if rule.pattern.trim().is_empty() {
+            return Err("a rule needs a pattern (one that takes every message is ~A)".into());
+        }
+        let patterns = self
+            .compile_search(&rule.pattern)
+            .map_err(|err| format!("bad pattern: {err}"))?;
+        if let Some(bad) = pattern::bad_regex(&patterns) {
+            return Err(format!("\"{bad}\" is not a regular expression"));
+        }
+        match &rule.action {
+            Action::Move(to) if to.trim().is_empty() => Err("a move needs a mailbox".into()),
+            Action::Label(word) if word.trim().is_empty() => Err("a label needs a word".into()),
+            Action::Label(word) if word.contains(char::is_whitespace) => {
+                Err("a label is one word".into())
+            }
+            Action::Move(_) | Action::Label(_) | Action::Delete | Action::Flag | Action::Read => {
+                Ok(())
+            }
+        }
+    }
+
+    /// Whether `rule` can run in the open mailbox, or why not (a move
+    /// to a mailbox this one cannot move to, a label outside a local
+    /// maildir): what a run would list under "Not run".
+    pub fn rule_runs_here(&self, rule: &rules::Rule) -> Result<(), String> {
+        self.ready_rule(rule).map(drop)
+    }
+
+    /// How many messages `pattern` matches in the open mailbox, inside
+    /// the limit, with the view left alone: what a rule being written
+    /// would take. Nothing is asked of the server for it, so on IMAP a
+    /// body term counts what the cache holds.
+    pub fn rule_matches(&self, pattern: &str) -> Result<usize, String> {
+        if pattern.trim().is_empty() {
+            return Err("no pattern".into());
+        }
+        let patterns = self
+            .compile_search(pattern)
+            .map_err(|err| format!("bad pattern: {err}"))?;
+        if let Some(bad) = pattern::bad_regex(&patterns) {
+            return Err(format!("\"{bad}\" is not a regular expression"));
+        }
+        Ok(self.pattern_hits(&patterns).len())
+    }
+
+    /// A pattern for the selected message's list, sender, recipient
+    /// or subject, its text escaped so that an address's dots are
+    /// dots; None when the message has no such thing (no List-Id, no
+    /// To), or nothing is selected.
+    pub fn rule_seed(&self, by: RuleBy) -> Option<RuleSeed> {
+        let &i = self.visible.get(self.sel)?;
+        let env = &self.msgs[i].env;
+        let address = |header: &str| rmut_core::compose::addresses(header).into_iter().next();
+        let text = |text: &str| {
+            Some(text.trim())
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+        };
+        match by {
+            RuleBy::List => {
+                // The id between the angle brackets, which is what
+                // names the list; the envelope keeps only its display
+                // name.
+                let header = message::first_header(&env.file.path, "List-Id")?;
+                let id = match header.rsplit_once('<') {
+                    Some((_, rest)) => rest.split('>').next().unwrap_or(rest),
+                    None => header.as_str(),
+                };
+                let id = text(id)?;
+                let escaped = pattern::literal(&id);
+                Some(RuleSeed {
+                    // literal() quotes; the header's name goes inside.
+                    pattern: format!("~h \"List-Id:.*{}", escaped.trim_start_matches('"')),
+                    words: format!("List {id}"),
+                })
+            }
+            RuleBy::Sender => {
+                let from = address(&env.from_full)?;
+                Some(RuleSeed {
+                    pattern: format!("~f {}", pattern::literal(&from)),
+                    words: format!("From {from}"),
+                })
+            }
+            RuleBy::Recipient => {
+                let to = env.to.iter().find_map(|to| address(to))?;
+                Some(RuleSeed {
+                    pattern: format!("~C {}", pattern::literal(&to)),
+                    words: format!("To {to}"),
+                })
+            }
+            RuleBy::Subject => {
+                let mut subject = env.subject.trim();
+                // A reply's subject is its thread's.
+                while let Some(rest) = subject
+                    .get(..3)
+                    .filter(|head| head.eq_ignore_ascii_case("re:"))
+                    .and_then(|_| subject.get(3..))
+                {
+                    subject = rest.trim_start();
+                }
+                let subject = text(subject)?;
+                Some(RuleSeed {
+                    pattern: format!("~s {}", pattern::literal(&subject)),
+                    words: format!("Subject {subject}"),
+                })
+            }
+        }
     }
 
     /// rmut's run-rules: every saved rule that is on, in the file's

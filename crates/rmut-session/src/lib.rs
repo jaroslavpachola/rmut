@@ -53,7 +53,7 @@ pub use commands::CommandRun;
 pub use folders::FolderOp;
 pub use function::{FrontOp, Function, Outcome, PageSpot, SidebarOp};
 pub use learn::Learned;
-pub use rules::{RuleGroup, RuleHit, RuleRun};
+pub use rules::{RuleBy, RuleGroup, RuleHit, RuleRun, RuleSeed};
 pub use triage::{Action as TriageAction, Proposal, Triage};
 pub use worker::{Done, Facts, Imap, Job, Manage};
 
