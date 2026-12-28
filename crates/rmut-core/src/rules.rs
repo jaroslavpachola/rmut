@@ -37,6 +37,9 @@ pub enum Action {
     Flag,
     /// Mark read.
     Read,
+    /// The tag, as `t` sets it: a mark for this session, to act on
+    /// with the tag prefix.
+    Tag,
     /// Write this X-Label.
     Label(String),
 }
@@ -49,6 +52,7 @@ impl Action {
             Action::Delete => "delete".into(),
             Action::Flag => "flag".into(),
             Action::Read => "mark read".into(),
+            Action::Tag => "tag".into(),
             Action::Label(word) => format!("label {word}"),
         }
     }
@@ -142,6 +146,7 @@ fn rule(name: &str, entry: Entry) -> std::result::Result<Rule, String> {
         Some("delete") => Action::Delete,
         Some("flag") => Action::Flag,
         Some("read") => Action::Read,
+        Some("tag") => Action::Tag,
         Some("label") => match word(entry.label) {
             Some(label) if !label.contains(char::is_whitespace) => Action::Label(label),
             Some(_) => return Err("a label is one word".into()),
@@ -149,10 +154,10 @@ fn rule(name: &str, entry: Entry) -> std::result::Result<Rule, String> {
         },
         Some(other) => {
             return Err(format!(
-                "unknown action \"{other}\" (move, delete, flag, read, label)"
+                "unknown action \"{other}\" (move, delete, flag, read, tag, label)"
             ));
         }
-        None => return Err("no action (move, delete, flag, read, label)".into()),
+        None => return Err("no action (move, delete, flag, read, tag, label)".into()),
     };
     Ok(Rule {
         name: name.to_string(),
@@ -192,6 +197,7 @@ pub fn render(rules: &[Rule]) -> String {
             Action::Delete => ("delete", None),
             Action::Flag => ("flag", None),
             Action::Read => ("read", None),
+            Action::Tag => ("tag", None),
             Action::Label(word) => ("label", Some(("label", word))),
         };
         let _ = writeln!(out, "action = {}", quoted(action));
@@ -375,9 +381,9 @@ action = "flag"
             [
                 "Everything: no pattern (one that takes every message is ~A)",
                 "Nowhere: a move needs to = \"mailbox\"",
-                "Shred: unknown action \"shred\" (move, delete, flag, read, label)",
+                "Shred: unknown action \"shred\" (move, delete, flag, read, tag, label)",
                 "Two words: a label is one word",
-                "Nothing: no action (move, delete, flag, read, label)",
+                "Nothing: no action (move, delete, flag, read, tag, label)",
             ]
         );
     }
@@ -434,6 +440,7 @@ action = "flag"
             rule("Tag", "~f sam@example.com", Action::Label("friends".into())),
             rule("Boss", "~f jane@example.com", Action::Flag),
             rule("Seen", "~l", Action::Read),
+            rule("Mine", "~p", Action::Tag),
         ];
         let text = render(&rules);
         let back = parse(&text).unwrap();

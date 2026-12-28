@@ -4907,6 +4907,23 @@ Decisions, proposed going in:
 - Order, if all are wanted: F0, F1, then F2 (the part asked for
   most, and of no use before F1), F3, F4, F5
 
+## R167: a rule that tags (done, unreleased; asked for 2026-12-28)
+
+Goal: a rule could move, delete, flag, mark read or label, and not
+tag: the mark `t` sets, for the tag prefix to act on. Triage could
+propose it and a rule could not, left out of the plan's list rather
+than decided against.
+
+- [x] `action = "tag"`
+      Done: `Action::Tag` in the file, `Mark::Tag` in `set_mark` (the
+      session's own mark, nothing for the sync), a row in the review
+      and a count in its note ("rules: 3 tagged"), part of the run's
+      one undo step; only the untagged are proposed. The form has it
+      in both front ends, `(t)ag` at the terminal's question. The man
+      page, the help and the README name it.
+      `a_tag_rule_tags_for_the_tag_prefix`, and the file's round trip
+      holds a tag rule
+
 ## R166: saved rules, in one place (done, 2.53.0; asked for 2026-12-28)
 
 Goal: F3 of "Saved rules": the rules seen, ordered, changed and

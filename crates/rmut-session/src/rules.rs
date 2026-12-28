@@ -172,9 +172,12 @@ impl Session {
             Action::Label(word) if word.contains(char::is_whitespace) => {
                 Err("a label is one word".into())
             }
-            Action::Move(_) | Action::Label(_) | Action::Delete | Action::Flag | Action::Read => {
-                Ok(())
-            }
+            Action::Move(_)
+            | Action::Label(_)
+            | Action::Delete
+            | Action::Flag
+            | Action::Read
+            | Action::Tag => Ok(()),
         }
     }
 
@@ -348,6 +351,7 @@ impl Session {
                 let changes = match &rule.action {
                     Action::Flag => !file.flags.flagged,
                     Action::Read => !file.flags.seen || file.is_new,
+                    Action::Tag => !m.env.tagged,
                     Action::Label(word) => m.env.label.as_deref() != Some(word.as_str()),
                     Action::Delete | Action::Move(_) => !(flag_safe && is_flagged),
                 };
@@ -411,7 +415,7 @@ impl Session {
             Action::Label(_) if self.is_mirror() => {
                 return Err("a label is written in local maildirs only".into());
             }
-            Action::Delete | Action::Flag | Action::Read | Action::Label(_) => None,
+            Action::Delete | Action::Flag | Action::Read | Action::Tag | Action::Label(_) => None,
         };
         Ok(Ready {
             name: rule.name.clone(),
@@ -466,7 +470,7 @@ impl Session {
         marked.sort_unstable();
         marked.dedup();
         self.push_undo("rules", &marked);
-        let (mut moved, mut deleted, mut flagged, mut read) = (0, 0, 0, 0);
+        let (mut moved, mut deleted, mut flagged, mut read, mut tagged) = (0, 0, 0, 0, 0);
         let mut log: Vec<String> = Vec::new();
         for &(g, i) in &wanted {
             let group = &run.groups[g];
@@ -475,6 +479,7 @@ impl Session {
                 (Action::Delete, _) => (Mark::Delete, &mut deleted),
                 (Action::Flag, _) => (Mark::Flag, &mut flagged),
                 (Action::Read, _) => (Mark::Read, &mut read),
+                (Action::Tag, _) => (Mark::Tag, &mut tagged),
                 (Action::Label(_) | Action::Move(_), _) => continue,
             };
             if self.set_mark(i, &mark) {
@@ -517,6 +522,7 @@ impl Session {
             (deleted, "deleted"),
             (flagged, "flagged"),
             (read, "marked read"),
+            (tagged, "tagged"),
             (labelled, "labelled"),
         ] {
             if n > 0 {

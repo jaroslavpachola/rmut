@@ -1,7 +1,8 @@
 # Rules that file your mail
 
 A rule is a pattern and what to do with the mail it matches: move it
-to a mailbox, delete it, flag it, mark it read, or label it. You write
+to a mailbox, delete it, flag it, mark it read, tag it, or label it.
+You write
 the rules once, and run them whenever the mailbox has filled up.
 Nothing changes until you have looked at what they would do and said
 yes. It is rmut's own; mutt has nothing like it.
@@ -28,7 +29,7 @@ The window shows a dialog, filled in from the message:
 2. **Pattern** is that choice as a pattern. You can change it; the
    line under it says how many messages here it matches, or what is
    wrong with it.
-3. **Action**: move, delete, flag, mark read or label. For a move,
+3. **Action**: move, delete, flag, mark read, tag or label. For a move,
    type a part of the mailbox's name and click the one you mean in
    the list, or go to it with {kbd:Down} and take it with
    {kbd:Enter}. For a label, type its word.
@@ -135,7 +136,7 @@ a rule in it, so comments are not kept; the first time, your own text is put bes
 |---|---|
 | `name` | What the review calls the rule |
 | `pattern` | A pattern, as you type it at {key:limit} |
-| `action` | `move`, `delete`, `flag`, `read` or `label` |
+| `action` | `move`, `delete`, `flag`, `read`, `tag` or `label` |
 | `to` | For a move: the mailbox (`=name`, a path, or `imap:account/folder`) |
 | `label` | For a label: one word |
 | `on` | `false` keeps a rule without running it ({kbd:t} in the list) |
@@ -182,6 +183,10 @@ reason. The other rules still run.
 ## What happens to the mail {#applying}
 
 - **Marks add up.** A message two rules match is marked by both.
+- **A tag is for you to finish.** A `tag` rule tags its messages, as
+  {key:tag} does, and leaves the rest to you: {key:tag-prefix}
+  then a key acts on them all. Tags last as long as the mailbox is
+  open.
 - **A move or a deletion is the last rule a message meets.** Put the
   rules that mark before the rules that file: {kbd:K} and {kbd:J} in
   [the list](#list) move them.

@@ -948,7 +948,8 @@ whole; see Command line.
 ## Rules
 
 A rule is a pattern and what to do with the mail it matches: move it
-to a mailbox, delete it, flag it, mark it read or label it. The rules
+to a mailbox, delete it, flag it, mark it read, tag it or label it.
+The rules
 live in `rules.toml` beside the config (or where `rules_file` under
 `[mail]` says), in the order they run:
 
@@ -956,7 +957,7 @@ live in `rules.toml` beside the config (or where `rules_file` under
 [[rules]]
 name = "News"
 pattern = "~f news@example\\.com"
-action = "move"            # move, delete, flag, read or label
+action = "move"            # move, delete, flag, read, tag or label
 to = "=News"               # a move's mailbox; label = "word" for a label
 
 [[rules]]

@@ -6534,3 +6534,25 @@ fn the_rules_are_listed_in_any_mailbox() {
     f.session.read_only = true;
     assert!(matches!(front(f.run("rules")), FrontOp::Rules));
 }
+
+/// A tag rule tags what it matches, for the tag prefix to act on:
+/// only the untagged are proposed, the tags are part of the run's one
+/// undo step, and nothing is left for the sync to write.
+#[test]
+fn a_tag_rule_tags_for_the_tag_prefix() {
+    let mut f = with_rules(
+        &["news one", "news two", "other"],
+        "[[rules]]\nname = \"Pick news\"\npattern = \"~s news\"\naction = \"tag\"\n",
+    );
+    f.tag("news one");
+    let run = rules_review(&mut f);
+    assert_eq!(group_sizes(&run), [("Pick news".to_string(), 1)]);
+    assert_eq!(run.groups[0].hits[0].subject, "news two");
+    assert_eq!(run.groups[0].action.describe(), "tag");
+    f.session.apply_rules(&run);
+    assert!(f.log.said("rules: 1 tagged"), "{}", f.log.last_text());
+    assert!(f.is_tagged("news two") && !f.is_tagged("other"));
+    assert_eq!(f.session.pending_count(), 0, "a tag is not for the sync");
+    f.session.undo_last();
+    assert!(!f.is_tagged("news two") && f.is_tagged("news one"));
+}

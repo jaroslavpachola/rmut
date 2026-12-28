@@ -412,6 +412,8 @@ pub struct Held {
 pub enum Mark {
     Flag,
     Read,
+    /// The tag, as `t` sets it: nothing the sync writes.
+    Tag,
     /// The deleted mark, as `d` sets it.
     Delete,
     /// The deleted mark with a mailbox to go to first, when the

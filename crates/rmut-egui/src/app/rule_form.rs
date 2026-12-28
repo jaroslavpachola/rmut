@@ -42,7 +42,9 @@ impl RuleDialog {
         // that takes no mailbox or word has no such field.
         let focus = match form.action {
             ActionKind::Move | ActionKind::Label => Field::Target,
-            ActionKind::Delete | ActionKind::Flag | ActionKind::Read => Field::Pattern,
+            ActionKind::Delete | ActionKind::Flag | ActionKind::Read | ActionKind::Tag => {
+                Field::Pattern
+            }
         };
         RuleDialog {
             form,

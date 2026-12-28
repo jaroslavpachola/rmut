@@ -51,6 +51,11 @@ impl Session {
             return false;
         };
         match mark {
+            // A tag is the session's own: nothing for the sync.
+            Mark::Tag if !m.env.tagged => {
+                m.env.tagged = true;
+                return true;
+            }
             Mark::Flag if !m.env.file.flags.flagged => {
                 m.env.file.flags.flagged = true;
             }
@@ -63,7 +68,7 @@ impl Session {
             Mark::Move(to) if !m.env.file.flags.deleted && rules.mark(m) => {
                 m.refile = Some(to.clone());
             }
-            Mark::Flag | Mark::Read | Mark::Delete | Mark::Move(_) => return false,
+            Mark::Flag | Mark::Read | Mark::Tag | Mark::Delete | Mark::Move(_) => return false,
         }
         m.dirty = true;
         true

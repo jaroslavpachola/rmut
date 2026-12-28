@@ -20,16 +20,18 @@ pub enum ActionKind {
     Delete,
     Flag,
     Read,
+    Tag,
     Label,
 }
 
 impl ActionKind {
     /// Every action, in the order a choice lists them.
-    pub const ALL: [ActionKind; 5] = [
+    pub const ALL: [ActionKind; 6] = [
         ActionKind::Move,
         ActionKind::Delete,
         ActionKind::Flag,
         ActionKind::Read,
+        ActionKind::Tag,
         ActionKind::Label,
     ];
 
@@ -40,6 +42,7 @@ impl ActionKind {
             ActionKind::Delete => "Delete",
             ActionKind::Flag => "Flag",
             ActionKind::Read => "Mark read",
+            ActionKind::Tag => "Tag",
             ActionKind::Label => "Label",
         }
     }
@@ -51,6 +54,7 @@ impl ActionKind {
             ActionKind::Delete => 'd',
             ActionKind::Flag => 'f',
             ActionKind::Read => 'r',
+            ActionKind::Tag => 't',
             ActionKind::Label => 'l',
         }
     }
@@ -182,6 +186,7 @@ impl RuleForm {
             Action::Delete => form.action = ActionKind::Delete,
             Action::Flag => form.action = ActionKind::Flag,
             Action::Read => form.action = ActionKind::Read,
+            Action::Tag => form.action = ActionKind::Tag,
             Action::Label(word) => {
                 form.action = ActionKind::Label;
                 form.word.clone_from(word);
@@ -285,6 +290,7 @@ impl RuleForm {
             ActionKind::Delete => Action::Delete,
             ActionKind::Flag => Action::Flag,
             ActionKind::Read => Action::Read,
+            ActionKind::Tag => Action::Tag,
             ActionKind::Label => Action::Label(self.word.trim().to_string()),
         }
     }
@@ -612,7 +618,7 @@ pub fn answer_key(
             }
             Some(match form.action {
                 ActionKind::Move | ActionKind::Label => line(LineStep::Target, form),
-                ActionKind::Delete | ActionKind::Flag | ActionKind::Read => {
+                ActionKind::Delete | ActionKind::Flag | ActionKind::Read | ActionKind::Tag => {
                     line(LineStep::Name, form)
                 }
             })
@@ -903,7 +909,7 @@ mod tests {
         let p = type_line(p, "~s m1", &mut s);
         assert_eq!(
             text(&p).0,
-            "1 match here. Rule's action: (m)ove (d)elete (f)lag mark (r)ead (l)abel: "
+            "1 match here. Rule's action: (m)ove (d)elete (f)lag mark (r)ead (t)ag (l)abel: "
         );
         let p = type_key(p, Key::Char('L'), &s);
         assert_eq!(text(&p).0, "Label with: ");

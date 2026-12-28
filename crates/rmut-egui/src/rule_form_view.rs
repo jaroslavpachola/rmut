@@ -233,7 +233,7 @@ fn action_rows(
                 response.request_focus();
             }
         }),
-        ActionKind::Delete | ActionKind::Flag | ActionKind::Read => {}
+        ActionKind::Delete | ActionKind::Flag | ActionKind::Read | ActionKind::Tag => {}
     }
 }
 

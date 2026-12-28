@@ -1008,7 +1008,8 @@ listed as ignored: nothing can delete, move or send, since the mail
 is untrusted input to the model.
 .SH RULES
 A rule is a pattern and what to do with the mail it matches: move it
-to a mailbox, delete it, flag it, mark it read, or label it. The rules
+to a mailbox, delete it, flag it, mark it read, tag it, or label it.
+The rules
 are kept in a file of their own,
 .I rules.toml
 beside the configuration (or where
@@ -1047,7 +1048,8 @@ plain text as a search does.
 is move (with
 .BR to ,
 a mailbox: =name under folder, a path, or imap:account/folder),
-delete, flag, read, or label (with
+delete, flag, read, tag (the tag t sets, for the tag prefix to act
+on; it lasts as long as the mailbox is open), or label (with
 .BR label ,
 one word).
 .B on = false
