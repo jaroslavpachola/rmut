@@ -4195,7 +4195,7 @@ round at a time, only as asked.
       on the rest; live unread counts on every folder of every
       account (the terminal's sidebar gains them too); move and copy
       across accounts (today "can only save to a folder of the open
-      account"); a hook for rules on arrival
+      account"); a hook for rules on arrival (F4 of "Saved rules")
 - [ ] T3: a pager that lays out (L): blocks of their own height in
       place of counted rows, selection and scroll rebuilt over them; a
       header area with initials, expandable recipients and the reply
@@ -4225,8 +4225,9 @@ round at a time, only as asked.
       yet; setting up still means editing config.toml and a
       password_command, the biggest step a newcomer meets
 - [ ] T8: organising (M): archive by year or month on `A`, an address
-      book that collects, a rule editor over patterns and actions,
-      junk by the server's spam headers
+      book that collects, a rule editor over patterns and actions
+      (laid out as "Saved rules", F0 to F5), junk by the server's
+      spam headers
 - [ ] T9: a desktop app (M to L): one instance, a mailto: handed to
       the running window (focus needs the activation token eframe
       drops), print through the portal with a PDF of rmut's own, an
@@ -4819,6 +4820,114 @@ Decisions, proposed with it (to confirm when H0 is picked up):
 - Order, if all are wanted: H0, then H1 and H4 (both made from what
   exists, so the help is whole early), then H5, then H2 and H3 (the
   writing, the biggest part), then H6 to H9
+
+## Saved rules (proposed, 2026-12-28)
+
+Asked for: mail triage by regular expressions, easy to work with,
+most of all in the window: patterns made and saved for moving,
+deleting and the like. It takes up T8's "a rule editor over patterns
+and actions" and T1's "a hook for rules on arrival". Where it
+stands: the pattern language, the quick filter (which already turns
+what is typed into a pattern, live), the triage review (tick, then
+apply) and a server-side move (`UID MOVE`, used by `$trash` only)
+all exist; nothing ties a pattern to an action on received mail, and
+nothing remembers a pattern by name. Read from the code and from
+mutt's source at 2.52.3, nothing run; "to check" marks what was
+concluded and not seen. Each item is picked up only as asked.
+
+Decisions, proposed going in:
+
+- A rule is a name, a pattern, an action (move to a folder, delete,
+  flag, mark read, label), whether it is on, and when it runs (by
+  hand, or on arrival too). The pattern is rmut's own, so limit and
+  the quick filter are the preview of any rule
+- Not macros. `T pattern<enter>;s=Folder<enter>` can be written
+  today, but with nothing tagged `;` only notes "no tagged messages"
+  (`function.rs`), and the `s` that follows saves the message under
+  the cursor (to check by running it; mutt has `tag-prefix-cond`
+  for this); messages tagged before are swept in as well
+- mutt has no such thing to follow: its `save-hook` only names the
+  folder the save prompt offers (`mutt_default_save` in `hook.c`,
+  the first hook `mutt_addr_hook` matches, else `=<address>`), and
+  scoring's thresholds are a non-goal here. What is kept of mutt:
+  the first match wins
+- The rules live in `rules.toml` beside `config.toml`, written by
+  rmut and editable by hand, read by both front ends. `config.toml`
+  is never rewritten, and one wrong type there costs every setting.
+  Written with `scratch::save_private`, read again before each save
+  (two rmuts may be open), and a file that did not parse is never
+  saved over
+- Order is the list's order and the list shows it: marks add up,
+  the first move or delete ends the rules for that message
+- A rule expunges nothing. Delete is the deleted mark and a move
+  waits for the sync, as `d` does, so undo covers a run until `$`
+- A regex is checked when a rule is saved: `Matcher::new` falls back
+  to a plain substring on a bad one and says nothing. An empty
+  pattern, which matches everything, is refused. Rules are compiled
+  for each run, a relative date being fixed when it is parsed
+- Nothing is reachable only by mouse: each step is a function, with
+  a key, the palette and a page of the help
+
+- [ ] F0: the session's ground (M). A call that returns what a
+      pattern matches and leaves the view alone (today the loop is
+      inside `apply_pattern`, and the quick limit and export both
+      set the limit). Set flag, set read, delete and move on a given
+      list of messages: `copy_message` knows the tagged set or the
+      cursor only, flag and toggle-new toggle. A move on IMAP to any
+      folder of the open account over `Job::CopyToFolder` and
+      `Remote::move_to_folder`, one job per folder, in place of
+      save's fetch and APPEND; a move kept as a mark until the sync
+      is new and is the larger half of this item. To check: that a
+      save's original is also filed in `$trash` at the purge
+      (`finish_copy` sets no purge), and what a rule's flag change
+      needs, `sync_trashed` pushing none for a message already moved
+- [ ] F1: rules run by hand, with a review (M). The rule type and
+      `rules.toml`; `run-rules` over the open mailbox, inside the
+      limit; a review as triage's, grouped by rule ("News: 14
+      messages to =News", open to see them), every group ticked,
+      Enter applies as one undo step, q discards. `Review` owns a
+      `Triage` and holds one message a row, so the model is a new
+      one in `rmut-front`, drawn by both front ends. A body pattern
+      waits for the server or the bodies as export does, so a match
+      is not missed on a header-only cache. Mailbox → Run rules… in
+      the window. What a run did goes to a log a user can read
+- [ ] F2: a rule made in the window (M). From a message: the row's
+      menu and a key offer "Create rule from message…", by list,
+      sender, recipient or subject, the pattern filled in through
+      `quick::literal` so an address's dots are not regex. From the
+      quick filter: "Save as rule…" takes `QuickFilter::pattern()`,
+      the index already showing what it matches. Then one dialog:
+      the action, the folder, a name made from the two ("From
+      news@example.com to News") and open to change. Needs a folder
+      picker that returns a choice, as the file browser does for a
+      prompt (the folder browser only opens mailboxes), and a
+      dropdown in the modern look. The terminal gets the same as
+      prompts
+- [ ] F3: the rules in one place (M). A list of the rules in both
+      front ends: on and off, up and down, edit, delete after a
+      question, how many messages each matches here. The window has
+      no list that reorders yet
+- [ ] F4: rules on arrival (M). Rules marked for it run on what
+      `rescan` found new, and once when a mailbox opens, mail having
+      come while rmut was closed; header patterns only, a body
+      pattern meaning a download per message. Only the open mailbox
+      and only while rmut runs, said where the rule is made. Every
+      message a rule touched this way is in the log, a rule that
+      eats mail unseen being the failure to avoid. To check: that a
+      big folder's backfilled headers do not pass for arrivals
+- [ ] F5: rules without the interface (S to M). `rmut --run-rules
+      [-f MAILBOX] [--dry-run]` on `--export`'s shape, for a timer:
+      a notice sink so a failure is a non-zero exit, `wind_down`
+      before leaving, and no purge, a purging sync taking every
+      deleted message, another client's too
+- Not proposed: a condition builder of field, operator and value
+  rows (the pattern is the condition, and the two ways of making a
+  rule write it); Sieve and ManageSieve; moves across accounts or
+  from a local mailbox to IMAP (T1); labels on IMAP; rules that
+  reply or forward; turning a muttrc's `save-hook` into a rule,
+  which would make a suggestion into an action
+- Order, if all are wanted: F0, F1, then F2 (the part asked for
+  most, and of no use before F1), F3, F4, F5
 
 ## R162: a Sent folder names who the mail went to (done, 2.52.3; found 2026-12-21)
 
