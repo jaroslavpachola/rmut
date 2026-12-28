@@ -263,6 +263,11 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
     if gui.prefs.is_some() {
         draw_prefs(gui, root);
     }
+    // A question asked meanwhile (the close button's) comes first; the
+    // dialog is back once it is answered.
+    if gui.rule_form_has_keys() {
+        crate::rule_form_view::draw(gui, root, &look);
+    }
     if gui.about {
         draw_about(gui, root);
     }
@@ -2079,6 +2084,11 @@ fn row_items(session: &rmut_session::Session, pos: usize) -> Vec<(&'static str, 
     items.extend(message_items(session, pos));
     items.push(("Save…", Act::run(F::Save), ItemState::ON));
     items.push((
+        "Create rule from message…",
+        Act::run(F::CreateRule),
+        ItemState::ON,
+    ));
+    items.push((
         fold_label(session.thread_folded(pos)),
         Act::run(F::FoldThread),
         ItemState::unless(!threaded, NEEDS_THREADS),
@@ -2242,7 +2252,7 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
         off: match () {
             _ if session.writable().is_err() => Some("the mailbox is open read-only"),
             _ if !session.rules_path().is_some_and(|path| path.is_file()) => {
-                Some("no rules yet: rules.toml beside the config holds them (Help says how)")
+                Some("no rules yet: Message > Create rule from message… makes one")
             }
             _ if view.prompt.is_some() => Some(crate::app::PROMPT_FIRST),
             _ => None,
@@ -2376,6 +2386,14 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
                 item_in(&mut fire, ui, label, act, state);
             }
             item(&mut fire, ui, "Save…", Act::run(F::Save));
+            ui.separator();
+            item_in(
+                &mut fire,
+                ui,
+                "Create rule from message…",
+                Act::run(F::CreateRule),
+                ItemState::unless(session.visible.is_empty(), "no message selected"),
+            );
         });
         // The `;` sweeps: every item is tag-prefix plus the key, so
         // the menu can never do what the keyboard cannot.
@@ -3266,6 +3284,7 @@ fn quick_bar(gui: &mut Gui, ui: &mut egui::Ui, look: &crate::look::Look, size: f
         }
         QuickClick::Toggle(which) => gui.quick_toggle(which),
         QuickClick::Clear => gui.quick_clear(),
+        QuickClick::SaveRule => gui.create_rule_from_filter(),
     }
 }
 

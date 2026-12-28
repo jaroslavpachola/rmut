@@ -416,6 +416,8 @@ pub enum QuickClick {
     Toggle(crate::app::Toggle),
     /// The clear button.
     Clear,
+    /// "Save as rule…".
+    SaveRule,
 }
 
 /// The quick filter bar over the index: a search field, the unread,
@@ -460,6 +462,11 @@ pub fn quick_bar(ui: &mut egui::Ui, gui: &Gui, look: &Look, size: f32) -> Option
                             (None, n) => format!("{n} of {all}"),
                         };
                         ui.label(RichText::new(said).size(size * 0.85).color(look.weak));
+                        // Its word only where the bar has room to spare.
+                        let short = look.faces && row.x < size * 52.0;
+                        if save_rule_button(ui, look, size, height, short) {
+                            clicked = Some(QuickClick::SaveRule);
+                        }
                     }
                     let toggles = [
                         (Toggle::Body, icon::FILE, "In body", bar.filter.body),
@@ -487,6 +494,27 @@ pub fn quick_bar(ui: &mut egui::Ui, gui: &Gui, look: &Look, size: f32) -> Option
             );
         });
     clicked
+}
+
+/// The bar's "Save as rule…", its icon alone when `short`. True when
+/// clicked.
+fn save_rule_button(ui: &mut egui::Ui, look: &Look, size: f32, height: f32, short: bool) -> bool {
+    const LABEL: &str = "Save as rule…";
+    let text = match short {
+        true => icon_text(icon::FILTER, size, look.accent),
+        false => RichText::new(LABEL).size(size * 0.9).color(look.accent),
+    };
+    let response = ui
+        .add(
+            egui::Button::new(text)
+                .fill(Color32::TRANSPARENT)
+                .stroke(Stroke::new(1.0, look.border))
+                .corner_radius(CornerRadius::same(look.radius as u8))
+                .min_size(egui::vec2(0.0, height)),
+        )
+        .on_hover_text("make a rule that files the mail this filter finds");
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, LABEL));
+    response.clicked()
 }
 
 /// One of the bar's toggles: an icon and its word, filled while on.

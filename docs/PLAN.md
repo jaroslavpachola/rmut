@@ -4876,18 +4876,11 @@ Decisions, proposed going in:
       type and `rules.toml`, `run-rules` over the open mailbox inside
       the limit, a review grouped by rule in both front ends, one
       undo step, a log
-- [ ] F2: a rule made in the window (M). From a message: the row's
-      menu and a key offer "Create rule from message…", by list,
-      sender, recipient or subject, the pattern filled in through
-      `quick::literal` so an address's dots are not regex. From the
-      quick filter: "Save as rule…" takes `QuickFilter::pattern()`,
-      the index already showing what it matches. Then one dialog:
-      the action, the folder, a name made from the two ("From
-      news@example.com to News") and open to change. Needs a folder
-      picker that returns a choice, as the file browser does for a
-      prompt (the folder browser only opens mailboxes), and a
-      dropdown in the modern look. The terminal gets the same as
-      prompts
+- [x] F2: a rule made in the window (M), as R165: `create-rule`
+      from the selected message by its list, sender, recipient or
+      subject, "Save as rule…" on the quick filter, one dialog with
+      the pattern counted as it is typed and the mailboxes to pick
+      from, and the same as prompts in the terminal
 - [ ] F3: the rules in one place (M). A list of the rules in both
       front ends: on and off, up and down, edit, delete after a
       question, how many messages each matches here. The window has
@@ -4913,6 +4906,74 @@ Decisions, proposed going in:
   which would make a suggestion into an action
 - Order, if all are wanted: F0, F1, then F2 (the part asked for
   most, and of no use before F1), F3, F4, F5
+
+## R165: saved rules, made from a message (done, unreleased; asked for 2026-12-28)
+
+Goal: F2 of "Saved rules": a rule made where the mail is, in a couple
+of clicks, without writing TOML or typing a folder from memory.
+
+- [x] The ground: rules written as well as read
+      Done (2c510d3): `rules::edit` reads the file again, hands the
+      rules to a change and writes them back whole, never over a file
+      it cannot read whole, a hand-written text kept once as
+      `rules.toml.bak`; `rules::name_for`. The session's
+      `check_rule` (may it be saved), `rule_runs_here` (can it run in
+      the open mailbox), `rule_matches` (how many, the view left
+      alone) and `rule_seed` (a pattern from the selected message by
+      `RuleBy`), its text escaped by `pattern::literal`, which the
+      quick filter had as its own
+- [x] One form for both front ends
+      Done: `rmut_front::rule_form::RuleForm`: the way to match, the
+      pattern, the action, its mailbox or word, and a name that
+      follows them until the user gives one. A pattern typed over is
+      "as typed" from then on. `check` says what is wrong, what
+      cannot run here and the count, worked out again only when the
+      rule or the mailbox changes, and a term that reads the
+      messages' files (`~b`, `~h` and so the list's own pattern) is
+      counted once the typing pauses. The message's ways to match are
+      read once, so mail coming in under the form changes nothing.
+      `RuleForm::edit` is there for F3: saving puts the rule back in
+      its place, found again if the file was changed meanwhile
+- [x] The window's dialog
+      Done: `create-rule` (no key: the row's right-click menu, the
+      Message menu, the palette) hands `FrontOp::CreateRule` to the
+      front end, and the window opens one `egui::Modal`, the same in
+      both looks. The mailboxes known are listed under the field and
+      narrow as it is typed, `=name` for one under `$folder`; a click
+      takes one, or Up and Down and then Enter, and Tab passes the
+      list by. Those the open mailbox can move to come first. Enter
+      in a field saves, Esc leaves. A question asked meanwhile (the
+      close button's) is answered first and the dialog comes back
+- [x] The quick filter's "Save as rule…"
+      Done: on the bar while it holds something (its icon alone where
+      the bar is narrow) and as `save-filter-as-rule` in the palette,
+      since nothing is reachable by mouse only. It takes the bar's
+      own pattern, not the limit under it
+- [x] The terminal's prompts
+      Done: the same form carried from prompt to prompt
+      (`KeyKind::Rule`, `LineKind::Rule`) rather than by the
+      session's asks, which cannot see it: rmut-front is above the
+      session. An answer that will not do is asked again with the
+      reason beside it; Esc or Ctrl+G saves nothing. A pattern of
+      one's own starts from the limit, the terminal's way to try one
+- [x] The help names it: "Making a rule from a message" and "from the
+      quick filter" on the rules' page, RULES in the man page, the
+      window's man page, the README. Mailbox → Run rules…, greyed out
+      with no rules file, now says how to make a rule
+- [x] Tests: the form (six in `rule_form`, the prompts among them),
+      create_rule_needs_a_message, the window's
+      a_rule_is_made_from_the_row_menu in both looks,
+      a_rule_is_made_by_the_keyboard and
+      a_quick_filter_is_saved_as_a_rule, e2e
+      scenario_rules_made_by_prompts
+- [ ] Left: with no `$folder` the suggestions are whole paths, so a
+      word that is part of the directory they share finds them all.
+      The count of a list's pattern reads a header from every file,
+      which a big mailbox feels as its limit would. On IMAP a body
+      pattern counts what the cache holds. Ctrl+Shift+P and
+      Ctrl+Shift+K still act under the Preferences dialog, whose
+      check comes after theirs, and a question asked while it is up
+      gets no keys (read in `handle_key`, not run)
 
 ## R164: saved rules, run by hand (done, unreleased; asked for 2026-12-28)
 

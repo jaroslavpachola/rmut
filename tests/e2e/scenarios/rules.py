@@ -124,3 +124,60 @@ imap_tls = false
     assert 1 not in imap.msgs and 2 in imap.msgs, sorted(imap.msgs)
     r.keys(b"q")
     r.close()
+
+
+def scenario_rules_made_by_prompts(tmp):
+    """F2: create-rule asks for a rule a prompt at a time: what to
+    match by, the pattern (a bad one is said and asked again), the
+    action, the mailbox, the name; then it is in the rules file, and
+    run-rules runs it. Esc on the way saves nothing."""
+    md = make_maildir(tmp, "md-make-rule")
+    write_msgs(md, ["ci", "jane", "petr"])
+    filed = os.path.join(tmp, "filed")
+    os.makedirs(os.path.join(filed, "cur"))
+    rules = os.path.join(tmp, "made-rules.toml")
+    cfg = os.path.join(tmp, "make-rule-config.toml")
+    with open(cfg, "w") as f:
+        f.write('[identity]\nemail = "alex@example.com"\n'
+                f'[mail]\nrules_file = "{rules}"\nmailboxes = ["{filed}"]\n')
+    r = Rmut(md, base_env(tmp, {"RMUT_CONFIG": cfg}))
+    r.expect("Msgs:3")
+    # Up from the new message to Jane's.
+    r.keys(b"k")
+    # Called off at the first question, and at a line.
+    r.keys(b":exec create-rule\r")
+    r.expect("Match mail by: ", "(s)ender", "s(u)bject", "(p)attern")
+    r.keys(b"\x07")
+    r.repaint()
+    r.keys(b":exec create-rule\r")
+    r.expect("Match mail by: ")
+    r.keys(b"s")
+    r.expect("Rule's pattern: ~f \"jane@example\\.com\"")
+    r.keys(b"\x07")
+    r.repaint()
+    assert not os.path.exists(rules), "nothing saved"
+    r.keys(b":exec create-rule\r")
+    r.expect("Match mail by: ")
+    r.keys(b"s")
+    r.expect("Rule's pattern: ")
+    r.keys(b"\x15~f \"[jane\"\r")
+    r.expect("is not a regular expression")
+    r.keys(b"\x15~f jane\r")
+    r.expect("1 match here. Rule's action: ", "(m)ove")
+    r.keys(b"m")
+    r.expect("Move to mailbox: ")
+    # Tab completes it, as at the save prompt.
+    r.keys(filed[:-2].encode() + b"\t")
+    r.expect("Move to mailbox: " + filed)
+    r.keys(b"\r")
+    r.expect("Rule's name: ~f jane: move to " + filed)
+    r.keys(b"\x15Jane's\r")
+    r.expect("rule saved: Jane's (matches 1 here); run-rules applies it")
+    text = open(rules).read()
+    assert "Jane's" in text and "~f jane" in text and filed in text, text
+    r.keys(b":exec run-rules\r")
+    r.expect("[x] Jane's", "move to " + filed, "(1 of 1 messages)")
+    r.keys(b"q")
+    r.expect("rules discarded")
+    r.keys(b"x")
+    r.close()

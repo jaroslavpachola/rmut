@@ -102,7 +102,8 @@ picks a file.
 .B Menus
 A menu bar (Mailbox, Edit, Message, Tagged, Thread, Sort, Help) offers
 the common functions by name, with their keys, and a right click on a
-message offers what applies to it, Copy body among it. Edit's Undo
+message offers what applies to it, Copy body and Create rule from
+message\&... among it. Edit's Undo
 names the change it would take back (Undo delete, Undo flag, Undo
 send while a send is held), as mutt's undo is of the marks on
 messages, and is greyed out with nothing to undo; its Search\&... is
@@ -136,7 +137,10 @@ rules\&... runs run\-rules, the saved rules over the mailbox (RULES in
 .BR rmut (1));
 it is greyed out until there is a rules file, and on its review a
 click ticks or unticks a row and a double click shows a rule's
-messages. Mailbox \(-> Learn
+messages. Message \(-> Create rule from message\&... (create\-rule, also
+on a message's right\-click menu) makes such a rule, see
+.B Rules
+below. Mailbox \(-> Learn
 addresses from sent mail runs learn\-addresses, which fills the address
 history from the Sent folder in the background, see
 .BR rmut (1);
@@ -278,7 +282,7 @@ by name, what it does and its keys; over a message the pager's own
 actions (full headers, quoted text, scrolling) come first, with the
 pager's keys. The window's own entries are there too: preferences,
 zoom in, out and back (not in a host's window), about, the quick
-filter in the modern look, and on the
+filter in the modern look (and what it holds saved as a rule), and on the
 compose menu, where the palette opens as well, the desktop's file
 chooser. Typing narrows it, Up and Down move, Enter runs the one
 chosen as its key would, Esc closes it.
@@ -299,6 +303,22 @@ Underneath it is the limit: a limit set with
 stays under the bar and is back when the bar is emptied, and a new
 .B l
 (or another mailbox) ends the bar's filter.
+.TP
+.B Rules
+Create rule from message\&... opens a dialog filled in from the
+message: what to match by (its list, sender, recipient or subject, or
+the pattern as typed), the pattern, with how many messages here it
+matches or what is wrong with it, the action, and the rule's name. For
+a move the mailboxes known are listed under the field, narrowed by
+what is typed in it: a click takes one, or Up and Down and then Enter.
+Enter in a field saves, as Save does, Esc or Cancel leaves with
+nothing saved, and Tab goes from one control to the next. A rule the
+open mailbox cannot run is said to be so and can be saved. While the
+quick filter holds something, its Save as rule\&... (in the palette,
+save\-filter\-as\-rule) opens the same dialog on the bar's pattern; a
+limit under the bar is not part of it. The rules, their file and
+run\-rules are under RULES in
+.BR rmut (1).
 .TP
 .B Sidebar
 Its edge drags to make it wider or narrower, from

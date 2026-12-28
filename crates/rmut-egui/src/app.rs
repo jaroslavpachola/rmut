@@ -15,6 +15,8 @@ mod prompt;
 mod query;
 mod quick;
 pub(crate) use quick::{QuickBar, Toggle};
+mod rule_form;
+pub(crate) use rule_form::{Field as RuleField, RuleDialog};
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
@@ -340,6 +342,8 @@ pub struct Gui {
     pub(crate) prefs_close: bool,
     /// Where the dialog's values are kept: gui.toml beside the config.
     pub prefs_file: Option<std::path::PathBuf>,
+    /// The dialog a saved rule is made in, while it is up.
+    pub(crate) rule_form: Option<RuleDialog>,
     /// The open message's image parts, decoded once per message:
     /// the bytes of each image/* leaf, in leaf order (None where the
     /// decode failed). The path says which message they belong to.
@@ -434,6 +438,7 @@ impl Gui {
                 true => None,
                 false => gui_overlay_path(),
             },
+            rule_form: None,
             pager_images: None,
             pager_drew_images: false,
             copy_event: false,
@@ -654,7 +659,10 @@ impl Gui {
     /// The triage review, once nothing else is in its way: over the
     /// index or a message, never over a menu or a prompt.
     pub fn show_triage_when_free(&mut self) {
-        if self.prompt.is_some() || !matches!(self.mode, Mode::Index | Mode::Pager(_)) {
+        if self.prompt.is_some()
+            || self.rule_form.is_some()
+            || !matches!(self.mode, Mode::Index | Mode::Pager(_))
+        {
             return;
         }
         if let Some(triage) = self.triage_waiting.take() {
@@ -1240,6 +1248,14 @@ impl Gui {
     }
 
     fn handle_key(&mut self, key: KeyEvent) {
+        // The rule's dialog has the keyboard while it is up: its
+        // fields read the keys themselves.
+        if self.rule_form_has_keys() {
+            if key.code == KeyCode::Esc {
+                self.rule_form = None;
+            }
+            return;
+        }
         // F1 opens the help from anywhere (R137), a question kept for
         // when it closes; not over Preferences, nor to an embedded
         // Neovim, which has its own F1.
@@ -1457,6 +1473,7 @@ impl Gui {
                 }
             }
             FrontOp::Redraw => {}
+            FrontOp::CreateRule => self.create_rule(),
             FrontOp::OpenMailbox(spec) => self.open_mailbox_spec(&spec),
             FrontOp::ErrorHistory(lines) => {
                 self.mode = Mode::Help { lines, scroll: 0 };
@@ -1754,8 +1771,10 @@ impl Gui {
         // only. Any focus already granted is surrendered the same
         // way - except when a widget screen (the built-in editor,
         // a dialog) really owns the keys.
-        let widgets_own_keys =
-            matches!(self.mode, Mode::Edit { .. }) || self.prefs.is_some() || self.about;
+        let widgets_own_keys = matches!(self.mode, Mode::Edit { .. })
+            || self.prefs.is_some()
+            || self.about
+            || self.rule_form_has_keys();
         if !widgets_own_keys && !self.hosted {
             ctx.input_mut(|i| {
                 i.consume_key(egui::Modifiers::NONE, egui::Key::Tab);
@@ -1841,7 +1860,7 @@ pub(crate) const PROMPT_FIRST: &str = "answer the prompt first (Esc cancels it)"
 
 /// The window's own palette entries: what its menus do that no mail
 /// function does.
-pub(crate) const WINDOW_ENTRIES: [rmut_front::palette::Extra; 8] = [
+pub(crate) const WINDOW_ENTRIES: [rmut_front::palette::Extra; 9] = [
     rmut_front::palette::Extra {
         name: "preferences",
         describe: "the window's preferences: look, layout, text size, font",
@@ -1866,6 +1885,11 @@ pub(crate) const WINDOW_ENTRIES: [rmut_front::palette::Extra; 8] = [
         name: "quick-filter",
         describe: "narrow the index as you type, with unread, flagged and to-me toggles",
         keys: "Ctrl+Shift+K",
+    },
+    rmut_front::palette::Extra {
+        name: "save-filter-as-rule",
+        describe: "make a saved rule from what the quick filter holds",
+        keys: "",
     },
     rmut_front::palette::Extra {
         name: "choose-files",
@@ -1901,6 +1925,7 @@ impl Gui {
             .filter(|e| match e.name {
                 "choose-files" => composing,
                 "quick-filter" => self.quick_shown(),
+                "save-filter-as-rule" => self.quick_shown() && !self.quick.filter.is_empty(),
                 n if n.starts_with("zoom-") => !self.hosted,
                 _ => true,
             })
@@ -1928,6 +1953,7 @@ impl Gui {
             Pick::Window("guide") => self.open_guide("start-welcome"),
             Pick::Help(target) => self.open_guide(&target),
             Pick::Window("quick-filter") => self.quick_focus(),
+            Pick::Window("save-filter-as-rule") => self.create_rule_from_filter(),
             Pick::Window(other) => self.error(format!("{other}: no such palette entry")),
         }
     }

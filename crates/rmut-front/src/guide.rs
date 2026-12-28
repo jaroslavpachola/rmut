@@ -439,9 +439,14 @@ impl Guide {
 /// prompt, completing at an address prompt, and so on; `page` or
 /// `page#anchor`.
 pub fn prompt_page(prompt: &crate::prompt::Prompt) -> &'static str {
-    use crate::prompt::{LineKind, Prompt};
+    use crate::prompt::{KeyKind, LineKind, Prompt};
+    use crate::rule_form::LineStep;
     use rmut_session::Wants;
     match prompt {
+        Prompt::Key {
+            kind: KeyKind::Rule { .. },
+            ..
+        } => "howto-rules#making",
         Prompt::Key { .. } => "keys-line#questions",
         Prompt::Line { kind, .. } => match kind {
             LineKind::Ask { wants, .. } => match wants {
@@ -458,6 +463,11 @@ pub fn prompt_page(prompt: &crate::prompt::Prompt) -> &'static str {
             LineKind::Query => "keys-book",
             LineKind::PagerSearch => "keys-pager",
             LineKind::AliasAs { .. } => "keys-line#completing",
+            LineKind::Rule {
+                step: LineStep::Pattern,
+                ..
+            } => "ref-patterns",
+            LineKind::Rule { .. } => "howto-rules#making",
             LineKind::BrowseDir | LineKind::CreateDir | LineKind::RenameMailbox { .. } => {
                 "keys-folders"
             }
@@ -1007,6 +1017,11 @@ mod tests {
             name: "quick-filter",
             describe: "the quick filter",
             keys: "Ctrl+Shift+K",
+        },
+        Extra {
+            name: "save-filter-as-rule",
+            describe: "the quick filter as a rule",
+            keys: "",
         },
         Extra {
             name: "zoom-in",

@@ -145,6 +145,9 @@ rmut_core::named_enum! {
         /// rmut's own: the saved rules (rules.toml) over the mailbox,
         /// what each would do up for review.
         RunRules => "run-rules", "run the saved rules over the mailbox, for review";
+        /// rmut's own: a rule for the mail like the selected message,
+        /// asked for by the front end and written to rules.toml.
+        CreateRule => "create-rule", "make a saved rule from the selected message";
     }
 }
 
@@ -263,6 +266,10 @@ pub enum FrontOp {
     /// The selected message's body to the clipboard, which only the
     /// front end can reach.
     CopyBody,
+    /// Make a saved rule from the selected message (there is one):
+    /// what it matches by, what it does, its name. The window has a
+    /// dialog for it, the terminal a chain of prompts.
+    CreateRule,
 }
 
 /// What to do with the mailbox pane.
@@ -379,6 +386,10 @@ impl Session {
             Triage => self.triage(),
             LearnAddresses => self.learn_in_background(false),
             RunRules => self.run_rules(),
+            CreateRule => match self.visible.get(self.sel) {
+                Some(_) => return Outcome::Front(FrontOp::CreateRule),
+                None => self.error("no message to make a rule from"),
+            },
             Flag => self.mark_selected(tagged, "flag", |m| {
                 m.env.file.flags.flagged = !m.env.file.flags.flagged
             }),

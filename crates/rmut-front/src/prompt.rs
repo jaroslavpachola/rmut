@@ -9,6 +9,7 @@ use rmut_core::alias;
 use rmut_session::{KeyAsk, LineAsk, Session, Wants, expand_tilde};
 
 use crate::editor::{Complete, LineEdit};
+use crate::rule_form::{KeyStep, LineStep, RuleForm};
 
 /// What a line prompt's answer is for.
 #[derive(Clone)]
@@ -51,6 +52,12 @@ pub enum LineKind {
     AliasAs {
         expansion: String,
         back: Box<Prompt>,
+    },
+    /// create-rule in the terminal: a line of the rule being made
+    /// ([`crate::rule_form`]), which waits in the prompt.
+    Rule {
+        step: LineStep,
+        form: Box<RuleForm>,
     },
 }
 
@@ -100,6 +107,11 @@ impl LineKind {
             LineKind::SavePart | LineKind::FileChdir => "file",
             LineKind::PipePart | LineKind::EnterCommand => "command",
             LineKind::AliasAs { .. } => "other",
+            LineKind::Rule { step, form } => match step {
+                LineStep::Pattern => "pattern",
+                LineStep::Target if form.takes_mailbox() => "mailbox",
+                LineStep::Target | LineStep::Name => "other",
+            },
             LineKind::Notmuch => "notmuch",
             LineKind::Query => "other",
         }
@@ -119,6 +131,10 @@ impl LineKind {
             }
             | LineKind::ChangeDir { .. }
             | LineKind::BrowseDir => Some(Completes::Mailboxes),
+            LineKind::Rule {
+                step: LineStep::Target,
+                form,
+            } if form.takes_mailbox() => Some(Completes::Mailboxes),
             _ => None,
         }
     }
@@ -144,6 +160,9 @@ pub enum KeyKind {
     PurgeDrafts { paths: Vec<std::path::PathBuf> },
     /// R136: take an entry out of the address book; Enter is no.
     Forget(crate::book::Forget),
+    /// create-rule in the terminal: a one-key question about the rule
+    /// being made.
+    Rule { step: KeyStep, form: Box<RuleForm> },
 }
 
 impl KeyKind {
@@ -170,6 +189,7 @@ impl KeyKind {
             KeyKind::DeleteMailbox { .. } => yes_no("Delete"),
             KeyKind::Forget(crate::book::Forget::Address(_)) => yes_no("Forget"),
             KeyKind::Forget(crate::book::Forget::Alias(_)) => yes_no("Remove"),
+            KeyKind::Rule { step, form } => form.choices(*step),
             KeyKind::PurgeDrafts { .. } => {
                 let mut choices = yes_no("Purge");
                 choices[0].default = true;

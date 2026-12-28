@@ -70,3 +70,5 @@ once you pause typing.
 {key:window/quick-filter} or a click gives it the keyboard; {kbd:Enter},
 {kbd:Down} or {kbd:Tab} hand the keys back to the list with the filter
 kept; {kbd:Esc} empties the text, and a second {kbd:Esc} the toggles.
+**Save as rule...** makes a [rule](howto-rules#from-filter) of what the
+bar holds.

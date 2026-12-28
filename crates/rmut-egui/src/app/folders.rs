@@ -38,10 +38,14 @@ impl Gui {
         }
     }
 
-    /// The server's folder list came in: a browser on screen takes it.
+    /// The server's folder list came in: a browser on screen takes
+    /// it, and the rule's dialog.
     pub(super) fn folders_changed(&mut self) {
         if let Mode::Folders(browser) = &mut self.mode {
             browser.take_fresh(&mut self.session);
+        }
+        if let Some(dialog) = &mut self.rule_form {
+            dialog.form.load_folders(&mut self.session);
         }
     }
 

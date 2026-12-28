@@ -53,6 +53,17 @@ impl Gui {
                             self.session.clear_notice();
                         }
                     }
+                    // The terminal's way to make a rule: the window
+                    // has a dialog, and never asks these.
+                    KeyKind::Rule { step, form } => {
+                        let answer = match key.code {
+                            KeyCode::Char(c) if key.modifiers.is_empty() => Key::Char(c),
+                            KeyCode::Enter => Key::Enter,
+                            _ => Key::Other,
+                        };
+                        self.prompt =
+                            rmut_front::rule_form::answer_key(step, form, answer, &self.session);
+                    }
                     KeyKind::DeleteMailbox { spec } => {
                         if key.code == KeyCode::Char('y') {
                             self.session.delete_folder(&spec);
@@ -146,6 +157,11 @@ impl Gui {
                 } else {
                     self.error("No search pattern.");
                 }
+            }
+            LineKind::Rule { step, form } => {
+                self.prompt =
+                    rmut_front::rule_form::answer_line(step, form, input, &mut self.session);
+                self.run_requests();
             }
             LineKind::SavePart => self.save_part(input),
             LineKind::FileChdir => {

@@ -238,6 +238,14 @@ impl App {
                 };
                 self.answer_ask(Answer::Key(what, key));
             }
+            KeyKind::Rule { step, form } => {
+                let key = match code {
+                    KeyCode::Char(c) => Key::Char(c),
+                    KeyCode::Enter => Key::Enter,
+                    _ => Key::Other,
+                };
+                self.prompt = rmut_front::rule_form::answer_key(step, form, key, &self.session);
+            }
             KeyKind::DeleteMailbox { spec } => {
                 if matches!(code, KeyCode::Char('y')) {
                     self.session.delete_folder(&spec);
@@ -451,6 +459,11 @@ impl App {
             }
             kind @ LineKind::AliasAs { .. } => {
                 self.prompt = rmut_front::prompt::alias_answer(kind, input, &mut self.session);
+            }
+            LineKind::Rule { step, form } => {
+                self.prompt =
+                    rmut_front::rule_form::answer_line(step, form, input, &mut self.session);
+                self.run_requests_quietly();
             }
             LineKind::SavePart => self.save_part(input),
             LineKind::FileChdir => {

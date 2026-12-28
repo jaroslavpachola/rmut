@@ -6513,3 +6513,14 @@ fn a_rule_is_made_from_a_message_checked_and_saved() {
     assert_eq!(saved, std::slice::from_ref(&good));
     assert_eq!(f.session.rules().unwrap().rules, [good]);
 }
+
+/// create-rule is the front end's to ask for, with a message to make
+/// one from; without, it says so.
+#[test]
+fn create_rule_needs_a_message() {
+    let mut f = Fixture::new(&["one"]);
+    assert!(matches!(front(f.run("create-rule")), FrontOp::CreateRule));
+    let mut f = Fixture::new(&[]);
+    assert!(matches!(f.run("create-rule"), Outcome::Done));
+    assert_eq!(f.log.last_text(), "no message to make a rule from");
+}

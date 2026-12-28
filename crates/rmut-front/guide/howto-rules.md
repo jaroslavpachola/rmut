@@ -8,9 +8,57 @@ yes. It is rmut's own; mutt has nothing like it.
 
 You would use rules for the mail that always goes the same way: a
 newsletter into its folder, build notices marked read, anything from
-your manager flagged.
+your manager flagged. The quickest way to one is from a message you
+have.
 
-## Writing the rules {#writing}
+## Making a rule from a message {#making}
+
+Put the cursor on a message of the kind you want filed and run
+`create-rule` ({key:create-rule}). In the window, right-click the
+message and pick Create rule from message..., or find it in the
+Message menu.
+
+{try:create-rule}
+
+The window shows a dialog, filled in from the message:
+
+1. **Match by** its mailing list, its sender, its recipient or its
+   subject. A message that came through a list starts on the list,
+   any other on its sender. Your choice writes the pattern.
+2. **Pattern** is that choice as a pattern. You can change it; the
+   line under it says how many messages here it matches, or what is
+   wrong with it.
+3. **Action**: move, delete, flag, mark read or label. For a move,
+   type a part of the mailbox's name and click the one you mean in
+   the list, or go to it with {kbd:Down} and take it with
+   {kbd:Enter}. For a label, type its word.
+4. **Name** is made up for you; type another if you like.
+
+{kbd:Enter} in a field (or Save) saves the rule, {kbd:Esc} leaves
+without it, {kbd:Tab} goes to the next control. Saving moves no mail:
+the rule goes after your other rules, and run-rules applies it.
+
+A rule may be for another mailbox than the open one. When it cannot
+run here, the dialog says so and saves it all the same.
+
+The terminal asks for the same things one at a time: a key for what
+to match by, the pattern, a key for the action, the mailbox
+({kbd:Tab} completes it) or the label, and the name. {kbd:Esc} or
+{kbd:Ctrl+G} at any of them saves nothing. A pattern of your own
+starts from the limit, when there is one.
+
+## Making a rule from the quick filter {#from-filter}
+
+In the window's modern look, type in the quick filter
+({key:window/quick-filter}) until the list shows the mail you mean,
+then click Save as rule... on the bar. The same dialog opens with
+what the bar holds as its pattern. The command palette has it as
+save-filter-as-rule: {try:window/save-filter-as-rule}
+
+A limit you had set with {key:limit} before is not part of the rule,
+only what the bar holds is.
+
+## Writing the rules by hand {#writing}
 
 The rules live in a file of their own, `rules.toml`, beside your
 configuration (`~/.config/rmut/rules.toml`). Each rule is a table:
@@ -32,6 +80,10 @@ name = "From Jane"
 pattern = "~f jane@example\\.com"
 action = "flag"
 ```
+
+rmut writes this file whole when you make a rule in it, so comments
+are not kept; the first time, your own text is put beside it as
+`rules.toml.bak`.
 
 | Key | What it is |
 |---|---|

@@ -29,6 +29,7 @@ use rmut_session::{
 
 use rmut_front::editor::{Complete, Edit, History};
 use rmut_front::files;
+use rmut_front::rule_form::RuleForm;
 use rmut_front::theme::Theme;
 use rmut_front::{Keymap, PagerAction, parse_sequence, resolve_function};
 
@@ -810,6 +811,9 @@ impl App {
             FrontOp::CopyBody => {
                 let copied = rmut_front::copy::selected_body(&mut self.session);
                 self.copy_or_say(copied);
+            }
+            FrontOp::CreateRule => {
+                self.prompt = RuleForm::from_message(&mut self.session).map(RuleForm::start);
             }
             FrontOp::TagPrefix => self.tag_next = true,
             FrontOp::Query => {

@@ -24,6 +24,7 @@ mod nvim;
 mod paint;
 mod prefs_view;
 mod rows;
+mod rule_form_view;
 // Two attributes, not `cfg(all(test, ..))`: clippy reads only a plain
 // `cfg(test)` as test code, where unwrapping is allowed.
 #[cfg(test)]

@@ -3530,6 +3530,229 @@ fn rules_review_ticks_by_click_and_applies(look: &str, news: &str, other: &str, 
     assert_eq!(state(gui), [(false, false); 3], "{look}");
 }
 
+/// A rule from a message, in the window: the row's menu opens the
+/// dialog on the sender, escaped, with how many messages it matches;
+/// the mailbox is picked by a click on a suggestion, and Enter saves
+/// it to the rules file. In both looks.
+#[test]
+fn a_rule_is_made_from_the_row_menu() {
+    for look in ["modern", "classic"] {
+        rule_from_the_row_menu(look);
+    }
+}
+
+/// The rules in the fixture's file.
+fn saved_rules(gui: &Gui) -> Vec<rmut_core::rules::Rule> {
+    gui.session.rules().unwrap().rules
+}
+
+fn make_folders(dir: &Path, names: &[&str]) {
+    for name in names {
+        for sub in ["cur", "new", "tmp"] {
+            fs::create_dir_all(dir.join(name).join(sub)).unwrap();
+        }
+    }
+}
+
+fn rule_from_the_row_menu(look: &str) {
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    use rmut_core::rules::Action;
+    let (dir, mut gui) = fixture(&["one", "two", "three"]);
+    gui.session.config.gui.look = Some(look.into());
+    gui.session.config.mail.folder = Some(dir.path().display().to_string());
+    make_folders(dir.path(), &["News", "Archive"]);
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 600.0));
+    harness.run();
+    harness.get_by_label_contains("two").click_secondary();
+    harness.run();
+    harness.get_by_label("Create rule from message…").click();
+    harness.run();
+    let pattern = harness.get_by_label("Pattern").accesskit_node().value();
+    assert_eq!(
+        pattern.as_deref(),
+        Some(r#"~f "s1@example\.com""#),
+        "{look}: the message under the pointer"
+    );
+    assert!(
+        harness
+            .query_by_label("matches 1 message in this mailbox")
+            .is_some(),
+        "{look}: the count"
+    );
+    let save_off =
+        |h: &egui_kittest::Harness<Gui>| h.get_by_label("Save").accesskit_node().is_disabled();
+    assert!(save_off(&harness), "{look}: no mailbox yet");
+    // Another way to match, and back: the pattern is rewritten.
+    harness.get_by_label("Recipient").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("matches 3 messages in this mailbox")
+            .is_some(),
+        "{look}: everything is to jane"
+    );
+    harness.get_by_label("Sender").click();
+    harness.run();
+    // The mailboxes are a list, one under the other.
+    let (first, second) = (
+        harness.get_by_label("=Archive").rect(),
+        harness.get_by_label("=News").rect(),
+    );
+    assert!(
+        first.left() == second.left() && first.bottom() <= second.top(),
+        "{look}: {first:?} {second:?}"
+    );
+    // Typing in the mailbox's field, which has the keyboard, narrows
+    // the list; a click takes one, and nothing typed runs as a key.
+    harness.get_by_label("To mailbox").focus();
+    harness.run();
+    harness.get_by_label("To mailbox").type_text("ne");
+    harness.run();
+    assert!(
+        harness.query_by_label("=Archive").is_none(),
+        "{look}: narrowed"
+    );
+    harness.get_by_label("=News").click();
+    harness.run();
+    assert!(!save_off(&harness), "{look}: it can be saved");
+    let name = harness.get_by_label("Name").accesskit_node().value();
+    assert_eq!(
+        name.as_deref(),
+        Some("From s1@example.com: move to =News"),
+        "{look}"
+    );
+    harness.key_press(eframe::egui::Key::Enter);
+    harness.run();
+    let gui = harness.state();
+    assert!(gui.rule_form.is_none(), "{look}: saved and gone");
+    let said = gui.notice().unwrap().text();
+    assert!(
+        said.starts_with("rule saved: From s1@example.com") && said.contains("matches 1 here"),
+        "{look}: {said}"
+    );
+    let rules = saved_rules(gui);
+    assert_eq!(rules.len(), 1, "{look}");
+    assert_eq!(rules[0].action, Action::Move("=News".into()));
+    assert_eq!(rules[0].pattern, r#"~f "s1@example\.com""#);
+    assert!(gui.session.msgs.iter().all(|m| !m.env.file.flags.deleted));
+}
+
+/// The dialog by the keyboard alone: the mailbox has it first, Down
+/// and Enter pick a suggestion, Enter saves; Tab goes past the list to
+/// the name; a rule that is not complete is not saved by Enter, a bad
+/// pattern is said, and Esc leaves with nothing written.
+#[test]
+fn a_rule_is_made_by_the_keyboard() {
+    use eframe::egui::Key as K;
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    use rmut_core::rules::Action;
+    let (dir, mut gui) = fixture(&["one", "two"]);
+    gui.session.config.mail.folder = Some(dir.path().display().to_string());
+    make_folders(dir.path(), &["Archive"]);
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 600.0));
+    harness.run();
+    let open = |h: &mut egui_kittest::Harness<Gui>| {
+        h.state_mut()
+            .run_index_action(rmut_session::Function::CreateRule, false);
+        h.run();
+        h.run();
+    };
+    open(&mut harness);
+    assert!(harness.get_by_label("To mailbox").is_focused());
+    harness.key_press(K::Enter);
+    harness.run();
+    assert!(harness.state().rule_form.is_some(), "no mailbox, not saved");
+    assert!(
+        harness.get_by_label("To mailbox").is_focused(),
+        "still there"
+    );
+    harness.key_press(K::ArrowDown);
+    harness.run();
+    harness.key_press(K::Enter);
+    harness.run();
+    let mailbox = harness.get_by_label("To mailbox").accesskit_node().value();
+    assert_eq!(mailbox.as_deref(), Some("=Archive"));
+    assert!(saved_rules(harness.state()).is_empty(), "picked, not saved");
+    harness.key_press(K::Tab);
+    harness.run();
+    assert!(harness.get_by_label("Name").is_focused(), "past the list");
+    harness.key_press(K::Enter);
+    harness.run();
+    let rules = saved_rules(harness.state());
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].action, Action::Move("=Archive".into()));
+    // A pattern that is no regular expression.
+    open(&mut harness);
+    harness.state_mut().rule_form.as_mut().unwrap().form.pattern = "~s \"[ci\"".into();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("\"[ci\" is not a regular expression")
+            .is_some()
+    );
+    // The close button's question is answered first, the dialog kept.
+    assert!(!harness.state_mut().close_requested());
+    harness.run();
+    assert!(harness.query_by_label("Pattern").is_none());
+    key(harness.state_mut(), KeyCode::Esc);
+    harness.run();
+    assert!(harness.query_by_label("Pattern").is_some(), "back again");
+    harness.key_press(K::Escape);
+    harness.run();
+    assert!(harness.state().rule_form.is_none(), "Esc leaves");
+    assert_eq!(saved_rules(harness.state()).len(), 1);
+}
+
+/// The quick filter's "Save as rule…": there while the bar holds a
+/// filter, it opens the dialog on the bar's pattern; the palette has
+/// it too.
+#[test]
+fn a_quick_filter_is_saved_as_a_rule() {
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    use rmut_core::rules::Action;
+    const PATTERN: &str = r#"(~L "lunch" | ~s "lunch")"#;
+    let (_dir, gui) = fixture(&["lunch plans", "budget", "lunch again"]);
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 600.0));
+    harness.run();
+    assert!(harness.query_by_label("Save as rule…").is_none());
+    let listed = |gui: &Gui| {
+        gui.palette_entries("save-filter")
+            .iter()
+            .any(|e| e.name == "save-filter-as-rule")
+    };
+    assert!(!listed(harness.state()), "nothing to save");
+    harness.state_mut().handle_keys(vec![ctrl_shift_k()]);
+    press(harness.state_mut(), "lunch");
+    harness.run();
+    assert!(listed(harness.state()));
+    harness.get_by_label("Save as rule…").click();
+    harness.run();
+    let pattern = harness.get_by_label("Pattern").accesskit_node().value();
+    assert_eq!(pattern.as_deref(), Some(PATTERN));
+    assert!(
+        harness
+            .query_by_label("matches 2 messages inside the limit")
+            .is_some()
+    );
+    harness.get_by_label("Mark read").click();
+    harness.run();
+    harness.get_by_label("Save").click();
+    harness.run();
+    let rules = saved_rules(harness.state());
+    assert_eq!(rules.len(), 1, "{:?}", harness.state().notice());
+    assert_eq!(rules[0].action, Action::Read);
+    assert_eq!(rules[0].pattern, PATTERN);
+    assert_eq!(rules[0].name, format!("{PATTERN}: mark read"));
+    // The palette's entry opens the same.
+    harness
+        .state_mut()
+        .run_pick(rmut_front::palette::Pick::Window("save-filter-as-rule"));
+    assert!(harness.state().rule_form.is_some());
+}
+
 /// One frame through a plain context, as the window runs it: what the
 /// frame put on the clipboard.
 fn frame_copies(

@@ -605,7 +605,8 @@ next\-unread\-mailbox opens the next configured mailbox holding new
 mail; purge\-message deletes past the trash; error\-history shows the
 recent errors ($error_history of them); what\-key names every key
 until Ctrl+G; run\-rules runs the saved rules over the mailbox and
-puts what they would do up for review (see
+puts what they would do up for review; create\-rule makes a rule from
+the selected message (for both see
 .BR RULES ).
 Bind them by name, or run them with :exec.
 .B urls
@@ -1050,6 +1051,25 @@ delete, flag, read, or label (with
 one word).
 .B on = false
 keeps a rule without running it.
+.PP
+create\-rule (unbound; :exec create\-rule, or in the window the
+message's right\-click menu and the Message menu) makes a rule from
+the selected message. It asks what to match by: the list the message
+came through (its List\-Id), the sender, the recipient or the subject,
+as far as the message has them, each made into a pattern with its text
+escaped, or a pattern of your own, which starts from the limit in
+force. Then come the pattern, to change or take as it is; the action,
+with how many messages here the pattern matches; the mailbox of a move
+(Tab completes it) or the word of a label; and the name, filled in. An
+answer that will not do is asked for again with the reason, and Esc or
+Ctrl+G at any question saves nothing. The rule goes into the file after
+the others; nothing happens to the mail until run\-rules. rmut writes
+the file whole then, without its comments: a text that was not its own
+is kept the first time as
+.IR rules.toml.bak ,
+and a file with a rule rmut cannot read is not written over. The window
+asks for the same in one dialog, see
+.BR rmut\-egui (1).
 .PP
 run\-rules (unbound; :exec run\-rules, or Mailbox > Run rules... in
 the window) runs every rule that is on over the open mailbox, inside

@@ -205,7 +205,7 @@ jumps back to the message), Esc+L list-action (the message's List-*
 headers: help, post, subscribe, unsubscribe, archives, owner; mailto:
 ones compose), Alt+i triage (see **Triage** below), and, unbound as in mutt but bindable by name,
 `next-unread-mailbox`, `purge-message` (delete past the trash),
-`error-history`, `what-key` and `run-rules` (see **Rules** below), `:` run a config command (see **Enter-command**
+`error-history`, `what-key`, `run-rules` and `create-rule` (see **Rules** below), `:` run a config command (see **Enter-command**
 below), `q` quit (asks "Quit rmut?" first unless `quit =
 "yes"`, then writes changes, asking before purging deletions), `x` abort without saving. Leaving a mailbox
 ages unread new mail to old (`O`), mutt's mark_old.
@@ -964,6 +964,17 @@ name = "Build notices"
 pattern = '~s "^\[ci\]"'
 action = "read"
 ```
+
+You need not write them by hand. `create-rule` (unbound: `:exec
+create-rule`, a key of your own, or in the window a right click on the
+message, or the Message menu) makes one from the selected message: by
+its mailing list, sender, recipient or subject, with the text escaped,
+or by a pattern of your own. The window has a dialog for it, with the
+number of messages the pattern matches as you type and the mailboxes
+to pick from; the terminal asks one thing at a time. In the window's
+quick filter, **Save as rule…** makes a rule of what the bar holds.
+Saving moves no mail. rmut rewrites the file without its comments; the
+text you wrote is kept once as `rules.toml.bak`.
 
 `run-rules` (unbound: `:exec run-rules`, a key of your own, or
 Mailbox → Run rules… in the window) runs them over the open mailbox,
