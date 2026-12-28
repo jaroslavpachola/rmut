@@ -5,6 +5,42 @@ use rmut. The window's help shows the latest of these as its "What's
 new" page. The roadmap, the rounds and their checklists live in
 `docs/PLAN.md`; releases before 2.1.0 are told there, round by round.
 
+## 2.53.0 (released 2026-12-28)
+
+- New: saved rules. A rule is a pattern and what to do with the mail
+  it matches: move it to a mailbox, delete it, flag it, mark it read
+  or label it. Rules are kept in `rules.toml` beside your
+  configuration and run in the order they are listed. The help has a
+  page on them ("Rules that file your mail"), and the manual a RULES
+  section.
+- `run-rules` (Mailbox > Run rules… in the window, `:exec run-rules`
+  in the terminal, or a key you bind) runs your rules over the open
+  mailbox and changes nothing by itself: it shows what each rule
+  would do and to how many messages, every row ticked. Untick a rule,
+  or open it and untick single messages, then apply. What you apply
+  is one step for undo.
+- A rule's move waits for the sync, as a deletion does: the message
+  shows as deleted until `$`, when it goes to its mailbox rather than
+  to the trash. On IMAP the server moves it, without downloading it
+  first. Until the sync, undo and undelete take the move back.
+- `create-rule` makes a rule from the message you are on. In the
+  window it is on the right-click menu and in the Message menu: one
+  dialog offers to match by list, sender, recipient or subject, shows
+  how many messages the pattern matches as you change it, and lists
+  your mailboxes to pick the one to move to. The quick filter bar has
+  "Save as rule…" for the filter it holds. In the terminal the same
+  is asked as prompts.
+- `rules` (Mailbox > Rules… in the window) lists your rules with how
+  many messages each matches here: turn one on or off, move it up or
+  down, edit it, delete it or add a new one. Every change is saved at
+  once.
+- Every message a rule changed is written to `rules.log` in rmut's
+  data directory, so you can find out later where a message went.
+- Fixed: with `trash` set, a message saved to another mailbox with
+  `s` was also copied to the trash when the deleted messages were
+  purged, so it ended up in two places. It now goes only where you
+  saved it, as in mutt.
+
 ## 2.52.3 (released 2026-12-21)
 
 - In the index, mail you wrote now shows "To" and the recipient's name

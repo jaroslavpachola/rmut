@@ -64,10 +64,13 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   the mouse selected, as lines) done (2.52.2); R162 (a Sent folder
   names who the mail went to, mutt's `make_from`) done (2.52.3).
   **Saved rules** (proposed 2026-12-28, F0 to F5 in the plan, each
-  picked up only as asked): F0 as R163 (the session's ground: marks
-  on a given message, a move that waits for the sync) and F1 as R164
-  (`rules.toml`, `run-rules`, a review grouped by rule) done,
-  unreleased. No round is queued:
+  picked up only as asked): F0 to F3 as R163 to R166 done (2.53.0):
+  marks on a given message and a move that waits for the sync,
+  `rules.toml` and `run-rules` with a review grouped by rule,
+  `create-rule` (one form for both front ends, a dialog in the
+  window) and `rules`, the list they are changed in. F4 (rules on
+  arrival) and F5 (rules without the interface) are open. No round
+  is queued:
   bugs and paper cuts from daily use come first, then whatever the
   plan's "Still open" list holds.
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or

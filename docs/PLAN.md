@@ -4907,7 +4907,7 @@ Decisions, proposed going in:
 - Order, if all are wanted: F0, F1, then F2 (the part asked for
   most, and of no use before F1), F3, F4, F5
 
-## R166: saved rules, in one place (done, unreleased; asked for 2026-12-28)
+## R166: saved rules, in one place (done, 2.53.0; asked for 2026-12-28)
 
 Goal: F3 of "Saved rules": the rules seen, ordered, changed and
 deleted without opening `rules.toml`.
@@ -4968,7 +4968,7 @@ deleted without opening `rules.toml`.
       as the form's count does. The mouse wheel does not turn this
       list, nor the review or triage. Rules cannot be dragged
 
-## R165: saved rules, made from a message (done, unreleased; asked for 2026-12-28)
+## R165: saved rules, made from a message (done, 2.53.0; asked for 2026-12-28)
 
 Goal: F2 of "Saved rules": a rule made where the mail is, in a couple
 of clicks, without writing TOML or typing a folder from memory.
@@ -5036,7 +5036,7 @@ of clicks, without writing TOML or typing a folder from memory.
       check comes after theirs, and a question asked while it is up
       gets no keys (read in `handle_key`, not run)
 
-## R164: saved rules, run by hand (done, unreleased; asked for 2026-12-28)
+## R164: saved rules, run by hand (done, 2.53.0; asked for 2026-12-28)
 
 Goal: F1 of "Saved rules": rules kept in a file, run over the open
 mailbox when asked, what they would do reviewed before any of it
@@ -5112,7 +5112,7 @@ happens.
       item is off without a rules file and nothing in the window
       makes one: that is F2
 
-## R163: saved rules, the session's ground (done, unreleased; asked for 2026-12-28)
+## R163: saved rules, the session's ground (done, 2.53.0; asked for 2026-12-28)
 
 Goal: F0 of "Saved rules": what the session lacked before a rule
 could act on the messages it matched. Nothing a user sees yet; F1
