@@ -55,10 +55,125 @@ impl Session {
         if self.deny_readonly() {
             return;
         }
-        // $trash: purged messages move there first; a failed copy
-        // aborts the purge. Purging inside the trash deletes for real.
-        if purge
-            && self.deleted_count() > 0
+        match purge {
+            // The pending moves first, then $trash, then the sync.
+            true => self.sync_refiled(Vec::new()),
+            false => self.sync_trashed(false, Vec::new()),
+        }
+    }
+
+    /// A purge's first step: the deleted messages that carry a move
+    /// (`Msg::refile`) go to their mailboxes, one mailbox at a time,
+    /// and the purge that follows takes the originals. A local
+    /// mailbox delivers them here; on IMAP the server moves them
+    /// (UID MOVE, or UID COPY where it has no MOVE) and this is
+    /// called again, with what has left the folder in `gone`, when it
+    /// has. A move that fails purges nothing. A message that has gone
+    /// to its mailbox is marked as a purge-message is, so $trash does
+    /// not file it a second time.
+    pub(crate) fn sync_refiled(&mut self, gone: Vec<PathBuf>) {
+        while let Some(to) = self
+            .msgs
+            .iter()
+            .filter(|m| m.env.file.flags.deleted)
+            .find_map(|m| m.refile.clone())
+        {
+            let going: Vec<usize> = (0..self.msgs.len())
+                .filter(|&i| {
+                    let m = &self.msgs[i];
+                    m.env.file.flags.deleted && m.refile.as_deref() == Some(to.as_str())
+                })
+                .collect();
+            let folder = match (remote::parse_spec(&to), self.imap()) {
+                (Some((account, folder)), Some(imap)) if imap.facts.account.name == account => {
+                    Some(folder.to_string())
+                }
+                (None, None) => None,
+                _ => {
+                    self.error(format!(
+                        "cannot move to {to}: not a mailbox this one moves to; nothing purged"
+                    ));
+                    return;
+                }
+            };
+            if let Some(mailbox) = folder {
+                let paths: Vec<PathBuf> = going
+                    .iter()
+                    .map(|&i| self.msgs[i].env.file.path.clone())
+                    .collect();
+                // The marks a move takes along (a rule that marked it
+                // read before another filed it): only where they
+                // differ from what the cache file's name says the
+                // server has, and never the deleted mark, which is
+                // the move itself.
+                let flags: Vec<(PathBuf, maildir::Flags)> = going
+                    .iter()
+                    .filter_map(|&i| {
+                        let file = &self.msgs[i].env.file;
+                        let name = file.path.file_name()?.to_str()?;
+                        let mut now = file.flags;
+                        now.deleted = false;
+                        let mut then = maildir::Flags::from_filename(name);
+                        then.deleted = false;
+                        (now != then).then(|| (file.path.clone(), now))
+                    })
+                    .collect();
+                // Refused, the connection is gone and start has said
+                // so: nothing has moved and nothing is purged.
+                self.start(
+                    Job::MoveToFolder {
+                        paths: paths.clone(),
+                        flags,
+                        mailbox,
+                    },
+                    Pending::Refile { paths, gone },
+                );
+                return;
+            }
+            let dir = expand_tilde(&to);
+            for &i in &going {
+                let file = &self.msgs[i].env.file;
+                let mut flags = file.flags;
+                flags.deleted = false;
+                let delivered = std::fs::read(&file.path)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|bytes| {
+                        maildir::create(&dir)?;
+                        maildir::deliver(&dir, &bytes, flags)
+                    });
+                match delivered {
+                    Ok(_) => self.refiled(&[i]),
+                    Err(err) => {
+                        self.error(format!("cannot move to {to}: {err:#}; nothing purged"));
+                        return;
+                    }
+                }
+            }
+        }
+        self.sync_trash(gone);
+    }
+
+    /// These messages are in the mailbox their move named: what is
+    /// left of them here is a deletion that passes $trash by. The
+    /// undo stack goes, as after a sync: a step walked back now would
+    /// move them a second time.
+    pub(crate) fn refiled(&mut self, indices: &[usize]) {
+        for &i in indices {
+            let m = &mut self.msgs[i];
+            m.refile = None;
+            m.purge = true;
+        }
+        self.undo.clear();
+        self.undo_marks = 0;
+    }
+
+    /// A purge's second step, $trash: purged messages move there
+    /// first, and a failed copy aborts the purge. Purging inside the
+    /// trash deletes for real. `gone`: what the moves before it took
+    /// out of the folder on the server.
+    fn sync_trash(&mut self, mut gone: Vec<PathBuf>) {
+        let purge = true;
+        if self.deleted_count() > 0
             && let Some(trash) = self.config.mail.trash.clone()
             && trash != self.title
             && expand_tilde(&trash) != self.dir
@@ -75,13 +190,17 @@ impl Session {
                         Job::CopyToFolder { paths, .. } => paths.clone(),
                         _ => Vec::new(),
                     };
-                    self.start(copy, Pending::Trash { purge, filed });
+                    self.start(copy, Pending::Trash { purge, filed, gone });
                     return;
                 }
                 Ok(None) => {}
             }
         }
-        self.sync_trashed(purge, Vec::new());
+        // A local mailbox has no server to have taken anything.
+        if self.imap().is_none() {
+            gone.clear();
+        }
+        self.sync_trashed(purge, gone);
     }
 
     /// The sync itself, once whatever $trash wanted is there. `moved`:
@@ -327,11 +446,14 @@ impl Session {
     pub(crate) fn sync_queued(&self) -> bool {
         matches!(
             self.net.pending,
-            Some(Pending::Sync { .. } | Pending::Trash { .. })
+            Some(Pending::Sync { .. } | Pending::Trash { .. } | Pending::Refile { .. })
         ) || self.net.deferred.iter().any(|d| {
             matches!(
                 d,
-                Deferred::Job(_, Pending::Sync { .. } | Pending::Trash { .. })
+                Deferred::Job(
+                    _,
+                    Pending::Sync { .. } | Pending::Trash { .. } | Pending::Refile { .. }
+                )
             )
         })
     }

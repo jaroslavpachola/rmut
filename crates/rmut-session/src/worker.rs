@@ -39,6 +39,14 @@ pub enum Job {
         paths: Vec<PathBuf>,
         mailbox: String,
     },
+    /// A pending move carried out at a purge: the marks that go with
+    /// the messages first (never the deleted one), then UID MOVE, or
+    /// UID COPY where the server has no MOVE.
+    MoveToFolder {
+        paths: Vec<PathBuf>,
+        flags: Vec<(PathBuf, Flags)>,
+        mailbox: String,
+    },
     /// APPEND: into a named folder, or into the account's Sent when
     /// no name is given (an Fcc).
     Append {
@@ -95,6 +103,7 @@ impl Job {
             Job::FetchHeaders(_) => "fetching message headers",
             Job::Sync { .. } => "syncing",
             Job::CopyToFolder { .. } => "copying to the trash",
+            Job::MoveToFolder { .. } => "moving to another folder",
             Job::Append { .. } | Job::AppendAll { .. } => "saving to the server",
             Job::CheckNew => "checking for new mail",
             Job::Folders => "listing folders",
@@ -110,7 +119,7 @@ impl Job {
 pub enum Done {
     /// Nothing to report but success.
     Nothing,
-    /// The trash filed: true when by UID MOVE, which took the
+    /// The trash filed, or a pending move: true when by UID MOVE, which took the
     /// messages out of the folder already, false when by UID COPY.
     Moved(bool),
     /// How many messages arrived (a check, or a switch).
@@ -416,6 +425,16 @@ fn do_job(remote: &mut Remote, job: Job) -> Result<Done> {
             Ok(Done::Nothing)
         }
         Job::CopyToFolder { paths, mailbox } => {
+            Ok(Done::Moved(remote.move_to_folder(&paths, &mailbox)?))
+        }
+        Job::MoveToFolder {
+            paths,
+            flags,
+            mailbox,
+        } => {
+            for (path, flags) in &flags {
+                remote.push_flags(path, *flags)?;
+            }
             Ok(Done::Moved(remote.move_to_folder(&paths, &mailbox)?))
         }
         Job::Append {

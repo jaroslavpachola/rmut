@@ -843,6 +843,25 @@ impl Session {
         template.replace("%s", word)
     }
 
+    /// The messages `patterns` match within the active limit (members
+    /// of folded threads included; folding is display only), in the
+    /// mailbox's own order, with the view left as it is. The
+    /// pattern's body terms are the caller's to have settled first.
+    pub fn pattern_hits(&self, patterns: &[Pattern]) -> Vec<usize> {
+        let positions = self.positions();
+        let mut hits = Vec::new();
+        for (i, pos) in positions.iter().enumerate() {
+            let in_limit = match &self.limit {
+                Some((_, l)) => self.env_matches_at(l, &self.msgs[i].env, *pos, i),
+                None => true,
+            };
+            if in_limit && self.env_matches_at(patterns, &self.msgs[i].env, *pos, i) {
+                hits.push(i);
+            }
+        }
+        hits
+    }
+
     /// Apply `op` to every message matching `input`, within the active
     /// limit (members of folded threads included; folding is display
     /// only), and report the count.
@@ -866,17 +885,7 @@ impl Session {
         ) {
             return;
         }
-        let positions = self.positions();
-        let mut hits = Vec::new();
-        for (i, pos) in positions.iter().enumerate() {
-            let in_limit = match &self.limit {
-                Some((_, l)) => self.env_matches_at(l, &self.msgs[i].env, *pos, i),
-                None => true,
-            };
-            if in_limit && self.env_matches_at(&patterns, &self.msgs[i].env, *pos, i) {
-                hits.push(i);
-            }
-        }
+        let hits = self.pattern_hits(&patterns);
         self.push_undo(&format!("{verb} by pattern"), &hits);
         for &i in &hits {
             op.apply(&mut self.msgs[i], flag_safe);

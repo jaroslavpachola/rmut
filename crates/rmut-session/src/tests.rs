@@ -2178,6 +2178,7 @@ fn the_undo_stack_keeps_its_bounds() {
                 tagged: false,
                 dirty: false,
                 purge: false,
+                refile: None,
             })
             .collect(),
         sel: None,
@@ -5805,4 +5806,295 @@ fn forward_decrypt_asks_when_told_to() {
     );
     assert!(f.send_draft().is_none());
     assert!(out.path().join("sent").exists());
+}
+
+fn index_of(f: &Fixture, subject: &str) -> usize {
+    f.session
+        .msgs
+        .iter()
+        .position(|m| m.env.subject == subject)
+        .unwrap_or_else(|| panic!("no message {subject:?}"))
+}
+
+/// The subjects of the messages a maildir holds, sorted.
+fn subjects_in(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    for sub in ["cur", "new"] {
+        let Ok(entries) = fs::read_dir(dir.join(sub)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let text = fs::read_to_string(entry.path()).unwrap();
+            let subject = text
+                .lines()
+                .find_map(|l| l.strip_prefix("Subject: "))
+                .unwrap_or("");
+            found.push(subject.to_string());
+        }
+    }
+    found.sort();
+    found
+}
+
+/// F0: a mark is set on the message it is given, whatever the cursor
+/// is on, and set rather than toggled; a deletion respects
+/// $flag_safe as every other one does.
+#[test]
+fn a_mark_is_set_on_the_message_given() {
+    let mut config = Config::default();
+    config.mail.flag_safe = true;
+    let mut f = Fixture::with_config(&["one", "two", "three"], config);
+    f.select("one");
+    let two = index_of(&f, "two");
+    assert!(f.session.set_mark(two, &crate::Mark::Flag));
+    assert!(
+        !f.session.set_mark(two, &crate::Mark::Flag),
+        "set, not toggled"
+    );
+    assert!(f.session.msgs[two].env.file.flags.flagged);
+    assert!(f.session.set_mark(two, &crate::Mark::Read));
+    assert!(!f.session.set_mark(two, &crate::Mark::Read));
+    assert!(f.session.msgs[two].env.file.flags.seen && f.session.msgs[two].dirty);
+    assert!(
+        !f.session.set_mark(two, &crate::Mark::Delete),
+        "flag_safe keeps a flagged message"
+    );
+    assert!(!f.session.set_mark(two, &crate::Mark::Move("/tmp/x".into())));
+    assert!(!f.is_deleted("two") && f.session.msgs[two].refile.is_none());
+    let three = index_of(&f, "three");
+    assert!(f.session.set_mark(three, &crate::Mark::Delete));
+    assert!(
+        !f.session
+            .set_mark(three, &crate::Mark::Move("/tmp/x".into())),
+        "a pending deletion is not turned into a move"
+    );
+    assert!(!f.is_deleted("one"), "the cursor's message is left alone");
+    assert!(
+        !f.session.set_mark(99, &crate::Mark::Flag),
+        "no such message"
+    );
+}
+
+/// F0: what a pattern matches, inside the limit, with the view and
+/// the cursor left where they were.
+#[test]
+fn a_pattern_s_matches_come_back_without_touching_the_view() {
+    let mut f = Fixture::new(&["alpha one", "beta", "alpha two"]);
+    f.select("beta");
+    let patterns = f.session.compile_search("~s alpha").unwrap();
+    let hits = f.session.pattern_hits(&patterns);
+    assert_eq!(hits, [index_of(&f, "alpha one"), index_of(&f, "alpha two")]);
+    assert_eq!(f.subjects(), ["alpha one", "beta", "alpha two"]);
+    assert_eq!(f.session.sel, 1);
+    f.session.set_quick_limit(Some("~s one | ~s beta")).unwrap();
+    assert_eq!(
+        f.session.pattern_hits(&patterns),
+        [index_of(&f, "alpha one")],
+        "inside the limit only"
+    );
+}
+
+/// F0: where a move may go from a local mailbox.
+#[test]
+fn a_move_names_a_mailbox_this_one_can_move_to() {
+    let mut f = Fixture::new(&["one"]);
+    let here = f.session.dir.display().to_string();
+    let other = f.session.dir.join("Archive").display().to_string();
+    assert_eq!(f.session.move_target(&other), Ok(other.clone()));
+    assert!(
+        f.session
+            .move_target(&here)
+            .unwrap_err()
+            .contains("the open mailbox")
+    );
+    assert!(
+        f.session
+            .move_target("imap:work/News")
+            .unwrap_err()
+            .contains("local")
+    );
+    assert!(f.session.move_target(" ").is_err());
+    assert!(
+        f.session
+            .move_target("=News")
+            .unwrap_err()
+            .contains("folder"),
+        "no $folder to put =News under"
+    );
+    f.session.config.mail.folder = Some(here.clone());
+    assert_eq!(f.session.move_target("=News"), Ok(format!("{here}/News")));
+}
+
+/// F0: a move is a mark until the purge. Undo and undelete take it
+/// back as they take a deletion back; the purge delivers the message
+/// to its mailbox with the marks it carried, not to $trash, and
+/// removes it here.
+#[test]
+fn a_pending_move_waits_for_the_purge() {
+    let mut f = Fixture::new(&["news", "junk", "kept"]);
+    let archive = f.session.dir.join("Archive");
+    let trash = f.session.dir.join("Trash");
+    f.session.config.mail.trash = Some(trash.display().to_string());
+    let to = f
+        .session
+        .move_target(&archive.display().to_string())
+        .unwrap();
+    let news = index_of(&f, "news");
+    f.session.push_undo("rules", &[news]);
+    assert!(f.session.set_mark(news, &crate::Mark::Read));
+    assert!(f.session.set_mark(news, &crate::Mark::Move(to.clone())));
+    assert!(f.is_deleted("news"), "shown as a deletion until the sync");
+    assert_eq!(f.session.msgs[news].refile.as_deref(), Some(to.as_str()));
+    // Undo takes the move back with the mark.
+    f.session.undo_last();
+    assert!(!f.is_deleted("news") && f.session.msgs[news].refile.is_none());
+    // So does undelete.
+    assert!(f.session.set_mark(news, &crate::Mark::Move(to.clone())));
+    f.select("news");
+    f.session.run_function(Function::Undelete, false, 10);
+    assert!(!f.is_deleted("news") && f.session.msgs[news].refile.is_none());
+    // A sync that does not purge moves nothing.
+    assert!(f.session.set_mark(news, &crate::Mark::Read));
+    assert!(f.session.set_mark(news, &crate::Mark::Move(to)));
+    let junk = index_of(&f, "junk");
+    assert!(f.session.set_mark(junk, &crate::Mark::Delete));
+    f.session.sync(false);
+    assert!(!archive.exists(), "nothing moved without a purge");
+    assert_eq!(f.subjects(), ["news", "junk", "kept"]);
+    // The purge does.
+    f.session.sync(true);
+    assert_eq!(f.subjects(), ["kept"]);
+    assert_eq!(subjects_in(&archive), ["news"]);
+    assert_eq!(subjects_in(&trash), ["junk"], "a move passes $trash by");
+    let moved = fs::read_dir(archive.join("cur"))
+        .unwrap()
+        .flatten()
+        .next()
+        .expect("delivered read, so in cur");
+    let name = moved.file_name().to_string_lossy().into_owned();
+    let flags = rmut_core::maildir::Flags::from_filename(&name);
+    assert!(flags.seen && !flags.deleted, "{name}");
+}
+
+/// F0: a move that cannot be delivered purges nothing, and the
+/// message keeps its move for the next try.
+#[test]
+fn a_move_that_fails_purges_nothing() {
+    let mut f = Fixture::new(&["news", "junk"]);
+    // A file where the mailbox should be: nothing can be delivered.
+    let blocked = f.session.dir.join("blocked");
+    fs::write(&blocked, "not a mailbox").unwrap();
+    let news = index_of(&f, "news");
+    assert!(
+        f.session
+            .set_mark(news, &crate::Mark::Move(blocked.display().to_string()))
+    );
+    let junk = index_of(&f, "junk");
+    assert!(f.session.set_mark(junk, &crate::Mark::Delete));
+    f.session.sync(true);
+    assert!(f.log.said("nothing purged"), "{}", f.log.last_text());
+    assert_eq!(f.subjects(), ["news", "junk"]);
+    assert!(f.session.msgs[news].refile.is_some());
+}
+
+/// F0: on IMAP the move is the server's (UID MOVE, or UID COPY where
+/// it has no MOVE), one folder at a time and before $trash, with the
+/// marks that go along and never the deleted one. Moved, the message
+/// is not deleted again; copied, the purge takes it.
+#[test]
+fn a_pending_move_on_imap_is_the_server_s() {
+    for moved in [true, false] {
+        let (mut f, asked, answer) = imap_with_trash(&["filed", "trashed", "kept"]);
+        assert_eq!(
+            f.session.move_target("imap:test/News"),
+            Ok("imap:test/News".to_string())
+        );
+        assert!(f.session.move_target("imap:test/INBOX").is_err());
+        assert!(f.session.move_target("imap:other/News").is_err());
+        assert!(f.session.move_target("/tmp/somewhere").is_err());
+        let filed_at = index_of(&f, "filed");
+        assert!(f.session.set_mark(filed_at, &crate::Mark::Read));
+        assert!(
+            f.session
+                .set_mark(filed_at, &crate::Mark::Move("imap:test/News".into()))
+        );
+        f.select("trashed");
+        f.session.run_function(Function::Delete, false, 10);
+        let (filed, trashed) = (path_of(&f, "filed"), path_of(&f, "trashed"));
+        f.session.sync(true);
+        match asked.try_recv() {
+            Ok(crate::Job::MoveToFolder {
+                paths,
+                flags,
+                mailbox,
+            }) => {
+                assert_eq!(paths, std::slice::from_ref(&filed));
+                assert_eq!(mailbox, "News");
+                assert_eq!(flags.len(), 1, "the read mark goes along");
+                assert_eq!(flags[0].0, filed);
+                assert!(flags[0].1.seen && !flags[0].1.deleted);
+            }
+            Ok(other) => panic!("asked for {} first", other.what()),
+            Err(err) => panic!("nothing asked: {err}"),
+        }
+        answer.send(Ok(crate::Done::Moved(moved))).unwrap();
+        f.session.poll_network();
+        match asked.try_recv() {
+            Ok(crate::Job::CopyToFolder { paths, mailbox }) => {
+                assert_eq!(paths, std::slice::from_ref(&trashed), "not the moved one");
+                assert_eq!(mailbox, "Trash");
+            }
+            _ => panic!("no copy to the trash after the move"),
+        }
+        answer.send(Ok(crate::Done::Moved(true))).unwrap();
+        f.session.poll_network();
+        match asked.try_recv() {
+            Ok(crate::Job::Sync { deletes, flags }) => {
+                let want = match moved {
+                    true => Vec::new(),
+                    false => vec![filed.clone()],
+                };
+                assert_eq!(deletes, want, "moved: {moved}");
+                assert!(flags.is_empty());
+            }
+            _ => panic!("no sync after the trash"),
+        }
+        answer.send(Ok(crate::Done::Nothing)).unwrap();
+        f.session.poll_network();
+        assert_eq!(f.subjects(), ["kept"], "moved: {moved}");
+        f.session.backend = crate::Backend::Maildir;
+    }
+}
+
+/// F0: a move the server refuses purges nothing: no trash, no sync,
+/// and the message keeps its move.
+#[test]
+fn a_move_the_server_refuses_purges_nothing() {
+    let (mut f, asked, answer) = imap_with_trash(&["filed", "kept"]);
+    let filed = index_of(&f, "filed");
+    assert!(
+        f.session
+            .set_mark(filed, &crate::Mark::Move("imap:test/Nowhere".into()))
+    );
+    f.session.sync(true);
+    assert!(matches!(
+        asked.try_recv(),
+        Ok(crate::Job::MoveToFolder { .. })
+    ));
+    answer
+        .send(Err(anyhow::anyhow!("NO [TRYCREATE] no such mailbox")))
+        .unwrap();
+    f.session.poll_network();
+    assert!(
+        f.log.said("move failed") && f.log.said("nothing purged"),
+        "{}",
+        f.log.last_text()
+    );
+    assert!(asked.try_recv().is_err(), "nothing follows a failed move");
+    assert_eq!(f.subjects(), ["filed", "kept"]);
+    assert_eq!(
+        f.session.msgs[filed].refile.as_deref(),
+        Some("imap:test/Nowhere")
+    );
+    f.session.backend = crate::Backend::Maildir;
 }

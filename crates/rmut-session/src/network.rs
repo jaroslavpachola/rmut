@@ -37,6 +37,7 @@ impl Session {
                             env,
                             dirty: false,
                             purge: false,
+                            refile: None,
                         });
                     }
                 }
@@ -395,7 +396,31 @@ impl Session {
                 }
                 Ok(_) => self.finish_sync(purge, Some(&sent)),
             },
-            Pending::Trash { purge, filed } => match done {
+            Pending::Refile { paths, mut gone } => match done {
+                Err(err) => {
+                    self.error(format!("move failed: {err:#}; nothing purged"));
+                    // A switch queued behind it is off, as after a
+                    // failed sync: the moves are still pending here.
+                    self.net.deferred.retain(|d| !d.holds());
+                }
+                Ok(done) => {
+                    let there: Vec<usize> = (0..self.msgs.len())
+                        .filter(|&i| paths.contains(&self.msgs[i].env.file.path))
+                        .collect();
+                    self.refiled(&there);
+                    // Moved, they are out of the folder; copied, the
+                    // purge deletes them as it deletes the rest.
+                    if matches!(done, Done::Moved(true)) {
+                        gone.extend(paths);
+                    }
+                    self.sync_refiled(gone);
+                }
+            },
+            Pending::Trash {
+                purge,
+                filed,
+                mut gone,
+            } => match done {
                 Err(err) => {
                     self.error(format!("trash failed: {err:#}; nothing purged"));
                     // A switch queued behind it is off too, as after a
@@ -404,8 +429,11 @@ impl Session {
                 }
                 // Moved, they are gone from the server: the purge
                 // asks for the rest alone, and drops the local copies.
-                Ok(Done::Moved(true)) => self.sync_trashed(purge, filed),
-                Ok(_) => self.sync_trashed(purge, Vec::new()),
+                Ok(Done::Moved(true)) => {
+                    gone.extend(filed);
+                    self.sync_trashed(purge, gone)
+                }
+                Ok(_) => self.sync_trashed(purge, gone),
             },
             Pending::Counts(specs) => {
                 if let Ok(Done::Counts(counts)) = done {

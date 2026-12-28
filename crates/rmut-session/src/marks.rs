@@ -40,6 +40,67 @@ impl Session {
         self.visible.get(self.sel).copied().into_iter().collect()
     }
 
+    /// Set one mark on message `i`, whatever the cursor and the tags
+    /// say: the building block of anything that acts on a list of
+    /// messages of its own (a rule's matches). A mark is set, never
+    /// toggled, and no undo step is pushed: the caller takes one for
+    /// the whole list first. Whether the message changed.
+    pub fn set_mark(&mut self, i: usize, mark: &Mark) -> bool {
+        let rules = self.delete_rules();
+        let Some(m) = self.msgs.get_mut(i) else {
+            return false;
+        };
+        match mark {
+            Mark::Flag if !m.env.file.flags.flagged => {
+                m.env.file.flags.flagged = true;
+            }
+            Mark::Read if !m.env.file.flags.seen || m.env.file.is_new => {
+                m.env.file.flags.seen = true;
+                m.env.file.is_new = false;
+            }
+            // A deletion or a move already pending stays as it is.
+            Mark::Delete if !m.env.file.flags.deleted && rules.mark(m) => {}
+            Mark::Move(to) if !m.env.file.flags.deleted && rules.mark(m) => {
+                m.refile = Some(to.clone());
+            }
+            Mark::Flag | Mark::Read | Mark::Delete | Mark::Move(_) => return false,
+        }
+        m.dirty = true;
+        true
+    }
+
+    /// Where a move to `to` would go from this mailbox, as
+    /// [`Mark::Move`] wants it, or why it cannot: `=name` under
+    /// $folder, then a local mailbox for a local one and a folder of
+    /// the open account for an IMAP one, as a save has it, and never
+    /// the open mailbox itself.
+    pub fn move_target(&self, to: &str) -> Result<String, String> {
+        let spec = self.expand_folder(to.trim());
+        if spec.is_empty() {
+            return Err("no mailbox given".into());
+        }
+        if spec.starts_with(['=', '+']) {
+            return Err(format!("{spec} needs folder set in [mail]"));
+        }
+        match (remote::parse_spec(&spec), self.imap()) {
+            (Some((account, folder)), Some(imap)) if imap.facts.account.name == account => {
+                match folder == imap.facts.mailbox {
+                    true => Err(format!("{spec} is the open mailbox")),
+                    false => Ok(format!("imap:{account}/{folder}")),
+                }
+            }
+            (Some(_), Some(_)) => Err("can only move to a folder of the open account".into()),
+            (Some(_), None) => Err("a local mailbox moves to a local mailbox only".into()),
+            (None, Some(_)) => {
+                Err("an IMAP mailbox moves to a folder of its account (imap:account/folder)".into())
+            }
+            (None, None) => match expand_tilde(&spec) == self.dir || spec == self.title {
+                true => Err(format!("{spec} is the open mailbox")),
+                false => Ok(spec),
+            },
+        }
+    }
+
     /// Remember `indices` as they stand, so `z` can put them back.
     /// Steps with nothing in them are not worth a slot.
     pub fn push_undo(&mut self, what: &str, indices: &[usize]) {
@@ -89,6 +150,7 @@ impl Session {
             tagged: m.env.tagged,
             dirty: m.dirty,
             purge: m.purge,
+            refile: m.refile.clone(),
         }
     }
 
@@ -140,6 +202,7 @@ impl Session {
             m.env.tagged = mark.tagged;
             m.dirty = mark.dirty;
             m.purge = mark.purge;
+            m.refile = mark.refile;
             restored += 1;
         }
         let mut failed = rewrite_failed;

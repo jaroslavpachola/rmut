@@ -4868,19 +4868,10 @@ Decisions, proposed going in:
 - Nothing is reachable only by mouse: each step is a function, with
   a key, the palette and a page of the help
 
-- [ ] F0: the session's ground (M). A call that returns what a
-      pattern matches and leaves the view alone (today the loop is
-      inside `apply_pattern`, and the quick limit and export both
-      set the limit). Set flag, set read, delete and move on a given
-      list of messages: `copy_message` knows the tagged set or the
-      cursor only, flag and toggle-new toggle. A move on IMAP to any
-      folder of the open account over `Job::CopyToFolder` and
-      `Remote::move_to_folder`, one job per folder, in place of
-      save's fetch and APPEND; a move kept as a mark until the sync
-      is new and is the larger half of this item. To check: that a
-      save's original is also filed in `$trash` at the purge
-      (`finish_copy` sets no purge), and what a rule's flag change
-      needs, `sync_trashed` pushing none for a message already moved
+- [x] F0: the session's ground (M), as R163. A call that returns
+      what a pattern matches and leaves the view alone, marks set on
+      a given message, and a move kept as a mark until the purge: a
+      local delivery there, the server's own move on IMAP
 - [ ] F1: rules run by hand, with a review (M). The rule type and
       `rules.toml`; `run-rules` over the open mailbox, inside the
       limit; a review as triage's, grouped by rule ("News: 14
@@ -4928,6 +4919,61 @@ Decisions, proposed going in:
   which would make a suggestion into an action
 - Order, if all are wanted: F0, F1, then F2 (the part asked for
   most, and of no use before F1), F3, F4, F5
+
+## R163: saved rules, the session's ground (done, unreleased; asked for 2026-12-28)
+
+Goal: F0 of "Saved rules": what the session lacked before a rule
+could act on the messages it matched. Nothing a user sees yet; F1
+runs on it.
+
+- [x] What a pattern matches, with the view left alone
+      Done: `Session::pattern_hits`, the loop `apply_pattern` held,
+      inside the limit as before; `T`, `D` and `U` by pattern go
+      through it
+- [x] A mark set on a given message
+      Done: `Session::set_mark(i, &Mark)` with `Mark::{Flag, Read,
+      Delete, Move}`: set, never toggled, no undo step of its own (the
+      caller takes one for its whole list), a deletion or a move
+      under `$flag_safe` and `$delete_untag` as every other one
+- [x] A move that waits for the sync
+      Done: `Msg::refile`, the mailbox a deleted message goes to
+      first when the deleted ones are purged, in place of `$trash`.
+      It lives and dies with the deleted mark, as purge-message's
+      mark does: undo puts it back (`MsgMark`), undelete clears it,
+      and until `$` the index shows a deletion. `sync(true)` is now
+      three steps: the moves (`sync_refiled`), `$trash`, the sync. A
+      local mailbox delivers to the maildir with the message's marks
+      and without the deleted one. On IMAP it is one
+      `Job::MoveToFolder` a folder (`Remote::move_to_folder`: UID
+      MOVE, or UID COPY without MOVE) and the next step when it
+      answers (`Pending::Refile`): moved, the message is not deleted
+      on the server again; copied, the purge takes it. A move that
+      fails purges nothing and keeps its mark. `Session::move_target`
+      says where a move may go: a local mailbox from a local one, a
+      folder of the open account on IMAP, never the open mailbox
+- [x] The marks a move takes along
+      Done: the plan asked what a rule's flag change needs, the sync
+      pushing none for a message that has left. The move's job
+      stores them first, for the messages whose marks differ from
+      what the cache file's name says the server has, and never the
+      deleted one, which would arrive in the other folder
+- [x] Tests: a_mark_is_set_on_the_message_given,
+      a_pattern_s_matches_come_back_without_touching_the_view,
+      a_move_names_a_mailbox_this_one_can_move_to,
+      a_pending_move_waits_for_the_purge,
+      a_move_that_fails_purges_nothing,
+      a_pending_move_on_imap_is_the_server_s (moved and copied),
+      a_move_the_server_refuses_purges_nothing
+- [ ] Found on the way: a save's original is filed in `$trash` as
+      well at the purge. mutt's `_mutt_save_message` (`commands.c`)
+      sets `MUTT_PURGE` beside `MUTT_DELETE` on it, so the trash is
+      passed by; `finish_copy` sets the deleted mark alone
+- [ ] Left: a move from an IMAP mailbox to a local one, which needs
+      the bodies fetched before the purge, and from a local one to
+      IMAP (T1's); both are refused by `move_target`. A folder that
+      does not exist is the server's NO and purges nothing: nothing
+      creates it. Nothing on screen says where a deleted message is
+      going
 
 ## R162: a Sent folder names who the mail went to (done, 2.52.3; found 2026-12-21)
 

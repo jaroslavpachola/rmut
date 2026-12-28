@@ -165,6 +165,7 @@ impl Session {
                     pending,
                     Pending::Sync { .. }
                         | Pending::Trash { .. }
+                        | Pending::Refile { .. }
                         | Pending::Then { hold: false, .. }
                 )
             {

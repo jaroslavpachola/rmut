@@ -68,6 +68,11 @@ pub struct Msg {
     /// mutt's purge-message: deleted without the detour through
     /// $trash. Meaningless unless deleted; undelete clears it.
     pub purge: bool,
+    /// A move that waits for the sync (a rule's): the mailbox the
+    /// message goes to when the deleted ones are purged, in place of
+    /// $trash. Set with the deleted mark and gone with it, so undo
+    /// and undelete take the move back as they take a deletion back.
+    pub refile: Option<String>,
 }
 
 impl Msg {
@@ -80,10 +85,11 @@ impl Msg {
     /// function, by pattern, by thread, the pager's) is this one.
     /// Whether the message changed; a change is marked for the sync.
     pub fn undelete(&mut self) -> bool {
-        let changed = self.env.file.flags.deleted || self.purge;
+        let changed = self.env.file.flags.deleted || self.purge || self.refile.is_some();
         if changed {
             self.env.file.flags.deleted = false;
             self.purge = false;
+            self.refile = None;
             self.dirty = true;
         }
         changed
@@ -103,6 +109,8 @@ pub struct MsgMark {
     /// purge-message's mark, which an undo puts back with the
     /// deletion it restores.
     pub purge: bool,
+    /// Where a pending move was going, put back the same way.
+    pub refile: Option<String>,
 }
 
 /// One undoable step: what it was, the messages as they stood before
@@ -397,6 +405,19 @@ pub struct Held {
     pub due: Instant,
 }
 
+/// A mark [`Session::set_mark`] sets on a message it is given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Mark {
+    Flag,
+    Read,
+    /// The deleted mark, as `d` sets it.
+    Delete,
+    /// The deleted mark with a mailbox to go to first, when the
+    /// deleted messages are purged: a move that waits for the sync.
+    /// The mailbox is one [`Session::move_target`] gave.
+    Move(String),
+}
+
 /// How a message is marked for deletion: mutt's $flag_safe and
 /// $delete_untag, read once per operation.
 #[derive(Clone, Copy)]
@@ -434,7 +455,20 @@ enum Pending {
     /// has it, and a failed copy purges nothing. `filed`: the messages
     /// sent to the trash, which a UID MOVE has taken out of the
     /// folder already.
-    Trash { purge: bool, filed: Vec<PathBuf> },
+    Trash {
+        purge: bool,
+        filed: Vec<PathBuf>,
+        /// What the moves before it took out of the folder.
+        gone: Vec<PathBuf>,
+    },
+    /// A purge's pending moves, one folder at a time: these messages
+    /// are on their way to one, the sync goes on to the next (then to
+    /// $trash) once the server has them, and a failed move purges
+    /// nothing. `gone`: what earlier moves took out of the folder.
+    Refile {
+        paths: Vec<PathBuf>,
+        gone: Vec<PathBuf>,
+    },
     /// The bodies an operation needed are here: run it again, and
     /// this time it finds everything it wants on disk. The paths are
     /// the ones fetched.
@@ -452,7 +486,7 @@ impl Pending {
     fn holds(&self) -> bool {
         match self {
             Pending::Then { hold, .. } => *hold,
-            Pending::Trash { .. } => true,
+            Pending::Trash { .. } | Pending::Refile { .. } => true,
             Pending::Again(again, _) => again.holds(),
             // A sync runs behind the user's back, as the poll and the
             // sidebar's counts do.
@@ -950,6 +984,7 @@ impl Session {
                 env,
                 dirty: false,
                 purge: false,
+                refile: None,
             })
             .collect();
         // Mutt's default sort: date, oldest first.
@@ -1431,6 +1466,7 @@ impl Session {
                     p,
                     Pending::Sync { .. }
                         | Pending::Trash { .. }
+                        | Pending::Refile { .. }
                         | Pending::Then { hold: false, .. }
                 )
             };

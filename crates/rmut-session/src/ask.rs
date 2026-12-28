@@ -1613,7 +1613,7 @@ impl Session {
     }
 
     /// mutt's `+x` / `=x`: a mailbox under $folder.
-    fn expand_folder(&self, input: &str) -> String {
+    pub(crate) fn expand_folder(&self, input: &str) -> String {
         rmut_core::config::expand_folder(input, self.config.mail.folder.as_deref())
     }
 
