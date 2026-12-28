@@ -493,6 +493,10 @@ pub enum Request {
     /// for review, and hand back what was accepted with
     /// [`Session::apply_triage`].
     Triage(Box<crate::Triage>),
+    /// A run of the saved rules found something to do: put what each
+    /// rule would do up for review, and hand back what was ticked
+    /// with [`Session::apply_rules`].
+    Rules(Box<crate::RuleRun>),
     /// Put this question up, as though the key that started the
     /// operation had answered it: a reply whose original had to be
     /// fetched first asks its first question when the body lands.

@@ -4872,16 +4872,10 @@ Decisions, proposed going in:
       what a pattern matches and leaves the view alone, marks set on
       a given message, and a move kept as a mark until the purge: a
       local delivery there, the server's own move on IMAP
-- [ ] F1: rules run by hand, with a review (M). The rule type and
-      `rules.toml`; `run-rules` over the open mailbox, inside the
-      limit; a review as triage's, grouped by rule ("News: 14
-      messages to =News", open to see them), every group ticked,
-      Enter applies as one undo step, q discards. `Review` owns a
-      `Triage` and holds one message a row, so the model is a new
-      one in `rmut-front`, drawn by both front ends. A body pattern
-      waits for the server or the bodies as export does, so a match
-      is not missed on a header-only cache. Mailbox → Run rules… in
-      the window. What a run did goes to a log a user can read
+- [x] F1: rules run by hand, with a review (M), as R164: the rule
+      type and `rules.toml`, `run-rules` over the open mailbox inside
+      the limit, a review grouped by rule in both front ends, one
+      undo step, a log
 - [ ] F2: a rule made in the window (M). From a message: the row's
       menu and a key offer "Create rule from message…", by list,
       sender, recipient or subject, the pattern filled in through
@@ -4919,6 +4913,82 @@ Decisions, proposed going in:
   which would make a suggestion into an action
 - Order, if all are wanted: F0, F1, then F2 (the part asked for
   most, and of no use before F1), F3, F4, F5
+
+## R164: saved rules, run by hand (done, unreleased; asked for 2026-12-28)
+
+Goal: F1 of "Saved rules": rules kept in a file, run over the open
+mailbox when asked, what they would do reviewed before any of it
+happens.
+
+- [x] The rule type and its file
+      Done: `rmut_core::rules`: `[[rules]]` tables of `name`,
+      `pattern`, `action` (move with `to`, delete, flag, read, label
+      with `label`) and `on`, in `rules.toml` beside the config or
+      where `[mail] rules_file` says. A rule that cannot be
+      understood (no pattern, an unknown action, a move with no
+      mailbox) is said by name and left out, the rest kept; a file
+      that is not TOML runs nothing; keys it does not know are passed
+      over, so a later rmut's file still loads. Read on every run,
+      never kept in the session, whose config a message-hook and a
+      mailbox switch put back
+- [x] `run-rules`
+      Done: `Session::run_rules`, a function with no key (`:exec`,
+      a binding, the palette, the window's Mailbox → Run rules…).
+      Every rule that is on, in the file's order, over the messages
+      inside the limit, through `pattern_hits`. Marks add up; the
+      first rule that moves or deletes a message is the last it
+      meets. A rule proposes only what would change something (a
+      flagged message is not flagged again, one marked deleted is
+      left alone), so a second run finds nothing, and `$flag_safe`
+      keeps a flagged message, or one an earlier rule of the run
+      flags, from a deletion or a move. The patterns see the mailbox
+      as it stands, not as an earlier rule would leave it. A pattern
+      whose string is no regular expression is refused
+      (`pattern::bad_regex`), which a search typed at a prompt is
+      not. A plain `~b` goes to the server on IMAP and the run
+      starts again when it answers; a regex `~b` or a `~B` fetches
+      the bodies the cache holds as headers only first
+      (`Again::RunRules`)
+- [x] The review, in both front ends
+      Done: `rmut_front::rules::Review` over a `RuleRun`: what could
+      not run on top, a row a rule with what it does and "3 of 14",
+      and under an opened rule a row a message, each with its tick
+      (a rule ticked in part shows `[-]`). t ticks and moves on, v
+      (or Right and Left) opens and closes, a flips all, Enter
+      applies, q discards. The terminal draws its lines; the window
+      draws them in both looks, a click ticking a row and a double
+      click opening a rule. It waits for the index as triage's does
+- [x] Applying
+      Done: `Session::apply_rules`: the messages found again by file,
+      then by Message-ID, the marks, deletions and moves as one undo
+      step through `set_mark`, labels after it (local maildirs only,
+      each word a step of its own, as edit-label's). The note says
+      what was done and that `$` carries the moves and deletions out
+- [x] The log
+      Done: `rules.log` in the data directory, a line a message a
+      rule changed: when, the rule, what it did, sender, subject,
+      Message-ID, tab-separated, readable by the user alone
+- [x] The help names it: RULES in the man page and its `rules_file`,
+      the files under FILES, the help's "Rules that file your mail"
+      and the review's keys page, the README
+- [x] Tests: the file (a_file_of_rules_reads_in_its_order and three
+      more), a_term_that_is_no_regex_is_found; the session
+      (rules_run_in_order_and_apply_what_was_ticked,
+      rules_propose_only_what_changes_inside_the_limit,
+      rules_respect_flag_safe, a_label_rule_writes_the_label,
+      rules_say_what_is_missing,
+      rules_on_imap_ask_the_server_about_the_body); the review model
+      (three); the window's
+      the_rules_review_ticks_by_click_and_applies in both looks; e2e
+      scenario_rules_review_and_move and scenario_rules_move_on_imap,
+      the second through the real connection: the mark stored
+      before one UID MOVE, nothing stored or expunged after it
+- [ ] Left: the window's double click on a rule has no rendered
+      test (the keys that do the same have). The review rebuilds its
+      rows on every key, which a rule opened on thousands of
+      messages would feel. The log only grows. The window's menu
+      item is off without a rules file and nothing in the window
+      makes one: that is F2
 
 ## R163: saved rules, the session's ground (done, unreleased; asked for 2026-12-28)
 

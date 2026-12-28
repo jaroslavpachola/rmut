@@ -451,23 +451,14 @@ impl Session {
         if self.deny_readonly() {
             return;
         }
-        let find = |s: &Session, p: &Proposal| {
-            s.msgs
-                .iter()
-                .position(|m| m.env.file.path == p.path)
-                .or_else(|| {
-                    p.msg_id.as_ref().and_then(|id| {
-                        s.msgs
-                            .iter()
-                            .position(|m| m.env.msg_id.as_ref() == Some(id))
-                    })
-                })
-        };
         let accepted: Vec<(usize, &Action)> = triage
             .proposals
             .iter()
             .filter(|p| p.accepted)
-            .filter_map(|p| find(self, p).map(|i| (i, &p.action)))
+            .filter_map(|p| {
+                self.find_message(&p.path, p.msg_id.as_deref())
+                    .map(|i| (i, &p.action))
+            })
             .collect();
         let marked: Vec<usize> = accepted
             .iter()

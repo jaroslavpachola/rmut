@@ -28,6 +28,7 @@ pub(crate) fn session_with(n: usize, config: Config) -> (tempfile::TempDir, Sess
     // Its own alias file, never the runner's (R143).
     if config.mail.alias_file.is_none() {
         config.mail.alias_file = Some(dir.path().join("aliases").display().to_string());
+        config.mail.rules_file = Some(dir.path().join("rules.toml").display().to_string());
     }
     let (session, _) = Session::open(dir.path(), config).unwrap();
     (dir, session)

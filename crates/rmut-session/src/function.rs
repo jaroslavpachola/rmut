@@ -142,6 +142,9 @@ rmut_core::named_enum! {
         /// Sent folder, as `rmut --learn-addresses` does, in the
         /// background.
         LearnAddresses => "learn-addresses", "learn the addresses Tab completes from your sent mail";
+        /// rmut's own: the saved rules (rules.toml) over the mailbox,
+        /// what each would do up for review.
+        RunRules => "run-rules", "run the saved rules over the mailbox, for review";
     }
 }
 
@@ -375,6 +378,7 @@ impl Session {
             CopyBody => return Outcome::Front(FrontOp::CopyBody),
             Triage => self.triage(),
             LearnAddresses => self.learn_in_background(false),
+            RunRules => self.run_rules(),
             Flag => self.mark_selected(tagged, "flag", |m| {
                 m.env.file.flags.flagged = !m.env.file.flags.flagged
             }),

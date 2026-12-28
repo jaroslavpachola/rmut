@@ -31,6 +31,12 @@ impl Matcher {
         }
     }
 
+    /// Whether the text compiled as a regular expression; when not,
+    /// [`Matcher::is_match`] looks for it as plain text.
+    pub fn is_regex(&self) -> bool {
+        self.re.is_some()
+    }
+
     /// The pattern text as written (for server-side IMAP search).
     pub fn raw(&self) -> &str {
         &self.raw
@@ -821,6 +827,56 @@ pub fn body_terms(patterns: &[Pattern]) -> Vec<String> {
     out
 }
 
+/// The first string argument that is not a regular expression, if
+/// any: such a term still matches, as plain text, which a search
+/// typed at a prompt can live with and a saved rule should not.
+pub fn bad_regex(patterns: &[Pattern]) -> Option<&str> {
+    fn walk(p: &Pattern) -> Option<&str> {
+        match p {
+            Pattern::All(terms) | Pattern::Any(terms) => terms.iter().find_map(walk),
+            Pattern::Not(term)
+            | Pattern::Thread(term)
+            | Pattern::Parent(term)
+            | Pattern::Child(term) => walk(term),
+            Pattern::From(m)
+            | Pattern::Subject(m)
+            | Pattern::Body(m)
+            | Pattern::To(m)
+            | Pattern::Cc(m)
+            | Pattern::Recipient(m)
+            | Pattern::Sender(m)
+            | Pattern::Header(m)
+            | Pattern::MessageId(m)
+            | Pattern::References(m)
+            | Pattern::Whole(m)
+            | Pattern::Label(m)
+            | Pattern::FromOrTo(m)
+            | Pattern::Default(m) => (!m.is_regex()).then_some(m.raw.as_str()),
+            Pattern::Read
+            | Pattern::Old
+            | Pattern::Replied
+            | Pattern::Subscribed
+            | Pattern::Collapsed
+            | Pattern::Unreferenced
+            | Pattern::Date { .. }
+            | Pattern::Received { .. }
+            | Pattern::Number { .. }
+            | Pattern::Size { .. }
+            | Pattern::Attachments { .. }
+            | Pattern::Duplicate
+            | Pattern::New
+            | Pattern::Flagged
+            | Pattern::Deleted
+            | Pattern::Unread
+            | Pattern::Tagged
+            | Pattern::ToMe
+            | Pattern::FromMe
+            | Pattern::ToList => None,
+        }
+    }
+    patterns.iter().find_map(walk)
+}
+
 /// Whether the pattern has a `~B` term anywhere: one no server
 /// search answers, so it reads each message's whole text from disk.
 pub fn mentions_whole(patterns: &[Pattern]) -> bool {
@@ -1481,5 +1537,14 @@ mod tests {
         assert!(!matches(&ok("~T"), &e, &[]));
         e.tagged = true;
         assert!(matches(&ok("~T"), &e, &[]));
+    }
+
+    #[test]
+    fn a_term_that_is_no_regex_is_found() {
+        let good = parse(r#"~f news@example\.com (~s "^\[ci\]" | !~b lunch)"#).unwrap();
+        assert_eq!(bad_regex(&good), None);
+        let bad = parse("~f jane ~(~s \"[ci\") ~U").unwrap();
+        assert_eq!(bad_regex(&bad), Some("[ci"));
+        assert_eq!(bad_regex(&parse("~N ~d <1w").unwrap()), None);
     }
 }

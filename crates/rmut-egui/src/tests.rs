@@ -24,6 +24,8 @@ fn open_here(
     if config.mail.alias_file.is_none() {
         config.mail.alias_file = Some(dir.join("aliases").display().to_string());
     }
+    // And no rules but the ones a test writes there.
+    config.mail.rules_file = Some(dir.join("rules.toml").display().to_string());
     Session::open(dir, config)
 }
 
@@ -3412,6 +3414,120 @@ fn triage_review_ticks_by_click_and_applies(look: &str, row: &str) {
         .map(|&i| gui.session.msgs[i].env.file.flags.flagged)
         .collect();
     assert_eq!(flagged, [false, true], "only m2's flag applied");
+}
+
+/// F1: Mailbox > Run rules… puts the rules' review up, in both looks:
+/// a row a rule with its count, a click unticks one, a double click
+/// shows a rule's messages, and Enter applies what is ticked as one
+/// undo step. With no rules file the item is off and says why.
+#[test]
+fn the_rules_review_ticks_by_click_and_applies() {
+    // A rule's row reads "News, move to …, 2 of 2" in the modern look
+    // and "[x] News …" in the classic one; a message's, its sender
+    // and subject.
+    for (look, news, other, message) in [
+        ("modern", "News, move to", "Other, flag", "news two"),
+        ("classic", "[x] News", "[x] Other", "news two"),
+    ] {
+        rules_review_ticks_by_click_and_applies(look, news, other, message);
+    }
+}
+
+fn rules_review_ticks_by_click_and_applies(look: &str, news: &str, other: &str, message: &str) {
+    use egui_kittest::kittest::NodeT as _;
+    use egui_kittest::kittest::Queryable as _;
+    let (dir, mut gui) = fixture(&["news one", "news two", "other"]);
+    gui.session.config.gui.look = Some(look.into());
+    let archive = dir.path().join("Archive");
+    let rules = dir.path().join("rules.toml");
+    let mut harness = egui_kittest::Harness::new_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(900.0, 500.0));
+    harness.run();
+    // No rules yet: the item is there, and off.
+    harness.get_by_label("Mailbox").click();
+    harness.run();
+    assert!(
+        harness
+            .get_by_label("Run rules…")
+            .accesskit_node()
+            .is_disabled(),
+        "{look}"
+    );
+    harness.key_press(eframe::egui::Key::Escape);
+    harness.run();
+    fs::write(
+        &rules,
+        format!(
+            "[[rules]]\nname = \"News\"\npattern = \"~s news\"\naction = \"move\"\nto = \"{}\"\n\
+             [[rules]]\nname = \"Other\"\npattern = \"~s other\"\naction = \"flag\"\n",
+            archive.display()
+        ),
+    )
+    .unwrap();
+    harness.get_by_label("Mailbox").click();
+    harness.run();
+    harness.get_by_label("Run rules…").click();
+    harness.run();
+    assert!(
+        matches!(harness.state().mode, Mode::Rules { .. }),
+        "{look}: the review is up"
+    );
+    assert!(
+        harness.query_all_by_label_contains(news).next().is_some(),
+        "{look}: the first rule's row"
+    );
+    // A click on the second rule unticks it.
+    harness
+        .query_all_by_label_contains(other)
+        .next()
+        .expect("the second rule's row")
+        .click();
+    harness.run();
+    {
+        let Mode::Rules { review } = &harness.state().mode else {
+            panic!("still reviewing");
+        };
+        assert_eq!(review.counts(), (3, 2), "{look}: the click unticked one");
+    }
+    // v opens the first rule on its messages; a click unticks one.
+    key(harness.state_mut(), KeyCode::Char('k'));
+    key(harness.state_mut(), KeyCode::Char('v'));
+    harness.run();
+    harness
+        .query_all_by_label_contains(message)
+        .next()
+        .expect("the rule's message row")
+        .click();
+    harness.run();
+    {
+        let Mode::Rules { review } = &harness.state().mode else {
+            panic!("still reviewing");
+        };
+        assert_eq!(review.counts(), (3, 1), "{look}: one message unticked");
+        assert_eq!(review.entries().len(), 4, "{look}: the rule is open");
+    }
+    key(harness.state_mut(), KeyCode::Enter);
+    let gui = harness.state_mut();
+    assert!(matches!(gui.mode, Mode::Index), "{look}");
+    let state = |gui: &Gui| -> Vec<(bool, bool)> {
+        gui.session
+            .visible
+            .iter()
+            .map(|&i| {
+                let m = &gui.session.msgs[i];
+                (m.env.file.flags.deleted, m.env.file.flags.flagged)
+            })
+            .collect()
+    };
+    assert_eq!(
+        state(gui),
+        [(true, false), (false, false), (false, false)],
+        "{look}: only the first news is to move"
+    );
+    assert!(!archive.exists(), "{look}: nothing moves before the sync");
+    // One undo takes it back.
+    press(gui, "z");
+    assert_eq!(state(gui), [(false, false); 3], "{look}");
 }
 
 /// One frame through a plain context, as the window runs it: what the

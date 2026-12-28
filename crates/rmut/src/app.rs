@@ -101,6 +101,11 @@ pub enum Mode {
     Triage {
         review: Box<rmut_front::triage::Review>,
     },
+    /// What a run of the saved rules would do, each rule to tick or
+    /// not before any of it is applied.
+    Rules {
+        review: Box<rmut_front::rules::Review>,
+    },
 }
 
 pub use rmut_front::prompt::{KeyKind, LineKind, Prompt};
@@ -184,6 +189,8 @@ pub struct App {
     /// A triage answer that came in while a menu or prompt was up:
     /// shown once the index or the pager is back.
     triage_waiting: Option<Box<rmut_session::Triage>>,
+    /// A run of the rules that came in the same way.
+    rules_waiting: Option<Box<rmut_session::RuleRun>>,
     /// `;` was pressed: the next flag operation applies to tagged messages.
     tag_next: bool,
     /// mutt's number entry: digits typed in the index, waiting for
@@ -259,6 +266,7 @@ impl App {
             pending_file_edit: None,
             pending_suspend: false,
             triage_waiting: None,
+            rules_waiting: None,
             tag_next: false,
             number_jump: Default::default(),
             esc: EscPrefix::default(),
@@ -372,6 +380,10 @@ impl App {
                 Request::EditFile(path) => self.pending_file_edit = Some(path),
                 Request::Triage(triage) => {
                     self.triage_waiting = Some(triage);
+                    self.show_triage_when_free();
+                }
+                Request::Rules(run) => {
+                    self.rules_waiting = Some(run);
                     self.show_triage_when_free();
                 }
                 Request::Command(cmd) => {
@@ -686,6 +698,7 @@ impl App {
             Mode::Urls { .. } => self.handle_urls_key(key),
             Mode::Files { .. } => self.handle_files_key(key, page),
             Mode::Triage { .. } => self.handle_triage_key(key, page),
+            Mode::Rules { .. } => self.handle_rules_key(key, page),
             Mode::Folders(_) => self.handle_folders_key(key),
         }
     }

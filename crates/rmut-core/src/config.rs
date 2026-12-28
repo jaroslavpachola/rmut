@@ -23,6 +23,7 @@
 //! poll_seconds = 5
 //! print = "lpr"
 //! triage_command = "claude -p"   # Alt+i: digest + proposed marks
+//! rules_file = "~/.config/rmut/rules.toml"   # the saved rules
 //!
 //! [index]
 //! format = "%4C %Z %-6d %-15.15L (%?l?%4l&%4c?) %s"
@@ -490,6 +491,11 @@ pub struct Mail {
     /// ~/.config/rmut/aliases, when unset.
     #[serde(skip_serializing_if = "is_default")]
     pub alias_file: Option<String>,
+    /// rmut's own: the file the saved rules are read from (see
+    /// [`crate::rules`]). `rules.toml` beside the config file when
+    /// unset.
+    #[serde(skip_serializing_if = "is_default")]
+    pub rules_file: Option<String>,
     /// rmut's own: keep a history of the addresses written to (To,
     /// Cc and Bcc of every message sent, never of mail received), for
     /// Tab at an address prompt to find them by any part of the name

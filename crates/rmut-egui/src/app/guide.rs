@@ -98,6 +98,7 @@ impl Gui {
             Mode::Edit { .. } | Mode::NvimEdit => "keys-editor",
             Mode::Files { .. } => "keys-files",
             Mode::Triage { .. } => "keys-triage",
+            Mode::Rules { .. } => "keys-rules",
             Mode::Guide { .. } => "about-help",
         }
         .to_string()

@@ -1,0 +1,112 @@
+# Rules that file your mail
+
+A rule is a pattern and what to do with the mail it matches: move it
+to a mailbox, delete it, flag it, mark it read, or label it. You write
+the rules once, and run them whenever the mailbox has filled up.
+Nothing changes until you have looked at what they would do and said
+yes. It is rmut's own; mutt has nothing like it.
+
+You would use rules for the mail that always goes the same way: a
+newsletter into its folder, build notices marked read, anything from
+your manager flagged.
+
+## Writing the rules {#writing}
+
+The rules live in a file of their own, `rules.toml`, beside your
+configuration (`~/.config/rmut/rules.toml`). Each rule is a table:
+
+```
+[[rules]]
+name = "News"
+pattern = "~f news@example\\.com"
+action = "move"
+to = "=News"
+
+[[rules]]
+name = "Build notices"
+pattern = '~s "^\[ci\]"'
+action = "read"
+
+[[rules]]
+name = "From Jane"
+pattern = "~f jane@example\\.com"
+action = "flag"
+```
+
+| Key | What it is |
+|---|---|
+| `name` | What the review calls the rule |
+| `pattern` | A pattern, as you type it at {key:limit} |
+| `action` | `move`, `delete`, `flag`, `read` or `label` |
+| `to` | For a move: the mailbox (`=name`, a path, or `imap:account/folder`) |
+| `label` | For a label: one word |
+| `on` | `false` keeps a rule without running it |
+
+The pattern is the same language the index's limit speaks, so the way
+to try a rule out is {key:limit} with its pattern: what you see is
+what the rule would take. The strings in a pattern are regular
+expressions, which is why the dot in an address is written `\\.`
+there. A string that is not a regular expression is refused in a
+rule, rather than looked for as plain text.
+
+## Running them {#running}
+
+1. Narrow the index first if you like: only the messages inside the
+   limit are looked at.
+2. Run `run-rules` ({key:run-rules}). In the window, Mailbox > Run
+   rules... does the same. It has no key until you bind one.
+3. The review comes up. When no rule finds anything to do, the
+   message line says so instead.
+
+{try:run-rules}
+
+## The review {#review}
+
+The review has a row for each rule that found something to do, with
+what it would do and to how many messages. Every row starts ticked.
+
+| Key | What it does |
+|---|---|
+| {kbd:t} | Untick (or tick) the row under the cursor and move on |
+| {kbd:v} | Show or hide a rule's messages, each with a tick of its own |
+| {kbd:a} | Flip every tick |
+| {kbd:Enter} | Apply what is ticked |
+| {kbd:q} | Discard everything; nothing changes |
+| {kbd:j}, {kbd:k}, {kbd:Space}, {kbd:-} | Move and page |
+
+In the window a click ticks or unticks a row, and a double click on a
+rule shows its messages.
+
+A rule that cannot run, because its pattern is wrong or its mailbox
+is one this mailbox cannot move to, is listed at the top with the
+reason. The other rules still run.
+
+## What happens to the mail {#applying}
+
+- **Marks add up.** A message two rules match is marked by both.
+- **A move or a deletion is the last rule a message meets.** Put the
+  rules that mark before the rules that file.
+- **Nothing leaves at once.** A deleted message gets the deleted
+  mark, and a moved one gets it too, with its mailbox remembered. It
+  goes when you sync with {key:sync}: a moved message to its
+  mailbox, not to the trash.
+- **Undo takes it all back.** What you applied is one step for
+  {key:undo}, until the sync. {key:undelete} takes a single message
+  out of its move.
+- **A rule proposes only what would change something**, so running
+  the rules twice does nothing the second time.
+
+A local mailbox moves to a local mailbox, and an IMAP mailbox to a
+folder of its own account, where the server does the moving. A label
+is written in local maildirs only.
+
+## What the rules did {#log}
+
+Every message a rule changed is written to `rules.log` in rmut's data
+directory (`~/.local/share/rmut/rules.log`): when, the rule, what it
+did, the sender, the subject and the Message-ID. Look there when you
+wonder where a message went.
+
+See also: [the review's keys](keys-rules),
+[the RULES reference](ref-rules), [patterns](ref-patterns),
+[undo](howto-undo), [deleting](howto-deleting).

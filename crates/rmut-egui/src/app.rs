@@ -141,6 +141,11 @@ pub enum Mode {
     Triage {
         review: Box<rmut_front::triage::Review>,
     },
+    /// What a run of the saved rules would do, each rule to tick or
+    /// not before any of it is applied.
+    Rules {
+        review: Box<rmut_front::rules::Review>,
+    },
 }
 
 /// One inline-drawable image: its loader URI and decoded bytes.
@@ -294,6 +299,8 @@ pub struct Gui {
     /// A triage answer that came in while a menu or prompt was up:
     /// shown once the index or the pager is back.
     triage_waiting: Option<Box<rmut_session::Triage>>,
+    /// A run of the rules that came in the same way.
+    rules_waiting: Option<Box<rmut_session::RuleRun>>,
     /// The zoom factor as last saved, so a change is written once.
     last_zoom: f32,
     /// Which notice the last desktop notification was for (its count).
@@ -408,6 +415,7 @@ impl Gui {
             last_file_dir: None,
             chooser: None,
             triage_waiting: None,
+            rules_waiting: None,
             last_zoom: saved_zoom().unwrap_or(1.0),
             editor: None,
             viewers: Vec::new(),
@@ -653,6 +661,30 @@ impl Gui {
             self.mode = Mode::Triage {
                 review: Box::new(rmut_front::triage::Review::new(*triage)),
             };
+        } else if let Some(run) = self.rules_waiting.take() {
+            self.mode = Mode::Rules {
+                review: Box::new(rmut_front::rules::Review::new(*run)),
+            };
+        }
+    }
+
+    fn handle_rules_key(&mut self, key: KeyEvent) {
+        let page = self.view_size.rows;
+        let Mode::Rules { review } = &mut self.mode else {
+            return;
+        };
+        match review.key(&key, page) {
+            rmut_front::rules::Step::Stay => {}
+            rmut_front::rules::Step::Close => {
+                self.mode = Mode::Index;
+                self.note("rules discarded");
+            }
+            rmut_front::rules::Step::Apply => {
+                let Mode::Rules { review } = std::mem::replace(&mut self.mode, Mode::Index) else {
+                    return;
+                };
+                self.session.apply_rules(&review.run);
+            }
         }
     }
 
@@ -739,6 +771,7 @@ impl Gui {
                 // it gets out of the way instead.
                 Request::Suspend => self.minimize = true,
                 Request::Triage(triage) => self.triage_waiting = Some(triage),
+                Request::Rules(run) => self.rules_waiting = Some(run),
             }
         }
         self.show_triage_when_free();
@@ -1341,6 +1374,7 @@ impl Gui {
             Mode::Urls { .. } => self.handle_urls_key(key),
             Mode::Files { .. } => self.handle_files_key(key),
             Mode::Triage { .. } => self.handle_triage_key(key),
+            Mode::Rules { .. } => self.handle_rules_key(key),
             Mode::Image { .. } => {
                 if matches!(
                     key.code,

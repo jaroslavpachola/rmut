@@ -604,7 +604,10 @@ review; see
 next\-unread\-mailbox opens the next configured mailbox holding new
 mail; purge\-message deletes past the trash; error\-history shows the
 recent errors ($error_history of them); what\-key names every key
-until Ctrl+G. Bind them by name, or run them with :exec.
+until Ctrl+G; run\-rules runs the saved rules over the mailbox and
+puts what they would do up for review (see
+.BR RULES ).
+Bind them by name, or run them with :exec.
 .B urls
 lists the selected message's links, as it does in the pager (Ctrl+B
 there); in the index it has no key, Ctrl+B being page\-up.
@@ -1001,6 +1004,94 @@ and tag are one undo step. A label rewrites the message, so like
 edit\-label it applies to local maildirs only. Any other @ line is
 listed as ignored: nothing can delete, move or send, since the mail
 is untrusted input to the model.
+.SH RULES
+A rule is a pattern and what to do with the mail it matches: move it
+to a mailbox, delete it, flag it, mark it read, or label it. The rules
+are kept in a file of their own,
+.I rules.toml
+beside the configuration (or where
+.B [mail] rules_file
+says), a table each, in the order they run:
+.PP
+.nf
+.RS
+[[rules]]
+name = "News"
+pattern = "~f news@example\\\\.com"
+action = "move"
+to = "=News"
+
+[[rules]]
+name = "Build notices"
+pattern = '~s "^\\[ci\\]"'
+action = "read"
+
+[[rules]]
+name = "From Jane"
+pattern = "~f jane@example\\\\.com"
+action = "flag"
+.RE
+.fi
+.PP
+.B name
+is what the review calls the rule.
+.B pattern
+is a limit pattern, as typed at l (see
+.BR PATTERNS ),
+so limiting to it shows what the rule would take; a string in it that
+is not a regular expression is refused, rather than looked for as
+plain text as a search does.
+.B action
+is move (with
+.BR to ,
+a mailbox: =name under folder, a path, or imap:account/folder),
+delete, flag, read, or label (with
+.BR label ,
+one word).
+.B on = false
+keeps a rule without running it.
+.PP
+run\-rules (unbound; :exec run\-rules, or Mailbox > Run rules... in
+the window) runs every rule that is on over the open mailbox, inside
+the limit, and changes nothing: what each rule would do comes up for
+review, a row a rule, every one ticked.
+.B t
+unticks (or ticks) the row under the cursor and moves on,
+.B v
+shows a rule's messages, each with a tick of its own,
+.B a
+flips them all,
+.B Enter
+applies what is ticked,
+.B q
+discards everything; j, k, Space and \- move and page. In the window
+a click ticks a row and a double click opens a rule.
+.PP
+Marks add up: a message two rules match is marked by both. The first
+rule that moves or deletes a message is the last one it meets. A rule
+proposes only what would change something, so a second run has
+nothing to do, and a message already marked deleted is left alone.
+The patterns see the mailbox as it stands, not as an earlier rule of
+the same run would leave it.
+.PP
+What is applied is one undo step. A deletion is the deleted mark, and
+a move waits beside it: the message shows as deleted until the
+mailbox is synced with $, when it goes to its mailbox (not to trash)
+and leaves this one. Until then undo and undelete take it back. A
+local mailbox moves to a local mailbox, an IMAP mailbox to a folder
+of its own account, where the server moves it; a folder that does not
+exist, or any other failure, moves nothing and purges nothing.
+flag_safe keeps a flagged message from a rule's deletion or move as
+from any other. A label is written in local maildirs only, as
+edit\-label is. A body pattern asks the server on IMAP, or fetches
+the bodies the cache holds as headers only, so no message is missed.
+.PP
+A rule that cannot run (a bad pattern, a move with nowhere to go) is
+listed above the others, and the rest still run. Every message a
+rule changed is written to
+.I rules.log
+in rmut's data directory: when, the rule, what it did, the sender,
+the subject and the Message\-ID, tab\-separated.
 .SH ENTER\-COMMAND
 .B :
 opens a command prompt (the line editor, with its own history) and
@@ -1335,6 +1426,11 @@ stdin, for a digest and proposed marks, e.g. "claude \-p", "llm" or
 .B triage_limit
 At most this many visible messages, from the top, go to
 triage_command (100).
+.TP
+.B rules_file
+rmut's own, in [mail]: the file run\-rules reads the saved rules
+from, rules.toml beside the configuration when unset; see
+.BR RULES .
 .TP
 .B display_filter
 mutt's $display_filter: a shell command the pager's body goes through
@@ -2189,6 +2285,20 @@ The address history
 one address a line, tab-separated: the address, the name, the times
 written to and the last time (Unix seconds); readable by you alone,
 replaced whole. Delete a line to forget an address.
+.TP
+.I ~/.config/rmut/rules.toml
+The saved rules
+.RB ( "[mail] rules_file"
+overrides; beside the configuration, wherever
+.B $RMUT_CONFIG
+puts it); see
+.BR RULES .
+.TP
+.I ~/.local/share/rmut/rules.log
+What the rules did, a line a message, newest last
+.RB ( $XDG_DATA_HOME /rmut/rules.log);
+readable by you alone. It only grows: delete it when it is no longer
+wanted.
 .TP
 .I ~/.mailcap
 Where an auto_view type with an empty [filters] command gets one

@@ -27,6 +27,7 @@ pub const RMUT: Manual = Manual {
         ("MAILBOXES", "Mailboxes"),
         ("KEYS", "Keys in detail"),
         ("TRIAGE", "Triage"),
+        ("RULES", "Rules"),
         ("ENTER\\-COMMAND", "Commands at the : prompt"),
         ("PATTERNS", "Patterns"),
         ("CONFIGURATION", "Settings"),

@@ -205,7 +205,7 @@ jumps back to the message), Esc+L list-action (the message's List-*
 headers: help, post, subscribe, unsubscribe, archives, owner; mailto:
 ones compose), Alt+i triage (see **Triage** below), and, unbound as in mutt but bindable by name,
 `next-unread-mailbox`, `purge-message` (delete past the trash),
-`error-history` and `what-key`, `:` run a config command (see **Enter-command**
+`error-history`, `what-key` and `run-rules` (see **Rules** below), `:` run a config command (see **Enter-command**
 below), `q` quit (asks "Quit rmut?" first unless `quit =
 "yes"`, then writes changes, asking before purging deletions), `x` abort without saving. Leaving a mailbox
 ages unread new mail to old (`O`), mutt's mark_old.
@@ -944,6 +944,47 @@ For a digest made outside rmut (a cron job, a longer prompt, a
 pipeline of your own), `rmut --export` writes the matching messages
 whole; see Command line.
 
+
+## Rules
+
+A rule is a pattern and what to do with the mail it matches: move it
+to a mailbox, delete it, flag it, mark it read or label it. The rules
+live in `rules.toml` beside the config (or where `rules_file` under
+`[mail]` says), in the order they run:
+
+```toml
+[[rules]]
+name = "News"
+pattern = "~f news@example\\.com"
+action = "move"            # move, delete, flag, read or label
+to = "=News"               # a move's mailbox; label = "word" for a label
+
+[[rules]]
+name = "Build notices"
+pattern = '~s "^\[ci\]"'
+action = "read"
+```
+
+`run-rules` (unbound: `:exec run-rules`, a key of your own, or
+Mailbox → Run rules… in the window) runs them over the open mailbox,
+inside the limit, and changes nothing: a review lists each rule that
+found something to do, with what it would do and to how many
+messages, every row ticked. `t` (or a click) unticks one, `v` (or a
+double click) opens a rule on its messages, each with a tick of its
+own, `a` flips them all, Enter applies what is ticked, `q` discards
+the lot.
+
+Marks add up; the first rule that moves or deletes a message is the
+last one it meets. What is applied is one undo step (`z`). A deletion
+is the deleted mark, and a move waits beside it: the message shows as
+deleted until `$`, when it goes to its mailbox (not to the trash). A
+local mailbox moves to a local mailbox, an IMAP mailbox to a folder of
+its own account, where the server moves it. The pattern is a limit
+pattern, so `l` with it shows what a rule would take; a string in it
+that is not a regular expression is refused. A rule that cannot run
+is listed above the others, which still run, and every message a rule
+changed is written to `rules.log` in rmut's data directory.
+
 ## Undo
 
 `z` walks back the last change to your messages: a delete or
@@ -1101,6 +1142,8 @@ forward = "inline"           # or "attach" (original as message/rfc822)
 query_command = "khard email --parsable %s"   # Tab completion lookup
 triage_command = "claude -p" # Alt+i: digest + proposed marks (see Triage)
 triage_limit = 100           # at most this many messages go to it
+rules_file = "~/.config/rmut/rules.toml"  # the saved rules (see Rules);
+                             # this is where they are when unset
 trash = "~/Maildir/.Trash"   # purged mail moves here (mutt's $trash;
                              # imap:acct/Trash for IMAP mailboxes);
                              # purging inside it deletes for real

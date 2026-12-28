@@ -470,6 +470,7 @@ impl Session {
             Again::Bounce { to, tagged } => self.bounce_current(&to, tagged),
             Again::ExtractKeys { tagged } => self.extract_keys(tagged),
             Again::Triage => self.triage(),
+            Again::RunRules => self.run_rules(),
             Again::Function(function) => match self.run_function(function, false, 0) {
                 Outcome::Done => {}
                 Outcome::Ask(ask) => self.requests.push_back(Request::Ask(ask)),

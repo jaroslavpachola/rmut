@@ -38,6 +38,7 @@ mod network;
 mod outbox;
 mod postponed;
 mod reading;
+mod rules;
 mod send;
 mod sync;
 #[cfg(any(test, feature = "testing"))]
@@ -52,6 +53,7 @@ pub use commands::CommandRun;
 pub use folders::FolderOp;
 pub use function::{FrontOp, Function, Outcome, PageSpot, SidebarOp};
 pub use learn::Learned;
+pub use rules::{RuleGroup, RuleHit, RuleRun};
 pub use triage::{Action as TriageAction, Proposal, Triage};
 pub use worker::{Done, Facts, Imap, Job, Manage};
 
@@ -594,6 +596,8 @@ enum Again {
     },
     /// The visible messages, for `$triage_command`.
     Triage,
+    /// The saved rules, whose body patterns had to read the mail.
+    RunRules,
     /// An index function that reads the selected message (urls,
     /// copy-body, resend, edit, list-action): run again, and what it
     /// hands back goes to the front as a request.
@@ -618,7 +622,7 @@ impl Again {
     /// message only reads it, so the screen stays free to move on (to
     /// switch mailbox, to write a message) while a slow body comes;
     /// triage reads every visible message, and its answer has a screen
-    /// of its own.
+    /// of its own, as a run of the rules has.
     fn holds(&self) -> bool {
         match self {
             Again::Copy { .. }
@@ -628,7 +632,7 @@ impl Again {
             | Again::ExtractKeys { .. }
             | Again::Function(_)
             | Again::Compose { .. } => true,
-            Again::View | Again::Triage => false,
+            Again::View | Again::Triage | Again::RunRules => false,
         }
     }
 }

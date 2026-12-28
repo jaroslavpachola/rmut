@@ -62,8 +62,12 @@ screen) <- `rmut-front` (keys, keymap, pager logic; draws nothing) <-
   the unwrap lint, the code guide checked again, an audit of the
   window's rendered tests) done (2.52.1); R161 (the menus copy what
   the mouse selected, as lines) done (2.52.2); R162 (a Sent folder
-  names who the mail went to, mutt's `make_from`) done (2.52.3). No
-  round is queued:
+  names who the mail went to, mutt's `make_from`) done (2.52.3).
+  **Saved rules** (proposed 2026-12-28, F0 to F5 in the plan, each
+  picked up only as asked): F0 as R163 (the session's ground: marks
+  on a given message, a move that waits for the sync) and F1 as R164
+  (`rules.toml`, `run-rules`, a review grouped by rule) done,
+  unreleased. No round is queued:
   bugs and paper cuts from daily use come first, then whatever the
   plan's "Still open" list holds.
 - `docs/rmut.1`, `docs/rmut-egui.1` - the man pages; a new option or

@@ -248,6 +248,11 @@ const WRITTEN: &[(&str, Section, &str)] = &[
         include_str!("../guide/howto-triage.md"),
     ),
     (
+        "howto-rules",
+        Section::HowTo,
+        include_str!("../guide/howto-rules.md"),
+    ),
+    (
         "howto-keys",
         Section::HowTo,
         include_str!("../guide/howto-keys.md"),
@@ -974,6 +979,7 @@ mod tests {
             "folders",
             "files",
             "triage",
+            "rules",
             "editor",
         ] {
             screens.push(Screen {

@@ -25,8 +25,9 @@ impl App {
         self.mode = Mode::Help { lines, scroll: 0 };
     }
 
-    /// The triage review, once nothing else is in its way: over the
-    /// index or a message, never over a menu or a prompt.
+    /// The triage review, or the rules', once nothing else is in its
+    /// way: over the index or a message, never over a menu or a
+    /// prompt.
     pub(super) fn show_triage_when_free(&mut self) {
         if self.prompt.is_some() || !matches!(self.mode, Mode::Index | Mode::Pager(_)) {
             return;
@@ -35,6 +36,29 @@ impl App {
             self.mode = Mode::Triage {
                 review: Box::new(rmut_front::triage::Review::new(*triage)),
             };
+        } else if let Some(run) = self.rules_waiting.take() {
+            self.mode = Mode::Rules {
+                review: Box::new(rmut_front::rules::Review::new(*run)),
+            };
+        }
+    }
+
+    pub(super) fn handle_rules_key(&mut self, key: KeyEvent, page: usize) {
+        let Mode::Rules { review } = &mut self.mode else {
+            return;
+        };
+        match review.key(&key, page) {
+            rmut_front::rules::Step::Stay => {}
+            rmut_front::rules::Step::Close => {
+                self.mode = Mode::Index;
+                self.note("rules discarded");
+            }
+            rmut_front::rules::Step::Apply => {
+                let Mode::Rules { review } = mem::replace(&mut self.mode, Mode::Index) else {
+                    return;
+                };
+                self.session.apply_rules(&review.run);
+            }
         }
     }
 

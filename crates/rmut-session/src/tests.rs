@@ -165,6 +165,8 @@ fn open_here(
 ) -> anyhow::Result<(Session, Vec<String>)> {
     config.cache_dir = Some(dir.join(".rmut-cache"));
     config.data_dir = Some(dir.join(".rmut-data"));
+    // No rules but the ones a test writes into the mailbox.
+    config.mail.rules_file = Some(dir.join("rules.toml").display().to_string());
     Session::open(dir, config)
 }
 
@@ -6126,4 +6128,291 @@ fn a_saved_message_is_not_filed_in_the_trash_too() {
         ["deleted"],
         "the saved one is not here"
     );
+}
+
+/// A mailbox with a rules file beside it.
+fn with_rules(subjects: &[&str], rules: &str) -> Fixture {
+    let mut f = Fixture::new(subjects);
+    let path = f.session.dir.join("rules.toml");
+    fs::write(&path, rules).unwrap();
+    f.session.config.mail.rules_file = Some(path.display().to_string());
+    f
+}
+
+/// The review a run of the rules asked for.
+fn rules_review(f: &mut Fixture) -> crate::RuleRun {
+    f.session.run_function(Function::RunRules, false, 10);
+    match f.session.take_request() {
+        Some(crate::Request::Rules(run)) => *run,
+        Some(_) => panic!("another request"),
+        None => panic!("no review asked for: {}", f.log.last_text()),
+    }
+}
+
+fn group_sizes(run: &crate::RuleRun) -> Vec<(String, usize)> {
+    run.groups
+        .iter()
+        .map(|g| (g.rule.clone(), g.hits.len()))
+        .collect()
+}
+
+/// F1: the rules run in the file's order over the mailbox; marks add
+/// up and the first move or delete ends the rules for a message; a
+/// rule that is off does not run and one that cannot is said. Nothing
+/// changes until the review is applied, what was unticked is left
+/// out, one undo takes a run back, and the purge carries it out.
+#[test]
+fn rules_run_in_order_and_apply_what_was_ticked() {
+    let mut f = with_rules(
+        &["news one", "news two", "ci build", "jane lunch", "plain"],
+        "",
+    );
+    let archive = f.session.dir.join("Archive");
+    let here = f.session.dir.display().to_string();
+    fs::write(
+        f.session.dir.join("rules.toml"),
+        format!(
+            r#"
+[[rules]]
+name = "Seen"
+pattern = "~s news"
+action = "read"
+
+[[rules]]
+name = "News"
+pattern = "~s news"
+action = "move"
+to = "{}"
+
+[[rules]]
+name = "After the move"
+pattern = "~s news"
+action = "flag"
+
+[[rules]]
+name = "CI"
+pattern = '~s "^ci"'
+action = "delete"
+
+[[rules]]
+name = "Jane"
+pattern = "~s jane"
+action = "flag"
+
+[[rules]]
+name = "Off"
+pattern = "~A"
+action = "delete"
+on = false
+
+[[rules]]
+name = "Bad"
+pattern = '~s "[ci"'
+action = "flag"
+
+[[rules]]
+name = "Self"
+pattern = "~A"
+action = "move"
+to = "{here}"
+"#,
+            archive.display()
+        ),
+    )
+    .unwrap();
+    f.select("plain");
+    let mut run = rules_review(&mut f);
+    assert_eq!(
+        group_sizes(&run),
+        [
+            ("Seen".to_string(), 2),
+            ("News".to_string(), 2),
+            ("CI".to_string(), 1),
+            ("Jane".to_string(), 1),
+        ],
+        "the move ended the news before the rule after it"
+    );
+    assert_eq!(run.problems.len(), 2, "{:?}", run.problems);
+    assert!(run.problems[0].starts_with("Bad: \"[ci\" is not a regular expression"));
+    assert!(run.problems[1].starts_with("Self: ") && run.problems[1].contains("open mailbox"));
+    assert_eq!(run.groups[1].hits[0].subject, "news one");
+    assert!(run.groups[1].hits[0].from.contains("Sender 0"));
+    // Nothing has changed yet, and the view is as it was.
+    assert_eq!(f.session.pending_count(), 0);
+    assert_eq!(f.session.sel, 4);
+    // "news two" stays: unticked under the move.
+    run.groups[1].hits[1].accepted = false;
+    f.session.apply_rules(&run);
+    assert!(
+        f.log
+            .said("rules: 1 to move, 1 deleted, 1 flagged, 2 marked read; $ carries it out"),
+        "{}",
+        f.log.last_text()
+    );
+    assert!(f.is_deleted("news one") && f.is_deleted("ci build"));
+    assert!(!f.is_deleted("news two"));
+    let two = index_of(&f, "news two");
+    assert!(
+        f.session.msgs[two].env.file.flags.seen,
+        "the mark before the move"
+    );
+    assert!(
+        f.session.msgs[index_of(&f, "jane lunch")]
+            .env
+            .file
+            .flags
+            .flagged
+    );
+    assert!(f.session.msgs[index_of(&f, "news one")].refile.is_some());
+    // The log names every message a rule touched.
+    let log = fs::read_to_string(f.session.rules_log_path()).unwrap();
+    assert_eq!(log.lines().count(), 5, "{log}");
+    assert!(log.contains("\tNews\tmove to ") && log.contains("\tnews one\t<m0@example.com>"));
+    assert!(log.contains("\tCI\tdelete\t") && log.contains("\tSeen\tmark read\t"));
+    // One undo takes the whole run back.
+    f.session.undo_last();
+    assert!(f.log.said("undone: rules"), "{}", f.log.last_text());
+    assert_eq!(f.session.pending_count(), 0);
+    assert!(!f.session.msgs[two].env.file.flags.seen);
+    // Applied whole and purged, the mail is where the rules put it.
+    let run = rules_review(&mut f);
+    f.session.apply_rules(&run);
+    f.session.sync(true);
+    assert_eq!(f.subjects(), ["jane lunch", "plain"]);
+    assert_eq!(subjects_in(&archive), ["news one", "news two"]);
+    // Nothing is left to do, and the rules that cannot run are said.
+    f.session.run_function(Function::RunRules, false, 10);
+    assert!(f.session.take_request().is_none());
+    assert!(f.log.said("rules: Bad: "), "{}", f.log.last_text());
+}
+
+/// F1: a rule proposes only what would change something, a run with
+/// nothing to do says so, and the limit bounds what a rule sees.
+#[test]
+fn rules_propose_only_what_changes_inside_the_limit() {
+    let mut f = with_rules(
+        &["news one", "news two", "other"],
+        "[[rules]]\nname = \"Flag news\"\npattern = \"~s news\"\naction = \"flag\"\n",
+    );
+    let one = index_of(&f, "news one");
+    assert!(f.session.set_mark(one, &crate::Mark::Flag));
+    let run = rules_review(&mut f);
+    assert_eq!(group_sizes(&run), [("Flag news".to_string(), 1)]);
+    assert_eq!(run.groups[0].hits[0].subject, "news two");
+    f.session
+        .set_quick_limit(Some("~s one | ~s other"))
+        .unwrap();
+    f.session.run_function(Function::RunRules, false, 10);
+    assert!(f.session.take_request().is_none(), "news two is outside");
+    assert!(
+        f.log.said("rules: nothing to do (1 rule(s) run)"),
+        "{}",
+        f.log.last_text()
+    );
+}
+
+/// F1: a deletion under $flag_safe is not proposed for a flagged
+/// message, nor for one an earlier rule of the run flags.
+#[test]
+fn rules_respect_flag_safe() {
+    let mut config = Config::default();
+    config.mail.flag_safe = true;
+    let mut f = Fixture::with_config(&["keep me", "junk"], config);
+    let path = f.session.dir.join("rules.toml");
+    fs::write(
+        &path,
+        "[[rules]]\nname = \"Keep\"\npattern = \"~s keep\"\naction = \"flag\"\n\
+         [[rules]]\nname = \"Sweep\"\npattern = \"~A\"\naction = \"delete\"\n",
+    )
+    .unwrap();
+    f.session.config.mail.rules_file = Some(path.display().to_string());
+    let run = rules_review(&mut f);
+    assert_eq!(
+        group_sizes(&run),
+        [("Keep".to_string(), 1), ("Sweep".to_string(), 1)]
+    );
+    assert_eq!(run.groups[1].hits[0].subject, "junk");
+}
+
+/// F1: a label rule writes X-Label in a local maildir.
+#[test]
+fn a_label_rule_writes_the_label() {
+    let mut f = with_rules(
+        &["news one", "other"],
+        "[[rules]]\nname = \"Tag news\"\npattern = \"~s news\"\naction = \"label\"\nlabel = \"news\"\n",
+    );
+    let run = rules_review(&mut f);
+    f.session.apply_rules(&run);
+    assert!(f.log.said("rules: 1 labelled"), "{}", f.log.last_text());
+    let one = index_of(&f, "news one");
+    assert_eq!(f.session.msgs[one].env.label.as_deref(), Some("news"));
+    // Labelled already, there is nothing to propose.
+    f.session.run_function(Function::RunRules, false, 10);
+    assert!(f.session.take_request().is_none());
+}
+
+/// F1: what is wrong with the rules file is said, and nothing runs:
+/// no file, a file that is not TOML, a mailbox open read-only.
+#[test]
+fn rules_say_what_is_missing() {
+    let mut f = Fixture::new(&["one"]);
+    let path = f.session.dir.join("rules.toml");
+    f.session.config.mail.rules_file = Some(path.display().to_string());
+    f.session.run_function(Function::RunRules, false, 10);
+    assert!(f.log.said("no rules in "), "{}", f.log.last_text());
+    fs::write(&path, "[[rules]]\nname = \n").unwrap();
+    f.session.run_function(Function::RunRules, false, 10);
+    assert!(f.log.said("rules: ") && f.log.said("rules.toml"));
+    assert!(f.session.take_request().is_none());
+    fs::write(
+        &path,
+        "[[rules]]\nname = \"x\"\npattern = \"~A\"\naction = \"flag\"\n",
+    )
+    .unwrap();
+    f.session.set_read_only_session(true);
+    f.session.run_function(Function::RunRules, false, 10);
+    assert!(f.log.said("read-only"), "{}", f.log.last_text());
+    assert!(f.session.take_request().is_none());
+}
+
+/// F1: on IMAP a plain body term is the server's to answer before
+/// the rules run, a move names a folder of the account, and a label
+/// rule is said to be for local maildirs.
+#[test]
+fn rules_on_imap_ask_the_server_about_the_body() {
+    let (mut f, asked, answer) = imap_with_trash(&["zero", "lunch plans", "two"]);
+    let path = f.session.dir.join("rules.toml");
+    fs::write(
+        &path,
+        "[[rules]]\nname = \"Lunch\"\npattern = \"~b lunch\"\naction = \"move\"\nto = \"imap:test/Food\"\n\
+         [[rules]]\nname = \"Tag\"\npattern = \"~A\"\naction = \"label\"\nlabel = \"x\"\n",
+    )
+    .unwrap();
+    f.session.config.mail.rules_file = Some(path.display().to_string());
+    f.session.run_function(Function::RunRules, false, 10);
+    assert!(f.session.take_request().is_none(), "the server first");
+    match asked.try_recv() {
+        Ok(crate::Job::SearchBody(term)) => assert_eq!(term, "lunch"),
+        _ => panic!("no body search"),
+    }
+    // The second message's UID, as its cache file is named.
+    answer.send(Ok(crate::Done::Uids(vec![1]))).unwrap();
+    f.session.poll_network();
+    let run = match f.session.take_request() {
+        Some(crate::Request::Rules(run)) => *run,
+        _ => panic!("no review after the search: {}", f.log.last_text()),
+    };
+    assert_eq!(group_sizes(&run), [("Lunch".to_string(), 1)]);
+    assert_eq!(run.groups[0].hits[0].subject, "lunch plans");
+    assert_eq!(run.groups[0].target.as_deref(), Some("imap:test/Food"));
+    assert_eq!(run.problems.len(), 1);
+    assert!(run.problems[0].starts_with("Tag: a label is written in local maildirs only"));
+    f.session.apply_rules(&run);
+    assert_eq!(
+        f.session.msgs[index_of(&f, "lunch plans")]
+            .refile
+            .as_deref(),
+        Some("imap:test/Food")
+    );
+    f.session.backend = crate::Backend::Maildir;
 }

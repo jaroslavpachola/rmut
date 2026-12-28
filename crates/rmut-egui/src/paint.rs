@@ -299,6 +299,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                 Mode::Urls { .. } => URLS_HELP,
                 Mode::Files { .. } => FILES_HELP,
                 Mode::Triage { .. } => rmut_front::triage::HELP,
+                Mode::Rules { .. } => rmut_front::rules::HELP,
             };
             if look.modern {
                 if let Some(keys) = crate::chrome::hint_strip(ui, &look, help, size) {
@@ -379,6 +380,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                 width,
             ),
             Mode::Triage { review } => review.status(),
+            Mode::Rules { review } => review.status(),
             Mode::Files { browser, .. } => match browser.tagged_count() {
                 0 => format!(
                     "---rmut: {} [Files:{}]",
@@ -529,6 +531,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                         | Mode::Files { .. }
                         | Mode::Folders(_)
                         | Mode::Triage { .. }
+                        | Mode::Rules { .. }
                 );
             let page_row = match (
                 matches!(gui.mode, Mode::Index) && crate::rows::structured(gui, &look),
@@ -587,6 +590,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                     });
                 }
                 Mode::Triage { .. } => draw_triage(gui, ui, rows, width, size),
+                Mode::Rules { .. } => draw_rules(gui, ui, rows, width, size),
                 Mode::Files { .. } => draw_files(gui, ui, rows, size),
                 Mode::Folders(_) => draw_folders(gui, ui, rows, size),
             }
@@ -1505,6 +1509,138 @@ fn draw_triage(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size
     }
 }
 
+/// The review of a run of the rules: what could not run, then the
+/// rules to tick and, under an opened one, its messages.
+fn draw_rules(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size: f32) {
+    use crate::look::icon;
+    use rmut_front::rules::{Entry, Line as Row, Tick};
+    let Mode::Rules { review } = &gui.mode else {
+        return;
+    };
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let look = LOOK.with(|l| l.get());
+    if look.modern {
+        let (all, ticked) = review.counts();
+        crate::lists::heading(
+            ui,
+            &look,
+            size,
+            icon::FILTER,
+            "Rules",
+            &format!("{ticked} of {all} messages ticked"),
+        );
+    }
+    let shown: Vec<Row> = review
+        .lines()
+        .into_iter()
+        .skip(review.top)
+        .take(rows)
+        .collect();
+    // A click on a row ticks or unticks it; a double click on a rule
+    // shows or hides its messages (the two clicks' ticks cancel).
+    let mut clicked = None;
+    let mut opened = None;
+    for row in shown {
+        if look.modern {
+            match row {
+                Row::Text(text) | Row::Heading(text) if text.is_empty() => {
+                    ui.add_space(crate::lists::row_height(size));
+                }
+                Row::Text(text) => {
+                    text_line(ui, size, RichText::new(text).color(look.text));
+                }
+                Row::Heading(text) => {
+                    text_line(ui, size, RichText::new(text).color(look.accent).strong());
+                }
+                Row::Item {
+                    index, selected, ..
+                } => {
+                    let Some(entry) = review.row(index) else {
+                        continue;
+                    };
+                    let tick = match entry.tick {
+                        Tick::All => (icon::CHECK_SQUARE, look.accent),
+                        Tick::Some => (icon::CHECK_SQUARE, look.weak),
+                        Tick::None => (icon::SQUARE, look.weak),
+                    };
+                    let is_rule = matches!(entry.entry, Entry::Rule(_));
+                    let trailing = match (is_rule, entry.tick) {
+                        (true, _) => entry.count.as_str(),
+                        (false, Tick::None) => "",
+                        (false, _) => "ticked",
+                    };
+                    let response = crate::lists::item(
+                        ui,
+                        &look,
+                        size,
+                        &crate::lists::Item {
+                            icon: Some(tick),
+                            title: &entry.title,
+                            strong: is_rule,
+                            detail: &entry.detail,
+                            trailing,
+                            selected,
+                            indent: usize::from(!is_rule),
+                            ..Default::default()
+                        },
+                    );
+                    if response.double_clicked() && is_rule {
+                        opened = Some(index);
+                    } else if response.clicked() {
+                        clicked = Some(index);
+                    }
+                }
+            }
+            continue;
+        }
+        let (text, style, item) = match row {
+            Row::Text(text) => (text, Style::new(), None),
+            Row::Heading(text) => (text, Style::new().bold(), None),
+            Row::Item {
+                index,
+                selected,
+                text,
+            } => {
+                let style = match selected {
+                    true => Style::new().reversed(),
+                    false => Style::new(),
+                };
+                (format!("{text:<width$}"), style, Some(index))
+            }
+        };
+        let mut job = LayoutJob::default();
+        job.append(
+            if text.is_empty() { " " } else { &text },
+            0.0,
+            format(style, size),
+        );
+        let label = egui::Label::new(job).extend().selectable(false);
+        match item {
+            Some(index) => {
+                let response = ui.add(label.sense(egui::Sense::click()));
+                hover(ui, &response);
+                if response.double_clicked() {
+                    opened = Some(index);
+                } else if response.clicked() {
+                    clicked = Some(index);
+                }
+            }
+            None => {
+                ui.add(label);
+            }
+        }
+    }
+    if let Mode::Rules { review } = &mut gui.mode {
+        if let Some(index) = opened {
+            // The double click's first click ticked the row: back.
+            review.toggle(index);
+            review.open_or_close(index);
+        } else if let Some(index) = clicked {
+            review.toggle(index);
+        }
+    }
+}
+
 /// One line of the triage digest, a list row tall, from the left.
 fn text_line(ui: &mut egui::Ui, size: f32, text: RichText) {
     ui.allocate_ui_with_layout(
@@ -2062,6 +2198,7 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
     let mut prefs = false;
     let mut choose = false;
     let mut learn = false;
+    let mut run_rules = false;
     let mut guide = false;
     let mut edit: Option<crate::input::Input> = None;
     let (can_cut, can_copy, can_paste) = gui.edit_targets();
@@ -2093,6 +2230,20 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
                 Some("address_history is off in [mail]")
             }
             _ if session.learning() => Some("learning already"),
+            _ if view.prompt.is_some() => Some(crate::app::PROMPT_FIRST),
+            _ => None,
+        },
+        ticked: None,
+    };
+    // run-rules has no key of its own either: the item runs it, and
+    // shows the key should one be bound.
+    let rules_keys = view.act_keys(Act::run(F::RunRules)).unwrap_or_default();
+    let rules_state = ItemState {
+        off: match () {
+            _ if session.writable().is_err() => Some("the mailbox is open read-only"),
+            _ if !session.rules_path().is_some_and(|path| path.is_file()) => {
+                Some("no rules yet: rules.toml beside the config holds them (Help says how)")
+            }
             _ if view.prompt.is_some() => Some(crate::app::PROMPT_FIRST),
             _ => None,
         },
@@ -2143,6 +2294,9 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
             }
             item(&mut fire, ui, "Mark all read", Act::run(F::MarkAllRead));
             item_in(&mut fire, ui, "Triage…", Act::run(F::Triage), triage);
+            if menu_item_in(ui, "Run rules…", &rules_keys, rules_state) {
+                run_rules = true;
+            }
             if menu_item_in(ui, "Learn addresses from sent mail", "", learn_state) {
                 learn = true;
             }
@@ -2337,6 +2491,9 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
     }
     if learn {
         gui.run_index_action(rmut_session::Function::LearnAddresses, false);
+    }
+    if run_rules {
+        gui.run_index_action(rmut_session::Function::RunRules, false);
     }
     if let Some(input) = edit {
         gui.edit_item(input);
@@ -3072,6 +3229,12 @@ pub(crate) fn guide_screens() -> Vec<rmut_front::guide::Screen> {
             title: "Triage",
             about: "{key:triage} hands the visible messages to your triage_command and shows its digest and the marks it proposes; tick the ones you want and apply them.",
             help: rmut_front::triage::HELP,
+        },
+        Screen {
+            id: "rules",
+            title: "Rules",
+            about: "{key:run-rules} runs your saved rules over the mailbox and shows what each would do; tick the rules, or the messages under one, and apply them.",
+            help: rmut_front::rules::HELP,
         },
         Screen {
             id: "editor",
