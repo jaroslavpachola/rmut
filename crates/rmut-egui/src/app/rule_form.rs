@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use rmut_front::rule_form::RuleForm;
+use rmut_front::rule_form::{ActionKind, RuleForm};
 
 use super::*;
 
@@ -38,10 +38,15 @@ pub(crate) struct RuleDialog {
 
 impl RuleDialog {
     pub(crate) fn new(form: RuleForm) -> RuleDialog {
+        // What a rule still needs: where the mail goes. An action
+        // that takes no mailbox or word has no such field.
+        let focus = match form.action {
+            ActionKind::Move | ActionKind::Label => Field::Target,
+            ActionKind::Delete | ActionKind::Flag | ActionKind::Read => Field::Pattern,
+        };
         RuleDialog {
             form,
-            // What a rule still needs: where the mail goes.
-            focus: Some(Field::Target),
+            focus: Some(focus),
             pick: None,
             failed: None,
             typed: None,
@@ -103,6 +108,7 @@ impl Gui {
         match dialog.form.save(&self.session) {
             Ok(said) => {
                 self.rule_form = None;
+                self.rule_saved();
                 self.note(said);
             }
             Err(why) => dialog.failed = Some(why),

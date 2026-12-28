@@ -398,13 +398,7 @@ impl RuleForm {
                     rules.push(rule.clone());
                     return Ok(());
                 };
-                // The file may have changed since it was read.
-                let at = match rules.get(*at) == Some(was) {
-                    true => *at,
-                    false => rules.iter().position(|r| r == was).ok_or_else(|| {
-                        format!("\"{}\" was changed in the file meanwhile", was.name)
-                    })?,
-                };
+                let at = place_of(rules, *at, was)?;
                 rules[at] = rule.clone();
                 Ok(())
             })
@@ -418,6 +412,18 @@ impl RuleForm {
             "rule saved: {} (matches {count} here); {next}",
             rule.name
         ))
+    }
+}
+
+/// Where the rule `was`, last seen at `at`, is among `rules` as the
+/// file has them now, which may have changed since it was read.
+pub(crate) fn place_of(rules: &[Rule], at: usize, was: &Rule) -> Result<usize, String> {
+    match rules.get(at) == Some(was) {
+        true => Ok(at),
+        false => rules
+            .iter()
+            .position(|r| r == was)
+            .ok_or_else(|| format!("\"{}\" was changed in the file meanwhile", was.name)),
     }
 }
 

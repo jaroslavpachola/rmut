@@ -148,6 +148,9 @@ rmut_core::named_enum! {
         /// rmut's own: a rule for the mail like the selected message,
         /// asked for by the front end and written to rules.toml.
         CreateRule => "create-rule", "make a saved rule from the selected message";
+        /// rmut's own: the saved rules in a list, to turn on and off,
+        /// order, change and delete.
+        Rules => "rules", "list the saved rules, to change them";
     }
 }
 
@@ -270,6 +273,9 @@ pub enum FrontOp {
     /// what it matches by, what it does, its name. The window has a
     /// dialog for it, the terminal a chain of prompts.
     CreateRule,
+    /// The saved rules in a list of their own. They are not the
+    /// mailbox's, so a read-only one has it too.
+    Rules,
 }
 
 /// What to do with the mailbox pane.
@@ -390,6 +396,7 @@ impl Session {
                 Some(_) => return Outcome::Front(FrontOp::CreateRule),
                 None => self.error("no message to make a rule from"),
             },
+            Rules => return Outcome::Front(FrontOp::Rules),
             Flag => self.mark_selected(tagged, "flag", |m| {
                 m.env.file.flags.flagged = !m.env.file.flags.flagged
             }),

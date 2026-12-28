@@ -246,6 +246,10 @@ impl App {
                 };
                 self.prompt = rmut_front::rule_form::answer_key(step, form, key, &self.session);
             }
+            KeyKind::DeleteRule { at, rule } => match code {
+                KeyCode::Char('y') => self.delete_rule(at, &rule),
+                _ => self.note(""),
+            },
             KeyKind::DeleteMailbox { spec } => {
                 if matches!(code, KeyCode::Char('y')) {
                     self.session.delete_folder(&spec);
@@ -463,6 +467,7 @@ impl App {
             LineKind::Rule { step, form } => {
                 self.prompt =
                     rmut_front::rule_form::answer_line(step, form, input, &mut self.session);
+                self.rule_prompts_done();
                 self.run_requests_quietly();
             }
             LineKind::SavePart => self.save_part(input),

@@ -990,6 +990,7 @@ mod tests {
             "files",
             "triage",
             "rules",
+            "rule-list",
             "editor",
         ] {
             screens.push(Screen {

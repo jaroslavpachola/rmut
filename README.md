@@ -205,7 +205,7 @@ jumps back to the message), Esc+L list-action (the message's List-*
 headers: help, post, subscribe, unsubscribe, archives, owner; mailto:
 ones compose), Alt+i triage (see **Triage** below), and, unbound as in mutt but bindable by name,
 `next-unread-mailbox`, `purge-message` (delete past the trash),
-`error-history`, `what-key`, `run-rules` and `create-rule` (see **Rules** below), `:` run a config command (see **Enter-command**
+`error-history`, `what-key`, `run-rules`, `create-rule` and `rules` (see **Rules** below), `:` run a config command (see **Enter-command**
 below), `q` quit (asks "Quit rmut?" first unless `quit =
 "yes"`, then writes changes, asking before purging deletions), `x` abort without saving. Leaving a mailbox
 ages unread new mail to old (`O`), mutt's mark_old.
@@ -975,6 +975,15 @@ to pick from; the terminal asks one thing at a time. In the window's
 quick filter, **Save as rule…** makes a rule of what the bar holds.
 Saving moves no mail. rmut rewrites the file without its comments; the
 text you wrote is kept once as `rules.toml.bak`.
+
+`rules` (unbound: `:exec rules`, a key of your own, or Mailbox →
+Rules… in the window) lists the saved rules in the order they run, with
+how many messages of the open mailbox each matches. `t` turns one off
+or on, `K` and `J` move it up and down, `e` or Enter (or a double
+click) changes it, `n` makes a new one, `d` deletes one after a
+question, `r` runs them and `q` leaves. Every change goes to the file
+at once; a file rmut cannot read whole is shown with what is wrong and
+left alone.
 
 `run-rules` (unbound: `:exec run-rules`, a key of your own, or
 Mailbox → Run rules… in the window) runs them over the open mailbox,

@@ -4881,10 +4881,10 @@ Decisions, proposed going in:
       subject, "Save as rule…" on the quick filter, one dialog with
       the pattern counted as it is typed and the mailboxes to pick
       from, and the same as prompts in the terminal
-- [ ] F3: the rules in one place (M). A list of the rules in both
-      front ends: on and off, up and down, edit, delete after a
-      question, how many messages each matches here. The window has
-      no list that reorders yet
+- [x] F3: the rules in one place (M), as R166: `rules`, a list of
+      them in both front ends: on and off, up and down, edit, new,
+      delete after a question, how many messages each matches here,
+      each change written at once
 - [ ] F4: rules on arrival (M). Rules marked for it run on what
       `rescan` found new, and once when a mailbox opens, mail having
       come while rmut was closed; header patterns only, a body
@@ -4906,6 +4906,67 @@ Decisions, proposed going in:
   which would make a suggestion into an action
 - Order, if all are wanted: F0, F1, then F2 (the part asked for
   most, and of no use before F1), F3, F4, F5
+
+## R166: saved rules, in one place (done, unreleased; asked for 2026-12-28)
+
+Goal: F3 of "Saved rules": the rules seen, ordered, changed and
+deleted without opening `rules.toml`.
+
+- [x] One list for both front ends
+      Done: `rmut_front::rule_list::RuleList`: a row a rule in the
+      order they run (on, name, count, what it does, pattern), what
+      is wrong with the file above them. t turns the rule off and on
+      and stays on it (the review's t moves on: there every row is
+      ticked in turn, here one is changed), K and J move it with the
+      cursor, e or Enter edits, n makes one, d asks
+      (`KeyKind::DeleteRule`), r runs them. Paging moves the cursor
+      along, unlike the review's: d must not act on a row out of
+      view. K and J have a hint each, a click on a hint sending only
+      its first key
+- [x] Each change goes to the file at once
+      Done: through `Session::edit_rules`, the list then showing what
+      was written. The rule is found again by what it was
+      (`rule_form::place_of`, which the form's save had inline), so a
+      hand edit or another rmut's moves nothing else; gone from the
+      file, or the file spoilt, the reason is said and the list read
+      again. With a rule in the file rmut cannot keep, e, n and d are
+      refused before the form or the question comes up, after one
+      more look at the file
+- [x] The counts are made once
+      Done: when the list is read, and kept by pattern while the
+      mailbox's size and the limit are the same, so t, K and J on a
+      list with a `~b` rule read no message again. A bad pattern's
+      reason stands in the count's place; a rule for another mailbox
+      is counted and says why it cannot run here
+- [x] `rules`, a function with no key
+      Done: `FrontOp::Rules`, in a read-only or empty mailbox too, and
+      with no rules file yet. The window's Mailbox → Rules… and the
+      palette; a whole-window screen in both looks, a click selecting
+      and a double click editing, the dialog going back to the list
+      with the cursor on the rule saved. The terminal keeps the list
+      up behind the form's prompts. The dialog opened on a rule that
+      only flags, marks or deletes gives the pattern the keyboard,
+      there being no mailbox field to give it to
+- [x] The help names it: "Your rules in one place" on the rules'
+      page, the list's keys page, RULES in the man page, the window's
+      man page, the README
+- [x] Tests: the list (nine in `rule_list`),
+      the_rules_are_listed_in_any_mailbox, the window's
+      the_rules_are_changed_in_their_list in both looks (its double
+      click too) and
+      the_rule_list_runs_the_rules_and_spares_the_editor, e2e
+      scenario_rules_in_one_place
+- [x] Found on the way: a function with no key runs from the menus
+      under the built-in editor as well, whose text lives in its
+      `Mode`, so a screen opened from there would have dropped the
+      draft
+      Done for this screen: it refuses, and its item is off
+- [ ] Left: the same for a menu item whose key a `bind` took away
+      (Browse folders, say), which then runs by name too (read in
+      `Gui::act`, not run). The list waits for its counts when it opens, so a `~b`
+      rule over a big mailbox stops the window until they are made,
+      as the form's count does. The mouse wheel does not turn this
+      list, nor the review or triage. Rules cannot be dragged
 
 ## R165: saved rules, made from a message (done, unreleased; asked for 2026-12-28)
 

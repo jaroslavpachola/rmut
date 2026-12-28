@@ -17,6 +17,7 @@ mod quick;
 pub(crate) use quick::{QuickBar, Toggle};
 mod rule_form;
 pub(crate) use rule_form::{Field as RuleField, RuleDialog};
+mod rule_list;
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
@@ -147,6 +148,11 @@ pub enum Mode {
     /// not before any of it is applied.
     Rules {
         review: Box<rmut_front::rules::Review>,
+    },
+    /// The saved rules (`rules`), to turn on and off, order, change
+    /// and delete.
+    RuleList {
+        list: Box<rmut_front::rule_list::RuleList>,
     },
 }
 
@@ -1391,6 +1397,7 @@ impl Gui {
             Mode::Files { .. } => self.handle_files_key(key),
             Mode::Triage { .. } => self.handle_triage_key(key),
             Mode::Rules { .. } => self.handle_rules_key(key),
+            Mode::RuleList { .. } => self.handle_rule_list_key(key),
             Mode::Image { .. } => {
                 if matches!(
                     key.code,
@@ -1474,6 +1481,7 @@ impl Gui {
             }
             FrontOp::Redraw => {}
             FrontOp::CreateRule => self.create_rule(),
+            FrontOp::Rules => self.open_rule_list(),
             FrontOp::OpenMailbox(spec) => self.open_mailbox_spec(&spec),
             FrontOp::ErrorHistory(lines) => {
                 self.mode = Mode::Help { lines, scroll: 0 };
@@ -1857,6 +1865,10 @@ pub(crate) enum ZoomStep {
 /// What a pointer action under an open prompt says, and what the
 /// menus' key items say on hover meanwhile.
 pub(crate) const PROMPT_FIRST: &str = "answer the prompt first (Esc cancels it)";
+
+/// What a screen that would take the built-in editor's place says,
+/// and its menu item on hover.
+pub(crate) const FINISH_EDITING: &str = "finish the draft in the editor first";
 
 /// The window's own palette entries: what its menus do that no mail
 /// function does.

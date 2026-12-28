@@ -163,6 +163,12 @@ pub enum KeyKind {
     /// create-rule in the terminal: a one-key question about the rule
     /// being made.
     Rule { step: KeyStep, form: Box<RuleForm> },
+    /// Take this rule, seen at `at`, out of the rules file; Enter is
+    /// no ([`crate::rule_list`]).
+    DeleteRule {
+        at: usize,
+        rule: rmut_core::rules::Rule,
+    },
 }
 
 impl KeyKind {
@@ -186,7 +192,7 @@ impl KeyKind {
         match self {
             KeyKind::Ask(what) => what.choices(),
             KeyKind::PrintPart => yes_no("Print"),
-            KeyKind::DeleteMailbox { .. } => yes_no("Delete"),
+            KeyKind::DeleteMailbox { .. } | KeyKind::DeleteRule { .. } => yes_no("Delete"),
             KeyKind::Forget(crate::book::Forget::Address(_)) => yes_no("Forget"),
             KeyKind::Forget(crate::book::Forget::Alias(_)) => yes_no("Remove"),
             KeyKind::Rule { step, form } => form.choices(*step),

@@ -606,7 +606,8 @@ mail; purge\-message deletes past the trash; error\-history shows the
 recent errors ($error_history of them); what\-key names every key
 until Ctrl+G; run\-rules runs the saved rules over the mailbox and
 puts what they would do up for review; create\-rule makes a rule from
-the selected message (for both see
+the selected message; rules lists the saved rules, to change them (for
+all three see
 .BR RULES ).
 Bind them by name, or run them with :exec.
 .B urls
@@ -1070,6 +1071,36 @@ is kept the first time as
 and a file with a rule rmut cannot read is not written over. The window
 asks for the same in one dialog, see
 .BR rmut\-egui (1).
+.PP
+rules (unbound; :exec rules, or Mailbox > Rules... in the window) lists
+the saved rules in the order they run, each with whether it is on, how
+many messages of the open mailbox it matches (inside the limit), what
+it does and its pattern. A rule with a bad pattern says so in place of
+the count, and one the open mailbox cannot run says why.
+.B t
+turns the rule under the cursor off or on,
+.B K
+and
+.B J
+move it up and down (the order decides: the first rule that moves or
+deletes a message is the last one it meets),
+.B e
+or Enter changes it, asking what create\-rule asks with the answers it
+has filled in,
+.B n
+makes a new one, from the selected message if there is one,
+.B d
+deletes it after a question,
+.B r
+leaves the list and runs the rules, and
+.B q
+goes back to the index; j, k, Space, \-, Home and End move and page.
+Each change is written to the file at once, which is read again first,
+so another rmut or an editor may have changed it meanwhile. What is
+wrong with the file is shown above the rules, and until it is put right
+by hand nothing is changed. The counts are made when the list opens; a
+pattern that reads the messages' files (~b, ~B, ~h) makes it slow on a
+big mailbox.
 .PP
 run\-rules (unbound; :exec run\-rules, or Mailbox > Run rules... in
 the window) runs every rule that is on over the open mailbox, inside

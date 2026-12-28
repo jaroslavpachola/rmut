@@ -21,6 +21,7 @@ pub mod palette;
 pub mod prompt;
 pub mod quick;
 pub mod rule_form;
+pub mod rule_list;
 pub mod rules;
 pub mod signals;
 pub mod start;

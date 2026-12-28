@@ -305,6 +305,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                 Mode::Files { .. } => FILES_HELP,
                 Mode::Triage { .. } => rmut_front::triage::HELP,
                 Mode::Rules { .. } => rmut_front::rules::HELP,
+                Mode::RuleList { .. } => rmut_front::rule_list::HELP,
             };
             if look.modern {
                 if let Some(keys) = crate::chrome::hint_strip(ui, &look, help, size) {
@@ -386,6 +387,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
             ),
             Mode::Triage { review } => review.status(),
             Mode::Rules { review } => review.status(),
+            Mode::RuleList { list } => list.status(),
             Mode::Files { browser, .. } => match browser.tagged_count() {
                 0 => format!(
                     "---rmut: {} [Files:{}]",
@@ -537,6 +539,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                         | Mode::Folders(_)
                         | Mode::Triage { .. }
                         | Mode::Rules { .. }
+                        | Mode::RuleList { .. }
                 );
             let page_row = match (
                 matches!(gui.mode, Mode::Index) && crate::rows::structured(gui, &look),
@@ -596,6 +599,7 @@ pub fn draw(gui: &mut Gui, root: &mut egui::Ui) {
                 }
                 Mode::Triage { .. } => draw_triage(gui, ui, rows, width, size),
                 Mode::Rules { .. } => draw_rules(gui, ui, rows, width, size),
+                Mode::RuleList { .. } => draw_rule_list(gui, ui, rows, width, size),
                 Mode::Files { .. } => draw_files(gui, ui, rows, size),
                 Mode::Folders(_) => draw_folders(gui, ui, rows, size),
             }
@@ -1598,40 +1602,11 @@ fn draw_rules(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
             }
             continue;
         }
-        let (text, style, item) = match row {
-            Row::Text(text) => (text, Style::new(), None),
-            Row::Heading(text) => (text, Style::new().bold(), None),
-            Row::Item {
-                index,
-                selected,
-                text,
-            } => {
-                let style = match selected {
-                    true => Style::new().reversed(),
-                    false => Style::new(),
-                };
-                (format!("{text:<width$}"), style, Some(index))
-            }
-        };
-        let mut job = LayoutJob::default();
-        job.append(
-            if text.is_empty() { " " } else { &text },
-            0.0,
-            format(style, size),
-        );
-        let label = egui::Label::new(job).extend().selectable(false);
-        match item {
-            Some(index) => {
-                let response = ui.add(label.sense(egui::Sense::click()));
-                hover(ui, &response);
-                if response.double_clicked() {
-                    opened = Some(index);
-                } else if response.clicked() {
-                    clicked = Some(index);
-                }
-            }
-            None => {
-                ui.add(label);
+        if let Some((index, response)) = classic_line(ui, row, width, size) {
+            if response.double_clicked() {
+                opened = Some(index);
+            } else if response.clicked() {
+                clicked = Some(index);
             }
         }
     }
@@ -1644,6 +1619,128 @@ fn draw_rules(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size:
             review.toggle(index);
         }
     }
+}
+
+/// A row of the rules' screens in the classic look, as the terminal
+/// has it; an entry's index and response come back.
+fn classic_line(
+    ui: &mut egui::Ui,
+    row: rmut_front::rules::Line,
+    width: usize,
+    size: f32,
+) -> Option<(usize, egui::Response)> {
+    use rmut_front::rules::Line as Row;
+    let (text, style) = match row {
+        Row::Text(text) => (text, Style::new()),
+        Row::Heading(text) => (text, Style::new().bold()),
+        Row::Item {
+            index,
+            selected,
+            text,
+        } => {
+            let text = format!("{text:<width$}");
+            return Some((index, text_row(ui, &text, selected, false, size)));
+        }
+    };
+    let mut job = LayoutJob::default();
+    job.append(
+        if text.is_empty() { " " } else { &text },
+        0.0,
+        format(style, size),
+    );
+    ui.add(egui::Label::new(job).extend().selectable(false));
+    None
+}
+
+/// The saved rules: what is wrong with their file, then a row a rule.
+/// A click selects one, a double click edits it; the hints above do
+/// the rest.
+fn draw_rule_list(gui: &mut Gui, ui: &mut egui::Ui, rows: usize, width: usize, size: f32) {
+    use crate::look::icon;
+    use rmut_front::rules::Line as Row;
+    let Mode::RuleList { list } = &gui.mode else {
+        return;
+    };
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let look = LOOK.with(|l| l.get());
+    if look.modern {
+        crate::lists::heading(
+            ui,
+            &look,
+            size,
+            icon::FILTER,
+            "Saved rules",
+            &list.summary(),
+        );
+    }
+    let mut clicked = None;
+    for row in list.lines().into_iter().skip(list.top).take(rows) {
+        let hit = match (look.modern, row) {
+            (false, row) => classic_line(ui, row, width, size),
+            (true, Row::Text(text)) if text.is_empty() => {
+                ui.add_space(crate::lists::row_height(size));
+                None
+            }
+            (true, Row::Text(text)) => {
+                text_line(ui, size, RichText::new(text).color(look.text));
+                None
+            }
+            (true, Row::Heading(text)) => {
+                text_line(ui, size, RichText::new(text).color(look.accent).strong());
+                None
+            }
+            (true, Row::Item { index, .. }) => list
+                .row(index)
+                .map(|row| (index, rule_row(ui, &look, size, &row, index == list.sel))),
+        };
+        if let Some((index, response)) = hit
+            && response.clicked()
+        {
+            clicked = Some((index, response.double_clicked()));
+        }
+    }
+    if let Some((index, double)) = clicked {
+        gui.click_rule(index, double);
+    }
+}
+
+/// A saved rule in the modern look: a tick for on, its name, what it
+/// does, and how many messages it matches.
+fn rule_row(
+    ui: &mut egui::Ui,
+    look: &crate::look::Look,
+    size: f32,
+    row: &rmut_front::rule_list::Row,
+    selected: bool,
+) -> egui::Response {
+    use crate::look::icon;
+    // The icon has no name of its own: a rule that is off says so.
+    let trailing = match row.on {
+        true => row.count.clone(),
+        false => format!("off \u{b7} {}", row.count),
+    };
+    crate::lists::item(
+        ui,
+        look,
+        size,
+        &crate::lists::Item {
+            icon: Some(match row.on {
+                true => (icon::CHECK_SQUARE, look.accent),
+                false => (icon::SQUARE, look.weak),
+            }),
+            title: &row.title,
+            strong: row.on,
+            detail: &row.detail,
+            trailing: &trailing,
+            mark: match (row.wrong, row.elsewhere) {
+                (true, _) => Some((icon::WARNING, look.error, "cannot run")),
+                (false, true) => Some((icon::WARNING, look.flagged, "not in this mailbox")),
+                (false, false) => None,
+            },
+            selected,
+            ..Default::default()
+        },
+    )
 }
 
 /// One line of the triage digest, a list row tall, from the left.
@@ -2259,6 +2356,11 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
         },
         ticked: None,
     };
+    // The list of them is there with no rules yet, and read-only.
+    let rule_list_state = ItemState::unless(
+        matches!(gui.mode, Mode::Edit { .. } | Mode::NvimEdit),
+        crate::app::FINISH_EDITING,
+    );
     let sorted = |key: SortKey, rev: bool| {
         ItemState::ticked(
             session.sort == key && (key == SortKey::Threads || session.sort_rev == rev),
@@ -2307,6 +2409,7 @@ fn menu_bar(gui: &mut Gui, ui: &mut egui::Ui) {
             if menu_item_in(ui, "Run rules…", &rules_keys, rules_state) {
                 run_rules = true;
             }
+            item_in(&mut fire, ui, "Rules…", Act::run(F::Rules), rule_list_state);
             if menu_item_in(ui, "Learn addresses from sent mail", "", learn_state) {
                 learn = true;
             }
@@ -3250,9 +3353,15 @@ pub(crate) fn guide_screens() -> Vec<rmut_front::guide::Screen> {
         },
         Screen {
             id: "rules",
-            title: "Rules",
+            title: "Rules: the review",
             about: "{key:run-rules} runs your saved rules over the mailbox and shows what each would do; tick the rules, or the messages under one, and apply them.",
             help: rmut_front::rules::HELP,
+        },
+        Screen {
+            id: "rule-list",
+            title: "Rules: the list",
+            about: "{key:rules} lists your saved rules in the order they run, with how many messages here each matches: turn one on or off, move it, change it, delete it, or make a new one. Every change is saved at once.",
+            help: rmut_front::rule_list::HELP,
         },
         Screen {
             id: "editor",

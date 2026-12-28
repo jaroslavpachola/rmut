@@ -6,6 +6,7 @@ mod folders;
 mod pager;
 mod prompt;
 mod query;
+mod rule_list;
 
 use std::io::Write as _;
 use std::mem;
@@ -106,6 +107,11 @@ pub enum Mode {
     /// not before any of it is applied.
     Rules {
         review: Box<rmut_front::rules::Review>,
+    },
+    /// The saved rules (`rules`), to turn on and off, order, change
+    /// and delete.
+    RuleList {
+        list: Box<rmut_front::rule_list::RuleList>,
     },
 }
 
@@ -700,6 +706,7 @@ impl App {
             Mode::Files { .. } => self.handle_files_key(key, page),
             Mode::Triage { .. } => self.handle_triage_key(key, page),
             Mode::Rules { .. } => self.handle_rules_key(key, page),
+            Mode::RuleList { .. } => self.handle_rule_list_key(key, page),
             Mode::Folders(_) => self.handle_folders_key(key),
         }
     }
@@ -815,6 +822,7 @@ impl App {
             FrontOp::CreateRule => {
                 self.prompt = RuleForm::from_message(&mut self.session).map(RuleForm::start);
             }
+            FrontOp::Rules => self.open_rule_list(),
             FrontOp::TagPrefix => self.tag_next = true,
             FrontOp::Query => {
                 self.prompt = Some(Prompt::line("Query: ", String::new(), LineKind::Query));

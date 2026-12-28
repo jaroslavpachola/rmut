@@ -3705,6 +3705,183 @@ fn a_rule_is_made_by_the_keyboard() {
     assert_eq!(saved_rules(harness.state()).len(), 1);
 }
 
+/// Mailbox > Rules…: the saved rules in a list, in both looks, with
+/// how many messages each matches; one is turned off, moved, changed
+/// through the dialog and deleted, the file following each time.
+#[test]
+fn the_rules_are_changed_in_their_list() {
+    // The rows of the first and the second rule in each look.
+    for (look, news, other) in [
+        ("modern", "News, flag", "Other, flag"),
+        ("classic", "] News", "] Other"),
+    ] {
+        rules_changed_in_their_list(look, news, other);
+    }
+}
+
+fn rules_changed_in_their_list(look: &str, news: &str, other: &str) {
+    use eframe::egui::Key as K;
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    let (dir, mut gui) = fixture(&["news one", "news two", "other"]);
+    gui.session.config.gui.look = Some(look.into());
+    // Not the mailbox's: a read-only one has the list too.
+    gui.session.read_only = true;
+    // The harness's quarter second a step is slower than a double
+    // click.
+    let mut harness = egui_kittest::Harness::builder()
+        .with_step_dt(0.02)
+        .build_ui_state(|ui, gui: &mut Gui| gui.frame(ui), gui);
+    harness.set_size(eframe::egui::Vec2::new(1200.0, 600.0));
+    harness.run();
+    let open = |h: &mut egui_kittest::Harness<Gui>| {
+        h.get_by_label("Mailbox").click();
+        h.run();
+        h.get_by_label("Rules…").click();
+        h.run();
+        assert!(
+            matches!(h.state().mode, Mode::RuleList { .. }),
+            "{look}: the list is up"
+        );
+    };
+    // No rules file yet: the list says how to make one.
+    open(&mut harness);
+    assert!(
+        harness
+            .query_by_label_contains("No rules yet. n makes one")
+            .is_some(),
+        "{look}"
+    );
+    key(harness.state_mut(), KeyCode::Char('q'));
+    harness.run();
+    assert!(matches!(harness.state().mode, Mode::Index), "{look}");
+    fs::write(
+        dir.path().join("rules.toml"),
+        "[[rules]]\nname = \"News\"\npattern = \"~s news\"\naction = \"flag\"\n\
+         [[rules]]\nname = \"Other\"\npattern = \"~s other\"\naction = \"flag\"\n",
+    )
+    .unwrap();
+    open(&mut harness);
+    let row = |h: &egui_kittest::Harness<Gui>, rule: &str| -> String {
+        let node = h.get_by_label_contains(rule);
+        let node = node.accesskit_node();
+        node.label().or(node.value()).unwrap_or_default()
+    };
+    assert!(row(&harness, news).contains("2 messages"), "{look}");
+    assert!(row(&harness, other).contains("1 message"), "{look}");
+    // A click selects the second rule, t turns it off, and K puts it
+    // before the first. The modern look's hints are clicked.
+    harness.get_by_label_contains(other).click();
+    harness.run();
+    let hit = |h: &mut egui_kittest::Harness<Gui>, hint: &str, code: char| {
+        match look {
+            "modern" => h.get_by_label(hint).click(),
+            _ => key(h.state_mut(), KeyCode::Char(code)),
+        }
+        h.run();
+        h.run();
+    };
+    let state = |h: &egui_kittest::Harness<Gui>| -> Vec<(String, bool)> {
+        saved_rules(h.state())
+            .into_iter()
+            .map(|r| (r.name, r.on))
+            .collect()
+    };
+    let is = |name: &str, on: bool| (name.to_string(), on);
+    hit(&mut harness, "t: On/Off", 't');
+    assert_eq!(
+        state(&harness),
+        [is("News", true), is("Other", false)],
+        "{look}"
+    );
+    hit(&mut harness, "K: Up", 'K');
+    assert_eq!(
+        state(&harness),
+        [is("Other", false), is("News", true)],
+        "{look}"
+    );
+    hit(&mut harness, "J: Down", 'J');
+    assert_eq!(
+        state(&harness),
+        [is("News", true), is("Other", false)],
+        "{look}"
+    );
+    // A double click edits: the dialog holds the rule, and saving it
+    // comes back to the list, which has it as it is now.
+    // Not so soon after the hint's click that it counts as a third.
+    harness.run_steps(40);
+    harness.get_by_label_contains(news).click();
+    harness.get_by_label_contains(news).click();
+    harness.run();
+    harness.run();
+    assert!(harness.query_by_label("Edit rule").is_some(), "{look}");
+    let pattern = harness.get_by_label("Pattern");
+    assert_eq!(
+        pattern.accesskit_node().value().as_deref(),
+        Some("~s news"),
+        "{look}"
+    );
+    assert!(pattern.is_focused(), "{look}: a flag has no mailbox");
+    pattern.type_text(" ~s two");
+    harness.run();
+    harness.key_press(K::Enter);
+    harness.run();
+    assert!(harness.state().rule_form.is_none(), "{look}: saved");
+    assert_eq!(saved_rules(harness.state())[0].pattern, "~s news ~s two");
+    assert!(
+        matches!(harness.state().mode, Mode::RuleList { .. }),
+        "{look}: back on the list"
+    );
+    assert!(row(&harness, news).contains("1 message"), "{look}");
+    // A new one, from the selected message, by the same dialog: the
+    // cursor is on it.
+    key(harness.state_mut(), KeyCode::Char('n'));
+    harness.run();
+    harness.get_by_label("Mark read").click();
+    harness.run();
+    harness.get_by_label("Save").click();
+    harness.run();
+    let Mode::RuleList { list } = &harness.state().mode else {
+        panic!("{look}: back on the list");
+    };
+    assert_eq!((list.len(), list.sel), (3, 2), "{look}");
+    // d asks; n keeps the rule, y takes it out.
+    for (answer, left) in [('n', 3), ('y', 2)] {
+        hit(&mut harness, "d: Delete", 'd');
+        assert!(harness.state().prompt.is_some(), "{look}: asked first");
+        key(harness.state_mut(), KeyCode::Char(answer));
+        harness.run();
+        assert_eq!(state(&harness).len(), left, "{look}: {answer}");
+    }
+    assert_eq!(
+        state(&harness),
+        [is("News", true), is("Other", false)],
+        "{look}"
+    );
+    key(harness.state_mut(), KeyCode::Esc);
+    assert!(matches!(harness.state().mode, Mode::Index), "{look}");
+}
+
+/// r on the list leaves it and runs the rules: their review comes up.
+/// The built-in editor's text is not lost to the list.
+#[test]
+fn the_rule_list_runs_the_rules_and_spares_the_editor() {
+    let (dir, mut gui) = fixture(&["news one", "other"]);
+    fs::write(
+        dir.path().join("rules.toml"),
+        "[[rules]]\nname = \"News\"\npattern = \"~s news\"\naction = \"flag\"\n",
+    )
+    .unwrap();
+    gui.run_index_action(rmut_session::Function::Rules, false);
+    press(&mut gui, "r");
+    assert!(matches!(gui.mode, Mode::Rules { .. }));
+    gui.mode = Mode::Edit {
+        text: "a draft".into(),
+        target: crate::app::EditTarget::File(dir.path().join("draft")),
+    };
+    gui.run_index_action(rmut_session::Function::Rules, false);
+    assert!(matches!(&gui.mode, Mode::Edit { text, .. } if text == "a draft"));
+}
+
 /// The quick filter's "Save as rule…": there while the bar holds a
 /// filter, it opens the dialog on the bar's pattern; the palette has
 /// it too.

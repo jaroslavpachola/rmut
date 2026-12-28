@@ -6524,3 +6524,13 @@ fn create_rule_needs_a_message() {
     assert!(matches!(f.run("create-rule"), Outcome::Done));
     assert_eq!(f.log.last_text(), "no message to make a rule from");
 }
+
+/// The list of rules is there in any mailbox: an empty one, one open
+/// read-only, and with no rules saved yet.
+#[test]
+fn the_rules_are_listed_in_any_mailbox() {
+    let mut f = Fixture::new(&[]);
+    assert!(matches!(front(f.run("rules")), FrontOp::Rules));
+    f.session.read_only = true;
+    assert!(matches!(front(f.run("rules")), FrontOp::Rules));
+}

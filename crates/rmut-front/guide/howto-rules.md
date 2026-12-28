@@ -36,7 +36,8 @@ The window shows a dialog, filled in from the message:
 
 {kbd:Enter} in a field (or Save) saves the rule, {kbd:Esc} leaves
 without it, {kbd:Tab} goes to the next control. Saving moves no mail:
-the rule goes after your other rules, and run-rules applies it.
+the rule goes after your other rules, and run-rules applies it. To
+change it later, see [the list of your rules](#list).
 
 A rule may be for another mailbox than the open one. When it cannot
 run here, the dialog says so and saves it all the same.
@@ -58,7 +59,51 @@ save-filter-as-rule: {try:window/save-filter-as-rule}
 A limit you had set with {key:limit} before is not part of the rule,
 only what the bar holds is.
 
+## Your rules in one place {#list}
+
+`rules` ({key:rules}) lists the rules you have saved, in the order they
+run. In the window, Mailbox > Rules... does the same. It has no key
+until you bind one.
+
+{try:rules}
+
+Each row has a tick when the rule is on, its name, what it does, its
+pattern, and how many messages here it matches (inside the limit, when
+there is one). A rule whose pattern is wrong says so in place of the
+count, and one that cannot run in the open mailbox says why.
+
+| Key | What it does |
+|---|---|
+| {kbd:t} | Turn the rule off, or on again. A rule that is off is kept and not run |
+| {kbd:K}, {kbd:J} | Move the rule up or down |
+| {kbd:e} or {kbd:Enter} | Change it, in the same dialog (or prompts) it was made with |
+| {kbd:n} | Make a new one, from the selected message when there is one |
+| {kbd:d} | Delete it, after a question |
+| {kbd:r} | Leave the list and run the rules |
+| {kbd:q} | Back to the index |
+| {kbd:j}, {kbd:k}, {kbd:Space}, {kbd:-}, {kbd:Home}, {kbd:End} | Move and page |
+
+The order matters: the first rule that moves or deletes a message is
+the last one it meets, so the rules that only mark go above it.
+
+Every change is written to the rules file at once; there is nothing to
+save. In the window a click selects a rule and a double click changes
+it, and in the modern look the keys along the top can be clicked. In
+the terminal, changing a rule asks for the same things as making one,
+filled in: {kbd:Enter} at each keeps what it was.
+
+The counts are made when the list opens. A pattern that looks in the
+message's text or headers has to read every message for it, so on a big
+mailbox such a rule makes the list slow to come up.
+
+If the rules file was written by hand and rmut cannot understand all of
+it, the list says what is wrong at the top and changes nothing, so that
+nothing you wrote is lost. Put it right in an editor and go on.
+
 ## Writing the rules by hand {#writing}
+
+You need not: the list and the dialog do all of it. This is for when
+you would rather use an editor.
 
 The rules live in a file of their own, `rules.toml`, beside your
 configuration (`~/.config/rmut/rules.toml`). Each rule is a table:
@@ -81,8 +126,9 @@ pattern = "~f jane@example\\.com"
 action = "flag"
 ```
 
-rmut writes this file whole when you make a rule in it, so comments
-are not kept; the first time, your own text is put beside it as
+They run in the order of the file, which is the order of
+[the list](#list). rmut writes this file whole when you make or change
+a rule in it, so comments are not kept; the first time, your own text is put beside it as
 `rules.toml.bak`.
 
 | Key | What it is |
@@ -92,7 +138,7 @@ are not kept; the first time, your own text is put beside it as
 | `action` | `move`, `delete`, `flag`, `read` or `label` |
 | `to` | For a move: the mailbox (`=name`, a path, or `imap:account/folder`) |
 | `label` | For a label: one word |
-| `on` | `false` keeps a rule without running it |
+| `on` | `false` keeps a rule without running it ({kbd:t} in the list) |
 
 The pattern is the same language the index's limit speaks, so the way
 to try a rule out is {key:limit} with its pattern: what you see is
@@ -137,7 +183,8 @@ reason. The other rules still run.
 
 - **Marks add up.** A message two rules match is marked by both.
 - **A move or a deletion is the last rule a message meets.** Put the
-  rules that mark before the rules that file.
+  rules that mark before the rules that file: {kbd:K} and {kbd:J} in
+  [the list](#list) move them.
 - **Nothing leaves at once.** A deleted message gets the deleted
   mark, and a moved one gets it too, with its mailbox remembered. It
   goes when you sync with {key:sync}: a moved message to its
@@ -160,5 +207,6 @@ did, the sender, the subject and the Message-ID. Look there when you
 wonder where a message went.
 
 See also: [the review's keys](keys-rules),
+[the list's keys](keys-rule-list),
 [the RULES reference](ref-rules), [patterns](ref-patterns),
 [undo](howto-undo), [deleting](howto-deleting).

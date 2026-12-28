@@ -181,3 +181,92 @@ def scenario_rules_made_by_prompts(tmp):
     r.expect("rules discarded")
     r.keys(b"x")
     r.close()
+
+
+def scenario_rules_in_one_place(tmp):
+    """F3: rules lists the saved rules with how many messages each
+    matches; t turns one off, J moves it down, e changes it through
+    the prompts, n makes one, d deletes one after a question, each
+    written to the file at once, and r runs them. A file rmut cannot
+    read whole is shown and not written over."""
+    md = make_maildir(tmp, "md-rule-list")
+    write_msgs(md, ["ci", "jane", "petr"])
+    rules = os.path.join(tmp, "list-rules.toml")
+    cfg = os.path.join(tmp, "rule-list-config.toml")
+    with open(cfg, "w") as f:
+        f.write('[identity]\nemail = "alex@example.com"\n'
+                f'[mail]\nrules_file = "{rules}"\n')
+    r = Rmut(md, base_env(tmp, {"RMUT_CONFIG": cfg}))
+    r.expect("Msgs:3")
+    # No file yet: the list is empty, and says how to begin.
+    r.keys(b":exec rules\r")
+    r.expect("No rules yet. n makes one", "[Rules:0 On:0]")
+    r.keys(b"q")
+    r.expect("Msgs:3")
+    with open(rules, "w") as f:
+        f.write('[[rules]]\nname = "Builds"\npattern = "~f build-bot"\naction = "delete"\n'
+                '[[rules]]\nname = "People"\npattern = \'~f "(jane|petr)@"\'\naction = "flag"\n')
+
+    def saved():
+        # (name, on) in the file's order; none while it is written.
+        with open(rules) as f:
+            tables = f.read().split("[[rules]]")[1:]
+        return [(t.split('name = "')[1].split('"')[0], "on = false" not in t)
+                for t in tables]
+
+    r.keys(b":exec rules\r")
+    r.expect("[x] Builds", "1 message  delete", "[x] People", "2 messages  flag",
+             "[Rules:2 On:2]")
+    r.keys(b"t")
+    r.expect("[ ] Builds", "[Rules:2 On:1]")
+    assert saved() == [("Builds", False), ("People", True)], saved()
+    r.keys(b"J")
+    wait_for(lambda: saved() == [("People", True), ("Builds", False)],
+             desc="the rule moved down in the file")
+    # Up to the other rule and change it: the prompts hold what it has.
+    r.keys(b"ke")
+    r.expect("Rule's pattern: ~f \"(jane|petr)@\"")
+    r.keys(b"\x15~f jane\r")
+    r.expect("1 match here. Rule's action: ")
+    r.keys(b"\r")
+    r.expect("Rule's name: People")
+    r.keys(b"\x15Jane\r")
+    r.expect("rule saved: Jane (matches 1 here)", "[x] Jane", "flag \u00b7 ~f jane")
+    assert saved() == [("Jane", True), ("Builds", False)], saved()
+    # A new one, from the selected message (the newest).
+    r.keys(b"n")
+    r.expect("Match mail by: ")
+    r.keys(b"s")
+    r.expect("Rule's pattern: ~f \"petr@example\\.com\"")
+    r.keys(b"\r")
+    r.expect("mark (r)ead")
+    r.keys(b"r")
+    r.expect("Rule's name: From petr@example.com: mark read")
+    r.keys(b"\x15Petr\r")
+    r.expect("rule saved: Petr", "[Rules:3 On:2]")
+    # The cursor is on it: d asks, Enter keeps it, y does not.
+    r.keys(b"d")
+    r.expect('Delete rule "Petr"? (y/n): ')
+    r.keys(b"\rk")
+    r.keys(b"d")
+    r.expect('Delete rule "Builds"? (y/n): ')
+    assert len(saved()) == 3, saved()
+    r.keys(b"y")
+    r.expect("rule deleted: Builds", "[Rules:2 On:2]")
+    assert saved() == [("Jane", True), ("Petr", True)], saved()
+    # Spoilt by hand under the list: said, and left as it is.
+    good = open(rules).read()
+    spoilt = good + '[[rules]]\nname = "Shred"\npattern = "~A"\naction = "shred"\n'
+    with open(rules, "w") as f:
+        f.write(spoilt)
+    r.keys(b"t")
+    r.expect("rules not changed: ", "Not understood (1).", "Shred: unknown action")
+    assert open(rules).read() == spoilt, "not written over"
+    with open(rules, "w") as f:
+        f.write(good)
+    r.keys(b"r")
+    r.expect("Rules with something to do (2)", "Ticked:2")
+    r.keys(b"q")
+    r.expect("rules discarded")
+    r.keys(b"x")
+    r.close()

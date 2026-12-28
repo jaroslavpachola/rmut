@@ -96,6 +96,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Mode::Files { .. } => FILES_HELP,
         Mode::Triage { .. } => rmut_front::triage::HELP,
         Mode::Rules { .. } => rmut_front::rules::HELP,
+        Mode::RuleList { .. } => rmut_front::rule_list::HELP,
     };
     if help_rows > 0 {
         frame.render_widget(
@@ -184,7 +185,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             Mode::Help { lines, scroll } => draw_help(frame, content_area, lines, *scroll),
             Mode::Files { browser, .. } => draw_files(frame, content_area, browser),
             Mode::Triage { review } => draw_triage(frame, content_area, review),
-            Mode::Rules { review } => draw_rules(frame, content_area, review),
+            Mode::Rules { review } => draw_rules(frame, content_area, review.lines(), review.top),
+            Mode::RuleList { list } => draw_rules(frame, content_area, list.lines(), list.top),
         }
     }
     draw_status_bar(frame, status_area, app, content_area.height);
@@ -526,15 +528,14 @@ fn draw_triage(frame: &mut Frame, area: Rect, review: &rmut_front::triage::Revie
     frame.render_widget(Paragraph::new(visible), area);
 }
 
-/// The review of a run of the rules: what could not run, then the
-/// rules with their ticks and, under an opened one, its messages, the
-/// row under the cursor reversed.
-fn draw_rules(frame: &mut Frame, area: Rect, review: &rmut_front::rules::Review) {
+/// The rules' two screens, the review of a run and the list of the
+/// saved ones: their rows from `top` on, the one under the cursor
+/// reversed.
+fn draw_rules(frame: &mut Frame, area: Rect, lines: Vec<rmut_front::rules::Line>, top: usize) {
     use rmut_front::rules::Line as Row;
-    let visible: Vec<Line> = review
-        .lines()
+    let visible: Vec<Line> = lines
         .into_iter()
-        .skip(review.top)
+        .skip(top)
         .take(area.height as usize)
         .map(|row| match row {
             Row::Text(text) => Line::raw(text),
@@ -747,6 +748,7 @@ fn draw_status_bar(frame: &mut Frame, area: Rect, app: &App, content_height: u16
         Mode::Help { .. } => "---rmut: help".to_string(),
         Mode::Triage { review } => review.status(),
         Mode::Rules { review } => review.status(),
+        Mode::RuleList { list } => list.status(),
         Mode::Files { browser, .. } => match browser.tagged_count() {
             0 => format!(
                 "---rmut: {} [Files:{}]",

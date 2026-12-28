@@ -99,6 +99,7 @@ impl Gui {
             Mode::Files { .. } => "keys-files",
             Mode::Triage { .. } => "keys-triage",
             Mode::Rules { .. } => "keys-rules",
+            Mode::RuleList { .. } => "keys-rule-list",
             Mode::Guide { .. } => "about-help",
         }
         .to_string()
