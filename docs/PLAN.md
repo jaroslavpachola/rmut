@@ -4964,10 +4964,14 @@ runs on it.
       a_move_that_fails_purges_nothing,
       a_pending_move_on_imap_is_the_server_s (moved and copied),
       a_move_the_server_refuses_purges_nothing
-- [ ] Found on the way: a save's original is filed in `$trash` as
+- [x] Found on the way: a save's original was filed in `$trash` as
       well at the purge. mutt's `_mutt_save_message` (`commands.c`)
-      sets `MUTT_PURGE` beside `MUTT_DELETE` on it, so the trash is
-      passed by; `finish_copy` sets the deleted mark alone
+      and `imap_copy_messages` (`imap/message.c`) set `MUTT_PURGE`
+      beside `MUTT_DELETE` on it, so the trash is passed by;
+      `finish_copy` set the deleted mark alone
+      Done: it sets the purge mark too.
+      `a_saved_message_is_not_filed_in_the_trash_too` fails on the
+      old code
 - [ ] Left: a move from an IMAP mailbox to a local one, which needs
       the bodies fetched before the purge, and from a local one to
       IMAP (T1's); both are refused by `move_target`. A folder that

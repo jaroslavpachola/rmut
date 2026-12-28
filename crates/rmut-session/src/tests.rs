@@ -6098,3 +6098,32 @@ fn a_move_the_server_refuses_purges_nothing() {
     );
     f.session.backend = crate::Backend::Maildir;
 }
+
+/// A save's original passes $trash by at the purge: it has a home
+/// already. mutt's `_mutt_save_message` (commands.c) and
+/// `imap_copy_messages` (imap/message.c) set MUTT_PURGE beside
+/// MUTT_DELETE on it; a plain delete still goes to the trash.
+#[test]
+fn a_saved_message_is_not_filed_in_the_trash_too() {
+    let mut f = Fixture::new(&["saved", "deleted", "kept"]);
+    let archive = f.session.dir.join("Archive");
+    let trash = f.session.dir.join("Trash");
+    f.session.config.mail.trash = Some(trash.display().to_string());
+    f.select("saved");
+    f.session.copy_message(
+        &archive.display().to_string(),
+        crate::CopyOp::Save,
+        false,
+        crate::CopyForm::Raw,
+    );
+    f.select("deleted");
+    f.session.run_function(Function::Delete, false, 10);
+    f.session.sync(true);
+    assert_eq!(f.subjects(), ["kept"]);
+    assert_eq!(subjects_in(&archive), ["saved"]);
+    assert_eq!(
+        subjects_in(&trash),
+        ["deleted"],
+        "the saved one is not here"
+    );
+}

@@ -1350,7 +1350,8 @@ subscribed IMAP folders only (T toggles). Off by default.
 .B trash
 Purged messages move here (a maildir path or imap:account/folder of
 the open account) instead of being erased; purging inside the trash
-deletes for real (mutt's $trash).
+deletes for real (mutt's $trash). The original of a saved message
+is not filed there: it has been saved already.
 .TP
 .B edit_headers
 mutt's edit_headers (default false, like mutt): true puts the

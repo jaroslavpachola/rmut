@@ -798,7 +798,12 @@ def scenario_folder_shorthand(tmp):
              desc="the copy the macro saved")
 
     # Configured: the trash mailbox is =trash, and purging creates it
-    # there rather than in a directory called "=trash".
+    # there rather than in a directory called "=trash". The saved
+    # message has its home and passes the trash by, as in mutt; the
+    # one deleted goes there.
+    r.keys(b"d")
+    r.repaint()
+    r.expect("Del:2")
     r.keys(b"$y")
     wait_for(lambda: os.path.isdir(os.path.join(root, "trash", "cur"))
              and len(os.listdir(os.path.join(root, "trash", "cur"))) == 1,

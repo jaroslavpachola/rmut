@@ -155,6 +155,10 @@ impl Session {
             for &i in &copied {
                 if rules.mark(&mut self.msgs[i]) {
                     self.msgs[i].dirty = true;
+                    // mutt sets MUTT_PURGE beside MUTT_DELETE on a
+                    // saved message (_mutt_save_message, commands.c):
+                    // it has a home, and $trash is passed by.
+                    self.msgs[i].purge = true;
                 }
             }
         }
